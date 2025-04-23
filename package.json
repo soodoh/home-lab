@@ -6,7 +6,7 @@
   "repository": "git@github.com:redacted-local-user-1/docker-compose.git",
   "author": "Paul DiLoreto <redacted-local-user-2@gmail.com>",
   "license": "MIT",
-  "packageManager": "yarn@4.1.0",
+  "packageManager": "yarn@4.9.1",
   "devDependencies": {
     "@commitlint/cli": "^18.6.1",
     "@commitlint/config-conventional": "^18.6.2",
