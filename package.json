@@ -6,12 +6,12 @@
   "repository": "git@github.com:redacted-local-user-1/docker-compose.git",
   "author": "Paul DiLoreto <redacted-local-user-2@gmail.com>",
   "license": "MIT",
-  "packageManager": "yarn@4.9.2",
+  "packageManager": "yarn@4.9.4",
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
     "@commitlint/types": "^19.8.1",
-    "@types/node": "^24.2.1",
+    "@types/node": "^24.3.1",
     "husky": "^9.1.7"
   },
   "scripts": {
