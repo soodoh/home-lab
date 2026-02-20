@@ -15,6 +15,8 @@ services:
     privileged: true
     devices:
       - /dev/ttyUSB0:/dev/zigbee
+    env_file:
+      - .shared.env
     volumes:
       - hass-data:/config
       - /etc/localtime:/etc/localtime:ro
@@ -33,9 +35,10 @@ services:
       - /dev/ttyUSB1:/dev/zwave
     volumes:
       - zwave-data:/usr/src/app/store
+    env_file:
+      - .shared.env
+      - .hass.env
     environment:
-      TZ: $TZ
-      SESSION_SECRET: $ZWAVE_SECRET
       ZWAVEJS_EXTERNAL_CONFIG: /usr/src/app/store/.config-db
     ports:
       # HA is on host network, so explicit port mapping is needed
@@ -50,8 +53,9 @@ services:
     container_name: mosquitto
     restart: unless-stopped
     logging: *default-logging
-    environment:
-      TZ: $TZ
+    env_file:
+      - .shared.env
+      - .hass.env
     volumes:
       - type: volume
         source: mosquitto-data
@@ -88,27 +92,11 @@ services:
       # Ryzen 9 graphics
       - /dev/dri/renderD128:/dev/dri/renderD128
       - /dev/dri/card1:/dev/dri/card1
+    env_file:
+      - .shared.env
+      - .hass.env
     environment:
-      TZ: $TZ
-      LIBVA_DRIVER_NAME: 'radeonsi'
-      # Matches env variable usage in frigate config.yml
-      FRIGATE_MQTT_USER: $FRIGATE_MQTT_USER
-      FRIGATE_MQTT_PASSWORD: $FRIGATE_MQTT_PASSWORD
-      FRIGATE_CAM_USER: $FRIGATE_CAM_USER
-      FRIGATE_LEGACY_CAMERA_01: $FRIGATE_LEGACY_CAMERA_01
-      FRIGATE_LEGACY_CAMERA_01_PW: $FRIGATE_LEGACY_CAMERA_01_PW
-      FRIGATE_LEGACY_CAMERA_02: $FRIGATE_LEGACY_CAMERA_02
-      FRIGATE_LEGACY_CAMERA_02_PW: $FRIGATE_LEGACY_CAMERA_02_PW
-      FRIGATE_LEGACY_CAMERA_05: $FRIGATE_LEGACY_CAMERA_05
-      FRIGATE_LEGACY_CAMERA_05_PW: $FRIGATE_LEGACY_CAMERA_05_PW
-      FRIGATE_LEGACY_CAMERA_06: $FRIGATE_LEGACY_CAMERA_06
-      FRIGATE_LEGACY_CAMERA_06_PW: $FRIGATE_LEGACY_CAMERA_06_PW
-      FRIGATE_LEGACY_CAMERA_07: $FRIGATE_LEGACY_CAMERA_07
-      FRIGATE_LEGACY_CAMERA_07_PW: $FRIGATE_LEGACY_CAMERA_07_PW
-      FRIGATE_LEGACY_CAMERA_03: $FRIGATE_LEGACY_CAMERA_03
-      FRIGATE_LEGACY_CAMERA_03_PW: $FRIGATE_LEGACY_CAMERA_03_PW
-      FRIGATE_LEGACY_CAMERA_04: $FRIGATE_LEGACY_CAMERA_04
-      FRIGATE_LEGACY_CAMERA_04_PW: $FRIGATE_LEGACY_CAMERA_04_PW
+      LIBVA_DRIVER_NAME: "radeonsi"
     volumes:
       - frigate-data:/config
       - ${MEDIA_PATH}/frigate:/media/frigate
