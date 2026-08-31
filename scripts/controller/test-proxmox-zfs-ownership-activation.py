@@ -44,7 +44,7 @@ def main() -> None:
     ):
         assert required in transport, required
 
-    operation = activator[activator.index("def zfs_ownership_snapshot"):activator.index("def boot_configuration_reboot_evidence")]
+    operation = activator[activator.index("def zfs_ownership_snapshot"):activator.index("def nfs_contract_material")]
     for forbidden in (
         '"/usr/sbin/zfs", "set"', '"/usr/sbin/zfs", "mount"', '"/usr/sbin/zfs", "unmount"',
         '"/usr/sbin/zpool", "import"', '"/usr/sbin/zpool", "export"', '"/usr/sbin/zpool", "scrub"',
