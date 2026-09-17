@@ -1,5 +1,5 @@
 ---
-- name: Observe native Proxmox package candidates without saving a maintenance plan
+- name: Observe installed Proxmox packages using native facts without a custom solver
   hosts: proxmox
   gather_facts: false
   any_errors_fatal: true
