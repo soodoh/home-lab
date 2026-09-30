@@ -43,4 +43,5 @@
 /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share
 /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE
 /etc/docker-compose/production.env
+/etc/docker-compose/credentials
 /home/docker/.ssh

@@ -38,10 +38,11 @@ services:
       - /dev/zwave:/dev/zwave
     volumes:
       - /srv/home-lab-state/zwave-data:/usr/src/app/store
+    secrets:
+      - source: zwave_session_secret
+        target: /usr/src/app/store/.session-secret
     environment:
       TZ: $TZ
-      ZWAVE_SECRET: $ZWAVE_SECRET
-      SESSION_SECRET: $SESSION_SECRET
       ZWAVEJS_EXTERNAL_CONFIG: /usr/src/app/store/.config-db
     ports:
       # HA is on host network and uses the Z-Wave JS websocket on localhost.
@@ -89,23 +90,24 @@ services:
     environment:
       TZ: $TZ
       LIBVA_DRIVER_NAME: "radeonsi"
-      FRIGATE_MQTT_USER: $FRIGATE_MQTT_USER
-      FRIGATE_MQTT_PASSWORD: $FRIGATE_MQTT_PASSWORD
-      FRIGATE_CAM_USER: $FRIGATE_CAM_USER
-      FRIGATE_LEGACY_CAMERA_01: $FRIGATE_LEGACY_CAMERA_01
-      FRIGATE_LEGACY_CAMERA_01_PW: $FRIGATE_LEGACY_CAMERA_01_PW
-      FRIGATE_LEGACY_CAMERA_02: $FRIGATE_LEGACY_CAMERA_02
-      FRIGATE_LEGACY_CAMERA_02_PW: $FRIGATE_LEGACY_CAMERA_02_PW
-      FRIGATE_LEGACY_CAMERA_03: $FRIGATE_LEGACY_CAMERA_03
-      FRIGATE_LEGACY_CAMERA_03_PW: $FRIGATE_LEGACY_CAMERA_03_PW
-      FRIGATE_LEGACY_CAMERA_04: $FRIGATE_LEGACY_CAMERA_04
-      FRIGATE_LEGACY_CAMERA_04_PW: $FRIGATE_LEGACY_CAMERA_04_PW
-      FRIGATE_LEGACY_CAMERA_05: $FRIGATE_LEGACY_CAMERA_05
-      FRIGATE_LEGACY_CAMERA_05_PW: $FRIGATE_LEGACY_CAMERA_05_PW
-      FRIGATE_LEGACY_CAMERA_06: $FRIGATE_LEGACY_CAMERA_06
-      FRIGATE_LEGACY_CAMERA_06_PW: $FRIGATE_LEGACY_CAMERA_06_PW
-      FRIGATE_LEGACY_CAMERA_07: $FRIGATE_LEGACY_CAMERA_07
-      FRIGATE_LEGACY_CAMERA_07_PW: $FRIGATE_LEGACY_CAMERA_07_PW
+    secrets:
+      - FRIGATE_MQTT_USER
+      - FRIGATE_MQTT_PASSWORD
+      - FRIGATE_CAM_USER
+      - FRIGATE_LEGACY_CAMERA_01
+      - FRIGATE_LEGACY_CAMERA_01_PW
+      - FRIGATE_LEGACY_CAMERA_02
+      - FRIGATE_LEGACY_CAMERA_02_PW
+      - FRIGATE_LEGACY_CAMERA_03
+      - FRIGATE_LEGACY_CAMERA_03_PW
+      - FRIGATE_LEGACY_CAMERA_04
+      - FRIGATE_LEGACY_CAMERA_04_PW
+      - FRIGATE_LEGACY_CAMERA_05
+      - FRIGATE_LEGACY_CAMERA_05_PW
+      - FRIGATE_LEGACY_CAMERA_06
+      - FRIGATE_LEGACY_CAMERA_06_PW
+      - FRIGATE_LEGACY_CAMERA_07
+      - FRIGATE_LEGACY_CAMERA_07_PW
     volumes:
       - /srv/home-lab-state/frigate-data:/config
       - ${MEDIA_PATH}/frigate:/media/frigate
@@ -121,6 +123,44 @@ services:
     networks:
       - hass
       - proxy
+
+secrets:
+  zwave_session_secret:
+    file: /etc/docker-compose/credentials/zwave-session-secret
+  FRIGATE_MQTT_USER:
+    file: /etc/docker-compose/credentials/FRIGATE_MQTT_USER
+  FRIGATE_MQTT_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_MQTT_PASSWORD
+  FRIGATE_CAM_USER:
+    file: /etc/docker-compose/credentials/FRIGATE_CAM_USER
+  FRIGATE_LEGACY_CAMERA_01:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_01
+  FRIGATE_LEGACY_CAMERA_01_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_01_PW
+  FRIGATE_LEGACY_CAMERA_02:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_02
+  FRIGATE_LEGACY_CAMERA_02_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_02_PW
+  FRIGATE_LEGACY_CAMERA_03:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_03
+  FRIGATE_LEGACY_CAMERA_03_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_03_PW
+  FRIGATE_LEGACY_CAMERA_04:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_04
+  FRIGATE_LEGACY_CAMERA_04_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_04_PW
+  FRIGATE_LEGACY_CAMERA_05:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_05
+  FRIGATE_LEGACY_CAMERA_05_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_05_PW
+  FRIGATE_LEGACY_CAMERA_06:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_06
+  FRIGATE_LEGACY_CAMERA_06_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_06_PW
+  FRIGATE_LEGACY_CAMERA_07:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_07
+  FRIGATE_LEGACY_CAMERA_07_PW:
+    file: /etc/docker-compose/credentials/FRIGATE_LEGACY_CAMERA_07_PW
 
 networks:
   hass:
