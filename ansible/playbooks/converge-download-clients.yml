@@ -12,6 +12,8 @@
   gather_facts: true
   gather_subset: ["!all", min]
   any_errors_fatal: true
+  vars:
+    compose_native_apply_operation: download-client-credentials
   pre_tasks:
     - name: Require explicit approval for a live credential change
       ansible.builtin.assert:
@@ -33,6 +35,11 @@
         apply_lock_operation: download-client-credentials
 
   tasks:
+    - name: Revalidate backup admission under exact production ownership
+      ansible.builtin.import_role:
+        name: compose_native
+        tasks_from: admission
+
     - name: Reobserve active Compose under production ownership
       ansible.builtin.import_role:
         name: compose_native
@@ -41,6 +48,10 @@
     - name: Converge download-client credentials
       ansible.builtin.import_role:
         name: download_client
+
+    - name: Sync Shelfmark after native download-client credential convergence
+      ansible.builtin.import_role:
+        name: shelfmark
 
   post_tasks:
     - name: Release production ownership only on complete success
