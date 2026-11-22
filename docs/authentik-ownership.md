@@ -42,7 +42,11 @@ SOPS/OpenTofu signing authority, not a competing discovery-owned key writer.
 Uchiyomi has a separate create-only OIDC application, client and signer in the
 same authorities. `Uchiyomi Users` admits redacted-member-3, Redacted member 1 and Redacted member 2; Uchiyomi
 reads `App Operators` (redacted-member-3 only) from the signed `profile` claim for its own
-admin role. These grants do not alter Authentik administrator membership.
+admin role. Uchiyomi X has a separate OIDC client and signer, and a single
+standalone binding to the independently owned `redacted-member-3` user. `App Operators`
+maps redacted-member-3's in-app admin role, not access; neither another operator nor an
+Authentik administrator gains access by group membership. These grants do not
+alter Authentik administrator membership.
 Removing any managed application/provider requires explicit reviewed destroy
 actions, never orphaned state entries.
 
