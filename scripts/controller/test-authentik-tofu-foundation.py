@@ -141,7 +141,6 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         family = {"redacted-member-3", "redacted-member-2", "parents", "redacted-member-4", "redacted-member-1"}
         expected = {
             "jellyfin": family, "seerr": family, "karaoke-eternal": family,
-            "caro-tachidesk": {"redacted-member-1", "redacted-member-2"},
             "bookorbit": {"redacted-member-3", "redacted-member-4"},
             "uchiyomi": {"redacted-member-3", "redacted-member-1", "redacted-member-2"},
             "frigate": {"redacted-member-3", "redacted-member-4"}, "vaultwarden": {"redacted-member-3", "redacted-member-4"},
@@ -177,7 +176,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         self.assertEqual(group["parents"], [])
         self.assertEqual(group["roles"], [])
         self.assertEqual({binding["application_slug"] for binding in DESIRED["applicationPolicyBindings"].values()
-                          if binding["group"] == group["pk"]}, {"caro-tachidesk","ddns-updater","frigate","hass-oidc","karaoke-eternal","mindwtr","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
+                          if binding["group"] == group["pk"]}, {"ddns-updater","frigate","hass-oidc","karaoke-eternal","mindwtr","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
         owned_ids = {value["pk"] for value in DESIRED["groups"].values() if value["pk"]}
         for binding in DESIRED["applicationPolicyBindings"].values():
             self.assertIsNone(binding["user"])
