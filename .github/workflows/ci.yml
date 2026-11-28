@@ -172,7 +172,7 @@ jobs:
             ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
 
       - name: Compile retained Python helpers
-        run: python -m compileall -q scripts infrastructure ansible/roles
+        run: python -m compileall -q scripts infrastructure ansible/roles ansible/filter_plugins
 
       - name: Validate provider observation inputs
         env:
