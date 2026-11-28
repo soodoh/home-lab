@@ -278,3 +278,85 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "PEM comparison must match the pinned reader's appended newline without rotating material."
   }
 }
+
+run "invalid_client_secrets_fail_preconditions" {
+  command = plan
+
+  variables {
+    authentik_enable_management   = true
+    authentik_client_secrets_path = "tests/fixtures/invalid-client-secrets.json"
+    authentik_signing_keys_path   = "tests/fixtures/signing-keys.json"
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["carodilo"]
+    values = { pk = 5000 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["eabbado"]
+    values = { pk = 5001 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["parents"]
+    values = { pk = 5002 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["paul"]
+    values = { pk = 5003 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["sarabeth"]
+    values = { pk = 5004 }
+  }
+
+  expect_failures = [
+    authentik_provider_oauth2.providers,
+    authentik_certificate_key_pair.certificates,
+    authentik_user.service_accounts,
+    check.oauth_client_secrets,
+  ]
+}
+
+run "invalid_signing_keys_fail_preconditions" {
+  command = plan
+
+  variables {
+    authentik_enable_management   = true
+    authentik_client_secrets_path = "tests/fixtures/client-secrets.json"
+    authentik_signing_keys_path   = "tests/fixtures/invalid-signing-keys.json"
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["carodilo"]
+    values = { pk = 5000 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["eabbado"]
+    values = { pk = 5001 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["parents"]
+    values = { pk = 5002 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["paul"]
+    values = { pk = 5003 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["sarabeth"]
+    values = { pk = 5004 }
+  }
+
+  expect_failures = [
+    authentik_certificate_key_pair.signing,
+    check.signing_key_custody,
+  ]
+}

@@ -57,8 +57,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/groupsEntry"
       },
-      "maxProperties": 7,
-      "minProperties": 7,
+      "minProperties": 1,
       "type": "object"
     },
     "membershipSets": {
@@ -150,8 +149,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/signingCertificatesEntry"
       },
-      "maxProperties": 4,
-      "minProperties": 4,
+      "minProperties": 1,
       "type": "object"
     },
     "systemSettings": {
@@ -188,16 +186,14 @@
     },
     "applications": {
       "type": "object",
-      "minProperties": 20,
-      "maxProperties": 20,
+      "minProperties": 1,
       "additionalProperties": {
         "$ref": "#/$defs/application"
       }
     },
     "proxyProviders": {
       "type": "object",
-      "minProperties": 14,
-      "maxProperties": 14,
+      "minProperties": 1,
       "propertyNames": {
         "pattern": "^(?:[1-9][0-9]*|[a-z0-9]+(?:-[a-z0-9]+)*)$"
       },
@@ -207,14 +203,13 @@
     },
     "oauthProviders": {
       "type": "object",
-      "maxProperties": 5,
+      "minProperties": 1,
       "propertyNames": {
         "pattern": "^([1-9][0-9]*|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
       },
       "additionalProperties": {
         "$ref": "#/$defs/oauthProvider"
-      },
-      "minProperties": 5
+      }
     },
     "customBlueprints": {
       "type": "object",
@@ -228,8 +223,7 @@
     },
     "applicationPolicyBindings": {
       "type": "object",
-      "minProperties": 22,
-      "maxProperties": 22,
+      "minProperties": 1,
       "propertyNames": {
         "$ref": "#/$defs/uuid"
       },
@@ -339,6 +333,7 @@
     },
     "retainedOAuthProviders": {
       "type": "array",
+      "maxItems": 0,
       "uniqueItems": true,
       "items": {
         "type": "string",

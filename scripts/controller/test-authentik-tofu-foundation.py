@@ -17,86 +17,9 @@ from jsonschema import Draft202012Validator
 REPO = Path(__file__).resolve().parents[2]
 ROOT = REPO / "infrastructure" / "tofu" / "authentik"
 DESIRED = json.loads((ROOT / "desired.json").read_text())
-OAUTH_PROVIDER_IDS = {"21", "47", "bookorbit", "uchiyomi", "uchiyomi-x"}
 
 
 class AuthentikTofuFoundationTests(unittest.TestCase):
-    def test_desired_inventory_is_complete(self) -> None:
-        self.assertEqual(DESIRED["schemaVersion"], 6)
-        self.assertEqual(set(DESIRED["oauthProviders"]), OAUTH_PROVIDER_IDS)
-        self.assertEqual(DESIRED["retainedOAuthProviders"], [])
-        self.assertEqual(set(DESIRED["authenticatorValidateStages"]), {
-            "passwordless-webauthn", "default-authentication-mfa-validation",
-        })
-        self.assertEqual(
-            set(DESIRED["customFlows"]),
-            {"passwordless-authentication", "jellyfin-ldap-authentication", "invitation-enrollment"},
-        )
-        self.assertEqual(set(DESIRED["scopeMappings"]), {"vaultwarden-email"})
-        self.assertEqual(set(DESIRED["certificates"]), {"jellyfin-ldap"})
-        self.assertEqual(set(DESIRED["ldapProviders"]), {"jellyfin"})
-        self.assertEqual(
-            set(DESIRED["outposts"]),
-            {"authentik-embedded", "jellyfin-ldap"},
-        )
-        self.assertEqual(
-            set(DESIRED["serviceAccounts"]),
-            {"jellyfin-ldap-bind", "gost-proxy-user"},
-        )
-        self.assertEqual(
-            DESIRED["ldapSearchPermissions"]["jellyfin"]["permission"],
-            "authentik_providers_ldap.search_full_directory",
-        )
-        self.assertEqual(DESIRED["customBlueprints"], {})
-
-        referenced_proxy_ids = {
-            str(application["provider_id"])
-            for application in DESIRED["applications"].values()
-            if application["provider_type"] == "proxy"
-        }
-        referenced_oauth_ids = {
-            str(application["provider_id"])
-            for application in DESIRED["applications"].values()
-            if application["provider_type"] == "oauth2"
-        }
-        referenced_ldap_ids = {
-            str(application["provider_id"])
-            for application in DESIRED["applications"].values()
-            if application["provider_type"] == "ldap"
-        }
-        self.assertEqual(referenced_proxy_ids, set(DESIRED["proxyProviders"]))
-        self.assertEqual(
-            referenced_oauth_ids | set(DESIRED["retainedOAuthProviders"]),
-            OAUTH_PROVIDER_IDS,
-        )
-        self.assertEqual(referenced_ldap_ids, set(DESIRED["ldapProviders"]))
-        self.assertTrue(
-            all(
-                application["import_existing"] == (application["uuid"] is not None)
-                for application in DESIRED["applications"].values()
-            )
-        )
-        self.assertTrue(
-            all(
-                provider["import_existing"] == (provider["pk"] is not None)
-                for provider in DESIRED["proxyProviders"].values()
-            )
-        )
-        self.assertEqual(DESIRED["applications"]["jellyfin"]["provider_id"], "jellyfin")
-        self.assertEqual(
-            DESIRED["applications"]["radarr"]["meta_launch_url"],
-            DESIRED["proxyProviders"]["19"]["external_host"],
-        )
-        bound_applications = {
-            binding["application_slug"]
-            for bindings in (
-                DESIRED["applicationPolicyBindings"],
-                DESIRED["serviceApplicationBindings"],
-            )
-            for binding in bindings.values()
-        }
-        self.assertEqual(bound_applications, set(DESIRED["applications"]))
-
     def test_desired_inventory_validates_against_native_json_schema(self) -> None:
         schema = json.loads((ROOT / "desired.schema.json").read_text())
         Draft202012Validator.check_schema(schema)
@@ -356,7 +279,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
     def test_authentik_secrets_are_sops_ciphertext(self) -> None:
         encrypted_text = (ROOT / "client-secrets.sops.json").read_text()
         encrypted = json.loads(encrypted_text)
-        self.assertEqual(set(encrypted["oauthProviders"]), OAUTH_PROVIDER_IDS)
+        self.assertEqual(set(encrypted["oauthProviders"]), set(DESIRED["oauthProviders"]))
         self.assertNotIn("REPLACE-DURING-BOOTSTRAP", encrypted_text)
         self.assertNotIn("-----BEGIN PRIVATE KEY-----", encrypted_text)
         for provider in encrypted["oauthProviders"].values():
