@@ -196,11 +196,128 @@ class SourceSelectionTests(unittest.TestCase):
         })
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("compose_upgrade=refused reason=source_set_changed", result.stdout + result.stderr)
-        self.assertIn("Remove the private precheck archive", result.stdout)
+        self.assertIn("Remove the private controller archive", result.stdout)
         self.assertIn("Remove only this run's controller checkout", result.stdout)
         self.assertEqual(list(self.work.glob("home-lab-compose-*")), [])
         self.assertEqual(list(self.work.glob("*.tar")), [active_archive])
         self.assertNotIn("Acquire durable production ownership", result.stdout)
+
+    def test_manual_apply_refuses_dirty_checkout_pre_lock_and_deploy_requires_staged_digest(self):
+        dirty = self.work / "dirty-checkout"
+        shutil.copytree(self.remote, dirty)
+        (dirty / "docker-compose.yml").write_text("services:\n  dirty: {}\n")
+        apply_play = self.work / "manual-apply.yml"
+        apply_play.write_text("""---
+- name: Exercise manual pre-lock source staging
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run shared apply interface
+      ansible.builtin.include_role:
+        name: compose_native
+        tasks_from: apply
+""")
+        environment = os.environ.copy()
+        environment.update({
+            "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
+            "ANSIBLE_ROLES_PATH": str(ROOT / "ansible/roles"),
+            "ANSIBLE_LOCAL_TEMP": str(self.work / "ansible"),
+            "TMPDIR": str(self.work), "PYTHONDONTWRITEBYTECODE": "1",
+        })
+        dirty_vars = self.work / "dirty-vars.json"
+        dirty_vars.write_text(json.dumps({
+            "ansible_become": False,
+            "ansible_python_interpreter": sys.executable,
+            "compose_native_controller_root": str(dirty),
+            "compose_native_apply_confirmed": True,
+            "compose_native_automated": False,
+            "compose_native_source_paths": ["docker-compose.yml"],
+        }))
+        for extra_args in ([], ["--check"]):
+            with self.subTest(extra_args=extra_args):
+                result = subprocess.run(
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(apply_play), "-e", f"@{dirty_vars}", *extra_args],
+                    env=environment, text=True, capture_output=True, timeout=60, check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Commit or discard tracked controller changes", result.stdout + result.stderr)
+                self.assertNotIn("Observe active Compose state", result.stdout)
+                self.assertNotIn("Acquire durable production ownership", result.stdout)
+
+        site_plays = yaml.safe_load((ROOT / "ansible/playbooks/site.yml").read_text())
+        site_plays[0]["hosts"] = "localhost"
+        site_plays[0]["gather_facts"] = False
+        site_play = self.work / "site-dirty.yml"
+        site_play.write_text(yaml.safe_dump([site_plays[0]], sort_keys=False))
+        site_result = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(site_play), "-e", f"@{dirty_vars}"],
+            env=environment, text=True, capture_output=True, timeout=60, check=False,
+        )
+        self.assertNotEqual(site_result.returncode, 0)
+        self.assertIn("Commit or discard tracked controller changes", site_result.stdout + site_result.stderr)
+        self.assertNotIn("Observe active Compose state", site_result.stdout)
+        self.assertNotIn("Acquire durable production ownership", site_result.stdout)
+
+        deploy_play = self.work / "deploy-digest.yml"
+        deploy_play.write_text("""---
+- name: Exercise pre-staged archive digest validation
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run deploy validation with missing staged digest
+      ansible.builtin.include_role:
+        name: compose_native
+        tasks_from: deploy
+""")
+        bad_vars = self.work / "bad-staged-vars.json"
+        bad_vars.write_text(json.dumps({
+            "ansible_become": False,
+            "ansible_python_interpreter": sys.executable,
+            "compose_native_expected_service_count": 1,
+            "compose_native_apply_confirmed": True,
+            "compose_native_sops_age_keyfile": "/nonexistent-age-key",
+            "compose_native_staged_archive_path": str(self.work / "injected.tar"),
+            "compose_native_staged_archive_sha256": "not-a-sha256",
+        }))
+        refused = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(deploy_play), "-e", f"@{bad_vars}"],
+            env=environment, text=True, capture_output=True, timeout=60, check=False,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("valid digest for any pre-staged archive", refused.stdout + refused.stderr)
+        self.assertNotIn("Transfer the committed source archive", refused.stdout)
+
+        check_once_play = self.work / "check-mode-single-stage.yml"
+        check_once_play.write_text("""---
+- name: Exercise single-pass source staging in check mode
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Pre-stage committed Compose source
+      ansible.builtin.include_role:
+        name: compose_native
+        tasks_from: stage-source
+
+    - name: Run deploy in check mode after pre-staging
+      ansible.builtin.include_role:
+        name: compose_native
+        tasks_from: deploy
+""")
+        clean_vars = self.work / "clean-check-vars.json"
+        clean_vars.write_text(json.dumps({
+            "ansible_become": False,
+            "ansible_python_interpreter": sys.executable,
+            "compose_native_controller_root": str(self.remote),
+            "compose_native_expected_service_count": 1,
+            "compose_native_automated": False,
+            "compose_native_source_paths": ["docker-compose.yml"],
+        }))
+        checked = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(check_once_play), "-e", f"@{clean_vars}", "--check"],
+            env=environment, text=True, capture_output=True, timeout=60, check=False,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        self.assertEqual(checked.stdout.count("Inspect tracked controller checkout state"), 1)
 
 
 class InstallationValidationTests(unittest.TestCase):
