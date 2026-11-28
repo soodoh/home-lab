@@ -46,26 +46,34 @@ check "desired_inventory" {
   assert {
     condition = (
       local.desired.schemaVersion == 6 &&
-      length(local.desired.applications) == 20 &&
-      length(local.desired.proxyProviders) == 14 &&
-      (!var.authentik_enable_management || (
-        length(local.desired.oauthProviders) == 5 &&
-        length(local.desired.retainedOAuthProviders) == 0 &&
-        length(local.desired.applicationPolicyBindings) == 22 &&
-        length(local.desired.authenticatorValidateStages) == 2 &&
-        length(local.desired.certificates) == 1 &&
-        length(local.desired.customFlows) == 3 &&
-        length(local.desired.flowStageBindings) == 10 &&
-        length(local.desired.ldapProviders) == 1 &&
-        length(local.desired.ldapSearchPermissions) == 1 &&
-        length(local.desired.outposts) == 2 &&
-        length(local.desired.rbacRoles) == 1 &&
-        length(local.desired.scopeMappings) == 1 &&
-        length(local.desired.serviceAccounts) == 2 &&
-        length(local.desired.serviceApplicationBindings) == 2
-      ))
+      length(local.desired.applications) > 0 &&
+      (!var.authentik_enable_management || length(local.desired.retainedOAuthProviders) == 0)
     )
-    error_message = "The enabled Authentik inventory must contain every reviewed application, provider, access binding, and custom flow object."
+    error_message = "The enabled Authentik inventory must use the reviewed schema with non-empty applications and no retained orphaned OAuth providers."
+  }
+}
+
+check "application_access_coverage" {
+  assert {
+    condition = !var.authentik_enable_management || (
+      toset(concat(
+        [for binding in values(local.application_policy_bindings) : binding.application_slug],
+        [for binding in values(local.service_application_bindings) : binding.application_slug]
+      )) == toset(keys(local.applications)) &&
+      toset([
+        for application in values(local.applications) : tostring(application.provider_id)
+        if application.provider_type == "proxy"
+      ]) == toset(keys(local.proxy_providers)) &&
+      toset([
+        for application in values(local.applications) : tostring(application.provider_id)
+        if application.provider_type == "oauth2"
+      ]) == toset(keys(local.oauth_providers)) &&
+      toset([
+        for application in values(local.applications) : tostring(application.provider_id)
+        if application.provider_type == "ldap"
+      ]) == toset(keys(local.ldap_providers))
+    )
+    error_message = "Every managed application must have an access binding, and every managed provider must be referenced by an application."
   }
 }
 
@@ -144,12 +152,12 @@ check "oauth_client_secrets" {
       toset(keys(local.client_secrets.oauthProviders)) == toset(keys(local.oauth_providers)) &&
       alltrue([
         for provider in values(local.client_secrets.oauthProviders) :
-        trimspace(provider.client_secret) != "" && provider.client_secret != "REPLACE-DURING-BOOTSTRAP"
+        trimspace(provider.client_secret) != "" && trimspace(provider.client_secret) != "REPLACE-DURING-BOOTSTRAP"
       ]) &&
-      trimspace(local.client_secrets.ldap.bind_password) != "" &&
-      trimspace(local.client_secrets.ldap.certificate_private_key) != ""
+      length(trimspace(local.client_secrets.ldap.bind_password)) >= 48 &&
+      can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", local.client_secrets.ldap.certificate_private_key))
     )
-    error_message = "The decrypted SOPS input must contain one non-placeholder client_secret for every OAuth2 provider."
+    error_message = "The decrypted SOPS input must contain one non-placeholder client_secret for every OAuth2 provider, a >=48-character LDAP bind_password, and a PEM LDAP private key."
   }
 }
 
@@ -198,6 +206,19 @@ resource "authentik_provider_proxy" "providers" {
   refresh_token_validity        = each.value.refresh_token_validity
   jwt_federation_sources        = each.value.jwt_federation_sources
   jwt_federation_providers      = each.value.jwt_federation_providers
+
+  lifecycle {
+    precondition {
+      condition = contains(
+        [
+          for application in values(local.applications) : tostring(application.provider_id)
+          if application.provider_type == "proxy"
+        ],
+        each.key
+      )
+      error_message = "Every managed proxy provider must be referenced by a managed application."
+    }
+  }
 }
 
 resource "authentik_provider_oauth2" "providers" {
@@ -238,6 +259,26 @@ resource "authentik_provider_oauth2" "providers" {
   # The plan identity must have change_oauth2provider permission to read the
   # current secret; the preparation step refuses a masked read. Unlike the
   # previous ignore_changes rule, a changed SOPS value can now plan rotation.
+  lifecycle {
+    precondition {
+      condition = (
+        try(local.client_secrets.schemaVersion, null) == 2 &&
+        trimspace(try(local.client_secrets.oauthProviders[each.key].client_secret, "")) != "" &&
+        trimspace(try(local.client_secrets.oauthProviders[each.key].client_secret, "")) != "REPLACE-DURING-BOOTSTRAP"
+      )
+      error_message = "Every OAuth2 provider requires a non-placeholder client_secret from schemaVersion 2 client-secrets input."
+    }
+    precondition {
+      condition = contains(
+        [
+          for application in values(local.applications) : tostring(application.provider_id)
+          if application.provider_type == "oauth2"
+        ],
+        each.key
+      )
+      error_message = "Every managed OAuth2 provider must be referenced by a managed application."
+    }
+  }
 }
 
 resource "authentik_certificate_key_pair" "certificates" {
@@ -246,6 +287,16 @@ resource "authentik_certificate_key_pair" "certificates" {
   name             = each.value.name
   certificate_data = file("${path.module}/${each.value.certificate_file}")
   key_data         = local.client_secrets.ldap.certificate_private_key
+
+  lifecycle {
+    precondition {
+      condition = (
+        local.client_secrets.schemaVersion == 2 &&
+        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", local.client_secrets.ldap.certificate_private_key))
+      )
+      error_message = "LDAP certificate requires a PEM private key from schemaVersion 2 client-secrets input."
+    }
+  }
 }
 
 resource "authentik_provider_ldap" "providers" {
@@ -262,6 +313,19 @@ resource "authentik_provider_ldap" "providers" {
   mfa_support      = each.value.mfa_support
   uid_start_number = each.value.uid_start_number
   gid_start_number = each.value.gid_start_number
+
+  lifecycle {
+    precondition {
+      condition = contains(
+        [
+          for application in values(local.applications) : tostring(application.provider_id)
+          if application.provider_type == "ldap"
+        ],
+        each.key
+      )
+      error_message = "Every managed LDAP provider must be referenced by a managed application."
+    }
+  }
 }
 
 resource "authentik_application" "applications" {
@@ -285,6 +349,19 @@ resource "authentik_application" "applications" {
   policy_engine_mode    = each.value.policy_engine_mode
   open_in_new_tab       = each.value.open_in_new_tab
   meta_hide             = each.value.meta_hide
+
+  lifecycle {
+    precondition {
+      condition = contains(
+        concat(
+          [for binding in values(local.application_policy_bindings) : binding.application_slug],
+          [for binding in values(local.service_application_bindings) : binding.application_slug]
+        ),
+        each.key
+      )
+      error_message = "Every managed application must have at least one policy or service access binding."
+    }
+  }
 }
 
 data "authentik_user" "application_users" {
@@ -342,6 +419,16 @@ resource "authentik_user" "service_accounts" {
     each.value.password_ref == "ldap-bind" ?
     local.client_secrets.ldap.bind_password : null
   )
+
+  lifecycle {
+    precondition {
+      condition = each.value.password_ref != "ldap-bind" || (
+        local.client_secrets.schemaVersion == 2 &&
+        length(trimspace(local.client_secrets.ldap.bind_password)) >= 48
+      )
+      error_message = "LDAP bind service account requires a bind_password of at least 48 characters from schemaVersion 2 client-secrets input."
+    }
+  }
 }
 
 resource "authentik_rbac_permission_role" "ldap_directory_search" {

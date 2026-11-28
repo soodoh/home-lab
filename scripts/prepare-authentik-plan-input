@@ -46,20 +46,22 @@ signing_keys=$(mktemp "$signing_keys_parent/signing-keys.XXXXXX")
 SOPS_AGE_KEY_FILE=$SOPS_AGE_KEY_FILE sops --decrypt --output-type json \
   infrastructure/tofu/authentik/client-secrets.sops.json >"$client_secrets"
 jq -e --slurpfile desired infrastructure/tofu/authentik/desired.json '
+  type == "object" and
   .schemaVersion == 2 and
   (.oauthProviders | type == "object" and (keys | sort) == ($desired[0].oauthProviders | keys | sort)) and
   all(.oauthProviders[];
     type == "object" and
     (keys == ["client_secret"]) and
-    (.client_secret | type == "string" and length > 0 and . != "REPLACE-DURING-BOOTSTRAP")) and
+    (.client_secret | type == "string" and ((sub("^\\s+"; "") | sub("\\s+$"; "")) as $trimmed | ($trimmed | length > 0) and $trimmed != "REPLACE-DURING-BOOTSTRAP"))) and
   (.ldap | type == "object" and (keys == ["bind_password", "certificate_private_key"]) and
-    (.bind_password | type == "string" and length >= 48) and
-    (.certificate_private_key | type == "string" and startswith("-----BEGIN PRIVATE KEY-----")))
+    (.bind_password | type == "string" and (sub("^\\s+"; "") | sub("\\s+$"; "") | length >= 48)) and
+    (.certificate_private_key | type == "string" and test("^-----BEGIN (RSA |EC )?PRIVATE KEY-----")))
 ' "$client_secrets" >/dev/null
 
 SOPS_AGE_KEY_FILE=$SOPS_AGE_KEY_FILE sops --decrypt --output-type json \
   infrastructure/tofu/authentik/signing-keys.sops.json >"$signing_keys"
 jq -e --slurpfile desired infrastructure/tofu/authentik/desired.json '
+  type == "object" and
   .schemaVersion == 1 and
   (.certificates | type == "object" and (keys | sort) == ($desired[0].signingCertificates | keys | sort)) and
   all(.certificates[];

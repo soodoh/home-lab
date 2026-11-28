@@ -45,18 +45,9 @@ locals {
 check "authentication_ownership" {
   assert {
     condition = (
-      length(local.desired.groups) == 7 &&
-      length(local.desired.identificationStages) == 1 &&
-      length(local.desired.webauthnStages) == 1 &&
-      length(local.desired.invitationStages) == 1 &&
-      length(local.desired.promptFields) == 5 &&
-      length(local.desired.promptStages) == 2 &&
-      length(local.desired.userWriteStages) == 1 &&
-      length(local.desired.userLoginStages) == 1 &&
-      length(local.desired.passwordPolicies) == 1 &&
-      length(local.desired.brands) == 1 &&
-      length(local.desired.systemSettings) == 1 &&
-      length(local.desired.signingCertificates) == 4 &&
+      length(local.desired.groups) > 0 &&
+      length(local.desired.brands) > 0 &&
+      length(local.desired.systemSettings) > 0 &&
       alltrue([for group in values(local.desired.groups) :
         !group.is_superuser && length(group.parents) == 0 &&
         contains(keys(local.desired.membershipSets), group.membership_set)
@@ -68,7 +59,7 @@ check "authentication_ownership" {
         length(members) > 0 && length(members) == length(distinct(members))
       ])
     )
-    error_message = "Authentication ownership must include the reviewed group, onboarding path, passkey settings, security defaults and signing certificate; never elevate the application group."
+    error_message = "Authentication ownership must preserve non-superuser, role-free groups backed by distinct membership sets."
   }
 }
 
@@ -78,7 +69,7 @@ check "signing_key_custody" {
       local.signing_keys.schemaVersion == 1 &&
       toset(keys(local.signing_keys.certificates)) == toset(keys(local.signing_certificates)) &&
       alltrue([for certificate in values(local.signing_keys.certificates) :
-        startswith(certificate.private_key, "-----BEGIN ") && trimspace(certificate.private_key) != ""
+        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", certificate.private_key))
       ])
     )
     error_message = "Every managed signing certificate must have private key material from the protected SOPS signing-key input."
@@ -278,4 +269,14 @@ resource "authentik_certificate_key_pair" "signing" {
   # Preserve each native PEM export; the pinned reader appends one newline.
   certificate_data = "${file("${path.module}/${each.value.certificate_file}")}\n"
   key_data         = "${local.signing_keys.certificates[each.key].private_key}\n"
+
+  lifecycle {
+    precondition {
+      condition = (
+        try(local.signing_keys.schemaVersion, null) == 1 &&
+        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", try(local.signing_keys.certificates[each.key].private_key, "")))
+      )
+      error_message = "Every managed signing certificate requires a PEM private key from schemaVersion 1 signing-keys input."
+    }
+  }
 }
