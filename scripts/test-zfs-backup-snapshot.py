@@ -364,8 +364,8 @@ class SnapshotAuthority(unittest.TestCase):
 
 
 RUNNER = runpy.run_path(str(ROOT / 'scripts/restic-backup'))
-LOCAL = RUNNER['LocalCapture']
 CAPTURE = runpy.run_path(str(ROOT / 'scripts/restic-capture-files.py'))
+LOCAL = CAPTURE['LocalCapture']
 
 
 class SnapshotCapture(unittest.TestCase):
@@ -399,11 +399,11 @@ class SnapshotCapture(unittest.TestCase):
             if args[0] == 'start':
                 self.running.add(args[1]); self.events.append('start:' + args[1])
             return subprocess.CompletedProcess(args, 0, '', '')
-        self.adapter = types.SimpleNamespace(CaptureError=CAPTURE['CaptureError'],
+        self.adapter = types.SimpleNamespace(
             zfs_spec=lambda _: self.spec,
             capture_sources=lambda settings: types.SimpleNamespace(zfs=CAPTURE['zfs_paths'](),
                 state=['/srv/home-lab-state/test'] if settings.get('state_snapshot') else [], live_games=[]),
-            zfs_record=CAPTURE['zfs_record'], zfs_call=mock.Mock(side_effect=remote),
+            zfs_call=mock.Mock(side_effect=remote),
             zfs_inventory=mock.Mock(return_value=[self.record]),
             zfs_mount=mock.Mock(side_effect=lambda *_: self.events.append('mount')),
             zfs_verify_mounts=mock.Mock(),
@@ -411,20 +411,36 @@ class SnapshotCapture(unittest.TestCase):
             copy_paths=mock.Mock(side_effect=lambda *_: self.events.append('copy')),
             database_dump=mock.Mock(side_effect=lambda *_: self.events.append('dump')),
             command=mock.Mock(side_effect=lambda *_: self.events.append('sync')),
-            safe_source=mock.Mock(), retry=lambda call: call())
-        self.capture = LOCAL(self.policy)
-        self.globals = LOCAL.run.__globals__
-        patch = mock.patch.dict(self.globals, {
-            'capture_adapter': lambda _: self.adapter,
-            'compose': compose, 'service_running': lambda _, service: service in self.running,
-            'service_healthy': lambda _, service: service in self.running,
-            'nextcloud_healthy': lambda _: 'nextcloud' in self.running,
-            'verify_sources': mock.Mock(), 'preflight': mock.Mock(), 'inventory': mock.Mock(return_value=[]),
-            'artifact_hash': lambda _: 'b' * 64,
-            'declared_services': mock.Mock(side_effect=AssertionError('ready capture replanned')),
-            'restic_result': mock.Mock(return_value=subprocess.CompletedProcess([], 3, '', '')),
+            safe_source=mock.Mock(side_effect=Path), retry=lambda call: call())
+        self.runtime = RUNNER['capture_runtime']()
+        self.runtime.compose.compose = compose
+        self.runtime.compose.service_running = lambda _, service: service in self.running
+        self.runtime.compose.service_healthy = lambda _, service: service in self.running
+        self.runtime.compose.declared_services = mock.Mock(side_effect=AssertionError('ready capture replanned'))
+        self.runtime.restic.verify_sources = mock.Mock()
+        self.runtime.restic.preflight = mock.Mock()
+        self.runtime.restic.inventory = mock.Mock(return_value=[])
+        self.runtime.restic.artifact_hash = lambda _: 'b' * 64
+        self.runtime.restic.restic_result = mock.Mock(return_value=subprocess.CompletedProcess([], 3, '', ''))
+        self.capture = LOCAL(self.policy, self.runtime)
+        self.globals = vars(self.runtime.restic)
+        capture_patch = mock.patch.dict(LOCAL.run.__globals__, {
+            'zfs_spec': self.adapter.zfs_spec,
+            'capture_sources': self.adapter.capture_sources,
+            'zfs_call': self.adapter.zfs_call,
+            'zfs_inventory': self.adapter.zfs_inventory,
+            'zfs_mount': self.adapter.zfs_mount,
+            'zfs_verify_mounts': self.adapter.zfs_verify_mounts,
+            'zfs_unmount': self.adapter.zfs_unmount,
+            'copy_paths': self.adapter.copy_paths,
+            'database_dump': self.adapter.database_dump,
+            'command': self.adapter.command,
+            'safe_source': self.adapter.safe_source,
+            'retry': self.adapter.retry,
         })
-        patch.start(); self.addCleanup(patch.stop)
+        capture_patch.start(); self.addCleanup(capture_patch.stop)
+        health_patch = mock.patch.object(self.capture._nextcloud, 'healthy', side_effect=lambda: 'nextcloud' in self.running)
+        health_patch.start(); self.addCleanup(health_patch.stop)
         env = mock.patch.dict(os.environ, {'HOME_LAB_RESTIC_TESTING': '1', 'HOME_LAB_RESTIC_TEST_ROOT': str(self.root)})
         env.start(); self.addCleanup(env.stop)
 
@@ -438,10 +454,13 @@ class SnapshotCapture(unittest.TestCase):
 
     def state_snapshot_receipt(self):
         self.policy['capture']['state_snapshot'] = {'bytes': 1024}
-        self.adapter.state_snapshot_record = CAPTURE['state_snapshot_record']
-        self.adapter.state_device_idle = lambda: True
-        self.adapter.state_attachment_path = lambda stage: stage / 'state-attachment'
         self.adapter.state_snapshot_attached = mock.Mock(side_effect=AssertionError('unexpected state attach'))
+        state_patch = mock.patch.dict(LOCAL.run.__globals__, {
+            'state_device_idle': lambda: True,
+            'state_attachment_path': lambda stage: stage / 'state-attachment',
+            'state_snapshot_attached': self.adapter.state_snapshot_attached,
+        })
+        state_patch.start(); self.addCleanup(state_patch.stop)
         receipt = {'capture': self.token, 'owner': self.owner, 'created': int(time.time()),
                    'bytes': 1024, 'id': 'abcdef-aaaa-bbbb-cccc-dddd-eeee-ffffff'}
         RUNNER['atomic_json'](self.stage / 'state-source.json', receipt)
@@ -472,7 +491,7 @@ class SnapshotCapture(unittest.TestCase):
                                         *(f'{key}={value}' for key, value in fields.items() if value is not None)]}
 
     def test_cold_capture_exports_then_snapshots_then_recovers_before_mounting_bulk_data(self):
-        self.capture._pause_writers(self.adapter, self.plan(), self.stage, self.token)
+        self.capture._pause_writers(self.plan(), self.stage, self.token)
         copied = self.adapter.copy_paths.call_args.args[0]
         self.assertEqual(copied, ['/srv/home-lab-state/nextcloud-config'])
         self.assertLess(self.events.index('dump'), self.events.index('create'))
@@ -487,7 +506,7 @@ class SnapshotCapture(unittest.TestCase):
     def test_lost_create_acknowledgement_recovers_writers_and_retains_intent_without_retry(self):
         self.adapter.zfs_call.side_effect = CAPTURE['CaptureError']('snapshot_remote_refused')
         with self.assertRaises(CAPTURE['CaptureError']):
-            self.capture._pause_writers(self.adapter, self.plan(), self.stage, self.token)
+            self.capture._pause_writers(self.plan(), self.stage, self.token)
         self.assertEqual(self.running, {'nextcloud', 'nextcloud-cron'})
         self.assertEqual(self.adapter.zfs_call.call_count, 1)
         self.assertIsNone(json.loads((self.stage / 'zfs-source.json').read_text())['record'])
@@ -495,7 +514,7 @@ class SnapshotCapture(unittest.TestCase):
 
     def test_intentionally_stopped_cron_stays_stopped(self):
         self.running.remove('nextcloud-cron')
-        self.capture._pause_writers(self.adapter, self.plan(), self.stage, self.token)
+        self.capture._pause_writers(self.plan(), self.stage, self.token)
         self.assertEqual(self.running, {'nextcloud'})
         self.assertEqual(json.loads((self.stage / 'zfs-source.json').read_text())['running_services'], ['nextcloud'])
 
@@ -759,16 +778,18 @@ class SnapshotCapture(unittest.TestCase):
                          [mock.call(['/usr/bin/umount', '--', str(target)]) for target in reversed(targets)])
 
     def test_application_recovery_requires_native_status_and_live_data_marker(self):
-        healthy = RUNNER['nextcloud_healthy']
         status = {'installed': True, 'maintenance': False, 'needsDbUpgrade': False}
         native = mock.Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps(status), ''))
-        with mock.patch.dict(healthy.__globals__, {'service_container': lambda *_: 'a' * 64, 'run': native}):
-            self.assertFalse(healthy(self.policy))
-            data = self.root / 'mnt/storage/media/nextcloud/data'
-            data.mkdir(parents=True); (data / '.ncdata').touch()
-            self.assertTrue(healthy(self.policy))
-            native.return_value = subprocess.CompletedProcess([], 0, json.dumps({**status, 'maintenance': True}), '')
-            self.assertFalse(healthy(self.policy))
+        rt = RUNNER['capture_runtime']()
+        rt.compose.service_container = lambda *_: 'a' * 64
+        rt.host.run = native
+        capture = LOCAL(self.policy, rt)
+        self.assertFalse(capture._nextcloud.healthy())
+        data = self.root / 'mnt/storage/media/nextcloud/data'
+        data.mkdir(parents=True); (data / '.ncdata').touch()
+        self.assertTrue(capture._nextcloud.healthy())
+        native.return_value = subprocess.CompletedProcess([], 0, json.dumps({**status, 'maintenance': True}), '')
+        self.assertFalse(capture._nextcloud.healthy())
 
     def test_transport_uses_pinned_peer_fixed_port_and_rejects_oversized_or_invalid_responses(self):
         call = CAPTURE['zfs_call']

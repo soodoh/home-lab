@@ -7,7 +7,8 @@ installed-controller inputs, not candidate application source.
 """
 from __future__ import annotations
 
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -22,10 +23,11 @@ import stat
 import subprocess
 import tempfile
 import time
-from typing import NamedTuple
+from typing import Any, Callable, ContextManager, NamedTuple, Protocol
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zipfile
 
 
@@ -1636,3 +1638,1038 @@ def fresh_stage(path, reserve):
     for child in ('files', 'databases', 'native'):
         (path / child).mkdir(mode=0o700)
     return path
+
+
+# Leave headroom under home-lab-restic-daily-local.service's TimeoutStopSec=5min.
+RESTART_HEALTH_DEADLINE_SECONDS = 240
+RECOVER_HEALTH_DEADLINE_SECONDS = 300
+NEXTCLOUD_DATA_ROOT = '/mnt/storage/media/nextcloud/data'
+SNAPSHOT_ID = re.compile(r'^[0-9a-f]{64}$')
+SUPPORTED_MAINTENANCE = frozenset({'nextcloud'})
+
+
+class MaintenanceExit(NamedTuple):
+    disabled: bool
+    ready: bool
+
+
+def _policy_maintenance_names(policy: dict[str, Any], workflow_error: type[Exception]) -> list[str]:
+    capture = policy.get('capture')
+    if capture is None:
+        return []
+    if not isinstance(capture, dict):
+        raise workflow_error('maintenance_capture_scope')
+    steps = capture.get('maintenance', [])
+    if not isinstance(steps, list) or any(
+        not isinstance(step, dict) or not isinstance(step.get('name'), str) or not step['name']
+        for step in steps
+    ):
+        raise workflow_error('maintenance_capture_scope')
+    return [step['name'] for step in steps]
+
+
+class _HostStoreRuntime(Protocol):
+    """Host process, deadline, and durable-JSON primitives provided by restic-backup."""
+
+    WorkflowError: type[Exception]
+
+    def run(
+        self, arguments: list[str], *, environment: dict[str, str] | None = ...,
+        timeout: int | float = ..., graceful_interrupt: bool = ...,
+    ) -> subprocess.CompletedProcess[str]: ...
+    def command_deadline(self, deadline: float | None) -> ContextManager[None]: ...
+    def testing(self) -> bool: ...
+    def rooted(self, path: str) -> Path: ...
+    def atomic_json(self, path: Path, value: Any, mode: int = ...) -> None: ...
+    def read_json(self, path: Path, default: Any) -> Any: ...
+    def durable_unlink(self, path: Path) -> None: ...
+    def report_phase(self, name: str, started: float) -> None: ...
+    def journal_path(self, policy: dict[str, Any]) -> Path: ...
+    def require_success(self, result: subprocess.CompletedProcess[str], reason: str) -> None: ...
+
+
+class _ComposeRuntime(Protocol):
+    """Docker Compose service inspection and lifecycle operations."""
+
+    def compose(self, policy: dict[str, Any], args: list[str]) -> subprocess.CompletedProcess[str]: ...
+    def declared_services(self, policy: dict[str, Any]) -> set[str]: ...
+    def service_container(self, policy: dict[str, Any], service: str) -> str: ...
+    def running_service_container(self, policy: dict[str, Any], service: str) -> str | None: ...
+    def service_running(self, policy: dict[str, Any], service: str) -> bool: ...
+    def service_healthy(self, policy: dict[str, Any], service: str) -> bool: ...
+
+
+class _ResticRuntime(Protocol):
+    """Restic repository, mount-verification, and snapshot-evidence operations."""
+
+    def preflight(self, policy: dict[str, Any], names: Any) -> None: ...
+    def verify_sources(self, policy: dict[str, Any]) -> None: ...
+    def restic_result(self, policy: dict[str, Any], name: str, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]: ...
+    def inventory(self, policy: dict[str, Any], name: str) -> list[dict[str, Any]]: ...
+    def snapshot_evidence(self) -> Any: ...
+    def artifact_hash(self, policy: dict[str, Any]) -> str: ...
+    def parse_backup_snapshot(self, result: subprocess.CompletedProcess[str]) -> str: ...
+    def restic_backup_time(self, value: str) -> str: ...
+
+
+class _NextcloudHostRuntime(Protocol):
+    """Narrow host slice needed by Nextcloud maintenance coordination."""
+
+    WorkflowError: type[Exception]
+
+    def run(
+        self, arguments: list[str], *, environment: dict[str, str] | None = ...,
+        timeout: int | float = ..., graceful_interrupt: bool = ...,
+    ) -> subprocess.CompletedProcess[str]: ...
+    def testing(self) -> bool: ...
+    def rooted(self, path: str) -> Path: ...
+
+
+class _NextcloudComposeRuntime(Protocol):
+    """Narrow Compose slice needed by Nextcloud maintenance coordination."""
+
+    def service_container(self, policy: dict[str, Any], service: str) -> str: ...
+    def running_service_container(self, policy: dict[str, Any], service: str) -> str | None: ...
+
+
+class CaptureRuntime(Protocol):
+    """Composed host, Compose, and Restic runtime ports injected by restic-backup."""
+
+    host: _HostStoreRuntime
+    compose: _ComposeRuntime
+    restic: _ResticRuntime
+
+
+class _NextcloudMaintenance:
+    """Collaborator owning Nextcloud maintenance entry, drain, verification, and exit."""
+
+    def __init__(
+        self, policy: dict[str, Any], host: _NextcloudHostRuntime, compose: _NextcloudComposeRuntime,
+    ):
+        self.policy = policy
+        self.host = host
+        self.compose = compose
+
+    def data_marker(self) -> bool:
+        data = self.host.rooted(NEXTCLOUD_DATA_ROOT)
+        try:
+            return any(
+                not (candidate := data / name).is_symlink() and candidate.is_file()
+                for name in ('.ncdata', '.ocdata')
+            )
+        except OSError:
+            return False
+
+    def status(self, service: str = 'nextcloud', *, container: str | None = None) -> dict[str, Any]:
+        host = self.host
+        if container is None:
+            container = self.compose.service_container(self.policy, service)
+        result = host.run([
+            '/usr/bin/docker', 'exec', '--user', 'www-data', container,
+            'php', '/var/www/html/occ', 'status', '--output=json',
+        ], timeout=30)
+        if result.returncode != 0:
+            raise host.WorkflowError('nextcloud_status')
+        try:
+            value = json.loads(result.stdout)
+        except ValueError as error:
+            raise host.WorkflowError('nextcloud_status') from error
+        if not isinstance(value, dict):
+            raise host.WorkflowError('nextcloud_status')
+        return value
+
+    @staticmethod
+    def status_matches(status: dict[str, Any] | None, *, maintenance: bool) -> bool:
+        return bool(
+            status
+            and status.get('installed') is True
+            and status.get('maintenance') is maintenance
+            and status.get('needsDbUpgrade') is False
+        )
+
+    def status_ready(self, status: dict[str, Any] | None) -> bool:
+        return self.status_matches(status, maintenance=False) and self.data_marker()
+
+    def healthy(self) -> bool:
+        try:
+            return self.status_ready(self.status())
+        except self.host.WorkflowError as error:
+            if str(error) == 'interrupted':
+                raise
+            return False
+
+    def _with_fallback(
+        self, action: Callable[[str, str], Any], *, default: Any = False, allow_fallback: bool = False,
+    ) -> Any:
+        services = ('nextcloud', 'nextcloud-cron') if allow_fallback else ('nextcloud',)
+        for service in services:
+            try:
+                container = self.compose.running_service_container(self.policy, service)
+                if container is None:
+                    continue
+                return action(service, container)
+            except self.host.WorkflowError as error:
+                if str(error) == 'interrupted':
+                    raise
+        return default
+
+    def set_mode(
+        self, enabled: bool, service: str = 'nextcloud', *, container: str | None = None,
+    ) -> dict[str, Any]:
+        host = self.host
+        if container is None:
+            container = self.compose.service_container(self.policy, service)
+        flag = '--on' if enabled else '--off'
+        result = host.run([
+            '/usr/bin/docker', 'exec', '--user', 'www-data', container,
+            'php', '/var/www/html/occ', 'maintenance:mode', flag,
+        ], timeout=60)
+        if result.returncode != 0:
+            raise host.WorkflowError('nextcloud_maintenance_' + ('on' if enabled else 'off'))
+        status = self.status(service, container=container)
+        if status.get('maintenance') is not enabled:
+            raise host.WorkflowError('nextcloud_maintenance_verify')
+        return status
+
+    def exit(self, *, allow_fallback: bool = False) -> MaintenanceExit:
+        def exit_on(service: str, container: str) -> MaintenanceExit:
+            status = self.set_mode(False, service, container=container)
+            return MaintenanceExit(True, self.status_ready(status))
+        return self._with_fallback(
+            exit_on, default=MaintenanceExit(False, False), allow_fallback=allow_fallback,
+        )
+
+    def verified(self, *, allow_fallback: bool = False) -> bool:
+        def check_on(service: str, container: str) -> bool:
+            return self.status_ready(self.status(service, container=container))
+        return self._with_fallback(check_on, allow_fallback=allow_fallback)
+
+    def running_container(self, lookup: Callable[[str], str | None], service: str = 'nextcloud') -> str:
+        """Resolve the required running Nextcloud container, failing closed as nextcloud_not_running."""
+        host = self.host
+        try:
+            container = lookup(service)
+        except host.WorkflowError as error:
+            if str(error) != 'service_inventory_output':
+                raise
+            container = None
+        if container is None:
+            raise host.WorkflowError('nextcloud_not_running')
+        return container
+
+    def running_container_lookup(self) -> Callable[[str], str | None]:
+        """Resolve and cache running container IDs for maintenance probes."""
+        host = self.host
+        cached: dict[str, str] = {}
+
+        def lookup(service: str) -> str | None:
+            container = cached.get(service)
+            if container is not None:
+                result = host.run(['/usr/bin/docker', 'inspect', '--format', '{{.State.Running}}', container], timeout=30)
+                if result.returncode == 0 and result.stdout.strip() == 'true':
+                    return container
+                cached.pop(service, None)
+            container = self.compose.running_service_container(self.policy, service)
+            if container is not None:
+                cached[service] = container
+            return container
+
+        return lookup
+
+    def prepare(self) -> str:
+        host = self.host
+        container = self.running_container(
+            lambda s: self.compose.running_service_container(self.policy, s), 'nextcloud',
+        )
+        status = self.status('nextcloud', container=container)
+        if status.get('installed') is not True or status.get('needsDbUpgrade') is not False:
+            raise host.WorkflowError('nextcloud_not_ready')
+        if status.get('maintenance') is not False:
+            raise host.WorkflowError('nextcloud_maintenance_already_active')
+        if not self.data_marker():
+            raise host.WorkflowError('nextcloud_not_ready')
+        return 'nextcloud'
+
+    def wait_web_maintenance(self, lookup: Callable[[str], str | None], target: str) -> None:
+        """Wait until Apache's mod_php OPcache observes maintenance mode on status.php."""
+        host = self.host
+        deadline = time.monotonic() + (3 if host.testing() else 90)
+        while True:
+            container = self.running_container(lookup, target)
+            try:
+                status = nextcloud_web_status(container)
+            except CaptureError as error:
+                if str(error) != 'nextcloud_web_status':
+                    raise host.WorkflowError(str(error)) from None
+                status = {}
+            if self.status_matches(status, maintenance=True):
+                return
+            if time.monotonic() >= deadline:
+                raise host.WorkflowError('nextcloud_maintenance_web_verify')
+            time.sleep(0.1 if host.testing() else 2)
+
+    def drain_writers(self, step: dict[str, Any], lookup: Callable[[str], str | None]) -> None:
+        """Wait for already-running cron jobs, open write handles and DB transactions."""
+        host = self.host
+        deadline = time.monotonic() + (3 if host.testing() else 120)
+        services = set(step.get('services', ()))
+        databases = [dump for dump in step.get('databases', ()) if dump.get('engine') == 'mariadb']
+        quiet_samples = 0
+        while True:
+            drained = True
+            try:
+                if 'nextcloud-cron' in services:
+                    cron_container = lookup('nextcloud-cron')
+                    if cron_container is not None and nextcloud_cron_busy(cron_container):
+                        drained = False
+                if drained and 'nextcloud' in services:
+                    web_container = self.running_container(lookup, 'nextcloud')
+                    if nextcloud_write_fds_busy(web_container):
+                        drained = False
+                if drained:
+                    for dump in databases:
+                        if not mariadb_idle(dump['container']):
+                            drained = False
+                            break
+            except CaptureError as error:
+                raise host.WorkflowError(str(error)) from None
+            if drained:
+                quiet_samples += 1
+                if quiet_samples >= 2:
+                    return
+            else:
+                quiet_samples = 0
+            if time.monotonic() >= deadline:
+                raise host.WorkflowError('nextcloud_writer_drain_timeout')
+            time.sleep(0.1 if host.testing() else 0.5)
+
+    def enter(
+        self, step: dict[str, Any], target: str, on_begin: Callable[[], None] | None = None,
+    ) -> None:
+        lookup = self.running_container_lookup()
+        container = self.running_container(lookup, target)
+        if on_begin is not None:
+            on_begin()
+        self.set_mode(True, target, container=container)
+        self.wait_web_maintenance(lookup, target)
+        self.drain_writers(step, lookup)
+
+    def verify_active(self, target: str) -> None:
+        host = self.host
+        container = self.running_container(
+            lambda s: self.compose.running_service_container(self.policy, s), target,
+        )
+        status = self.status(target, container=container)
+        if not self.status_matches(status, maintenance=True):
+            raise host.WorkflowError('nextcloud_maintenance_lost')
+        try:
+            web_status = nextcloud_web_status(container)
+        except CaptureError as error:
+            raise host.WorkflowError(str(error)) from None
+        if not self.status_matches(web_status, maintenance=True):
+            raise host.WorkflowError('nextcloud_maintenance_lost')
+
+
+class LocalCapture:
+    """Deep local-capture module owning staging, snapshot mounts, recovery, and expiry.
+
+    External seam (4 methods): preflight(), run(policy_hash), recover(), expire().
+    Host, Compose, and Restic runtime operations are injected through ``runtime``
+    (``CaptureRuntime``), while capture primitives live directly in this module.
+    """
+
+    def __init__(self, policy: dict[str, Any], runtime: CaptureRuntime):
+        self.policy = policy
+        self.runtime = runtime
+        self.host = runtime.host
+        self.compose = runtime.compose
+        self.restic = runtime.restic
+        self._nextcloud = _NextcloudMaintenance(policy, runtime.host, runtime.compose)
+
+    # --- Public 4-method interface ---
+
+    def preflight(self) -> None:
+        self.recover()
+        self.restic.preflight(self.policy, ['games'])
+        self.restic.verify_sources(self.policy)
+
+    def recover(self) -> None:
+        host = self.host
+        policy = self.policy
+        value = host.read_json(host.journal_path(policy), {})
+        if value:
+            if not isinstance(value, dict) or value.get('version') != 1 or not isinstance(value.get('running_services'), list):
+                raise host.WorkflowError('journal_schema')
+            if value.get('owner') != policy.get('_owner'):
+                raise host.WorkflowError('journal_owner')
+            allowed = set(policy['stop_groups']['applications'] + policy['stop_groups']['databases'])
+            allowed_maintenance = set(_policy_maintenance_names(policy, host.WorkflowError))
+            running = value['running_services']
+            order = value.get('stop_order', list(allowed))
+            maintenance = value.get('maintenance_services', [])
+            if (not isinstance(order, list) or not isinstance(maintenance, list)
+                    or any(not isinstance(s, str) or s not in allowed for s in running + order)
+                    or any(not isinstance(s, str) or s not in allowed_maintenance or s not in SUPPORTED_MAINTENANCE
+                           for s in maintenance)
+                    or len(set(running)) != len(running) or len(set(order)) != len(order)
+                    or len(set(maintenance)) != len(maintenance)
+                    or not set(running) <= set(order)):
+                raise host.WorkflowError('journal_schema')
+            self._restart(value, allow_fallback=True, deadline_seconds=RECOVER_HEALTH_DEADLINE_SECONDS)
+
+    def _start_stopped_services(
+        self, running: set[str], stop_order: list[str], *,
+        deadline: float | None = None, deadline_seconds: int = RESTART_HEALTH_DEADLINE_SECONDS,
+    ) -> Exception | None:
+        host = self.host
+        compose = self.compose
+        policy = self.policy
+        restart_error: Exception | None = None
+        for service in reversed(stop_order):
+            if service in running:
+                try:
+                    host.require_success(compose.compose(policy, ['start', service]), 'service_restart')
+                except host.WorkflowError as error:
+                    if str(error) == 'interrupted':
+                        raise
+                    if service == 'gluetun':
+                        restart_error = error
+                        break
+                    restart_error = restart_error or host.WorkflowError('service_restart')
+                    continue
+                if service == 'gluetun':
+                    wait_deadline = (
+                        deadline if deadline is not None
+                        else time.monotonic() + (3 if host.testing() else deadline_seconds)
+                    )
+                    while (remaining := wait_deadline - time.monotonic()) > 0:
+                        if compose.service_healthy(policy, service):
+                            break
+                        time.sleep(min(0.1 if host.testing() else 5, remaining))
+                    else:
+                        restart_error = host.WorkflowError('service_health')
+                        break
+        return restart_error
+
+    def _restart(
+        self, journal: dict[str, Any], *, allow_fallback: bool = False,
+        deadline_seconds: int = RESTART_HEALTH_DEADLINE_SECONDS,
+    ) -> None:
+        host = self.host
+        compose = self.compose
+        policy = self.policy
+        running = set(journal.get('running_services', []))
+        stop_order = journal.get('stop_order', [*policy['stop_groups']['applications'], *policy['stop_groups']['databases']])
+        maintenance = list(journal.get('maintenance_services', []))
+        if len(set(maintenance)) != len(maintenance) or any(service not in SUPPORTED_MAINTENANCE for service in maintenance):
+            raise host.WorkflowError('journal_schema')
+        deadline = time.monotonic() + (3 if host.testing() else deadline_seconds)
+        with host.command_deadline(deadline):
+            disabled: set[str] = set()
+            verified: set[str] = set()
+            attempted_exit: set[str] = set()
+            for service in maintenance:
+                attempted_exit.add(service)
+                outcome = self._nextcloud.exit(allow_fallback=allow_fallback)
+                if outcome.disabled:
+                    disabled.add(service)
+                if outcome.ready:
+                    verified.add(service)
+            restart_error = self._start_stopped_services(running, stop_order, deadline=deadline)
+            if restart_error is not None and len(disabled) == len(maintenance):
+                raise restart_error
+            while True:
+                for service in maintenance:
+                    if service in disabled or service in attempted_exit:
+                        continue
+                    attempted_exit.add(service)
+                    outcome = self._nextcloud.exit(allow_fallback=allow_fallback)
+                    if outcome.disabled:
+                        disabled.add(service)
+                    if outcome.ready:
+                        verified.add(service)
+                if len(disabled) == len(maintenance):
+                    if restart_error is not None:
+                        raise restart_error
+                    if all(compose.service_healthy(policy, service) for service in running):
+                        maintenance_ok = all(
+                            service in verified or (
+                                service not in attempted_exit
+                                and self._nextcloud.verified(allow_fallback=allow_fallback)
+                            )
+                            for service in maintenance
+                        )
+                        nextcloud_ok = 'nextcloud' not in running or self._nextcloud.healthy()
+                        if maintenance_ok and nextcloud_ok:
+                            host.durable_unlink(host.journal_path(policy))
+                            return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.1 if host.testing() else 5, remaining))
+                attempted_exit.clear()
+                verified.clear()
+        if restart_error is not None:
+            raise restart_error
+        raise host.WorkflowError('service_health')
+
+    def _read_manifest(self, stage: Path) -> dict[str, Any]:
+        host = self.host
+        manifest = host.read_json(stage / 'manifest.json', None)
+        if (not isinstance(manifest, dict) or manifest.get('version') != 2
+                or not isinstance(manifest.get('capture'), str)
+                or re.fullmatch('[0-9a-f]{32}', manifest['capture']) is None
+                or any(not isinstance(manifest.get(key), str) or not SNAPSHOT_ID.fullmatch(manifest[key])
+                       for key in ('policy', 'artifact'))
+                or 'owner' not in manifest or manifest['owner'] != self.policy.get('_owner')):
+            raise host.WorkflowError('previous_capture_requires_inspection')
+        return manifest
+
+    def _completed(self, rows: list[dict[str, Any]], token: str, manifest: dict[str, Any] | None = None) -> str | None:
+        host = self.host
+        evidence = self.restic.snapshot_evidence()
+        matches = []
+        for row in rows:
+            tags = evidence.tags(row)
+            if 'capture=' + token not in tags:
+                continue
+            if len(evidence.format_tags(tags)) > 1:
+                raise host.WorkflowError('snapshot_completion_identity')
+            if evidence.daily_kind(tags) == 'complete':
+                matches.append(row)
+        if len(matches) > 1:
+            raise host.WorkflowError('completion_mapping')
+        if not matches:
+            return None
+        row = matches[0]
+        if manifest is not None:
+            for key in ('capture', 'policy', 'artifact', 'owner'):
+                value = manifest[key]
+                expected = {f'{key}={value}'} if value is not None else set()
+                if {tag for tag in row['tags'] if tag.startswith(key + '=')} != expected:
+                    raise host.WorkflowError('snapshot_completion_identity')
+        return row['id']
+
+    def _zfs_intent(self, stage: Path) -> dict[str, Any]:
+        host = self.host
+        policy = self.policy
+        value = host.read_json(stage / 'zfs-source.json', {})
+        required = {'version', 'capture', 'owner', 'production_owner', 'running_services', 'record'}
+        allowed_maintenance = set(_policy_maintenance_names(policy, host.WorkflowError))
+        maintenance = value.get('maintenance_services', []) if isinstance(value, dict) else []
+        if (not isinstance(value, dict) or
+                not required <= set(value) or set(value) - required > {'maintenance_services'} or
+                value['version'] != 1 or not isinstance(value['capture'], str) or
+                re.fullmatch('[0-9a-f]{32}', value['capture']) is None or
+                value['owner'] != hashlib.sha256(value['capture'].encode()).hexdigest() or
+                value['production_owner'] != policy.get('_owner') or
+                not isinstance(value['running_services'], list) or
+                any(not isinstance(service, str) for service in value['running_services']) or
+                len(value['running_services']) != len(set(value['running_services'])) or
+                not set(value['running_services']) <= set(policy['stop_groups']['applications']) or
+                not isinstance(maintenance, list) or
+                any(not isinstance(service, str) for service in maintenance) or
+                len(maintenance) != len(set(maintenance)) or
+                not set(maintenance) <= allowed_maintenance):
+            raise host.WorkflowError('snapshot_state')
+        if value['record'] is not None:
+            zfs_record(zfs_spec(policy), value['record'], capture=value['capture'], owner=value['owner'])
+        return value
+
+    def _state_receipt(self, stage: Path, zfs: dict[str, Any] | None) -> dict[str, Any]:
+        host = self.host
+        value = host.read_json(stage / 'state-source.json', None)
+        if value is None or zfs is None:
+            raise host.WorkflowError('state_snapshot_receipt_missing')
+        return state_snapshot_record(self.policy, value, zfs['capture'], zfs['owner'])
+
+    def _ready_receipts(self, stage: Path, manifest: dict[str, Any]):
+        host = self.host
+        settings = self.policy['capture']
+        zfs = None
+        if settings.get('zfs'):
+            zfs = self._zfs_intent(stage)
+            if zfs['record'] is None:
+                raise host.WorkflowError('snapshot_receipt_missing')
+        if (zfs['record'] if zfs else None) != manifest.get('zfs_source') or (
+                zfs and zfs['capture'] != manifest['capture']):
+            raise host.WorkflowError('zfs_snapshot_manifest_mismatch')
+        state = self._state_receipt(stage, zfs) if settings.get('state_snapshot') else None
+        if state != manifest.get('state_source'):
+            raise host.WorkflowError('state_snapshot_manifest_mismatch')
+        return zfs, state
+
+    def _open_zfs(self, stage: Path, value: dict[str, Any]) -> None:
+        host = self.host
+        spec = zfs_spec(self.policy)
+        if time.time() - value['record']['created'] >= spec['expiry_seconds']:
+            raise host.WorkflowError('snapshot_expired_cleanup_required')
+        record = zfs_record(spec, zfs_call(spec, {
+            'action': 'ready', 'capture': value['capture'], 'owner': value['owner'],
+            'guid': value['record']['guid'],
+        }), capture=value['capture'], owner=value['owner'])
+        if record != value['record']:
+            raise host.WorkflowError('snapshot_replaced')
+        zfs_mount(spec, record, stage)
+
+    def _state_request(self, record: dict[str, Any], action: str) -> None:
+        host = self.host
+        payload = {'action': action, 'capture': record['capture'], 'owner': record['owner']}
+        if action != 'state-inspect':
+            payload['id'] = record['id']
+        result = zfs_call(zfs_spec(self.policy), payload)
+        if action in {'state-complete', 'state-abandon'}:
+            if result != {'deleted': True}:
+                raise host.WorkflowError('state_snapshot_retained')
+        elif result != record:
+            raise host.WorkflowError('state_snapshot_replaced')
+
+    def _open_state(self, stage: Path, record: dict[str, Any], attachments: ExitStack, paths: list[Path]) -> None:
+        self._state_request(record, 'state-ready')
+        attachments.enter_context(state_snapshot_attached(self.policy, record, stage, paths))
+
+    def _release_sources(self, stage: Path, zfs_record_val, state_record, *, backup: str | None) -> None:
+        host = self.host
+        if state_record is not None:
+            if not state_device_idle() or state_attachment_path(stage).exists():
+                raise host.WorkflowError('state_snapshot_attachment_requires_inspection')
+            self._state_request(state_record, 'state-complete' if backup else 'state-abandon')
+        if zfs_record_val is not None:
+            zfs_unmount(stage)
+            request = {'action': 'complete' if backup else 'abandon', 'capture': zfs_record_val['capture'],
+                       'owner': zfs_record_val['owner'], 'guid': zfs_record_val['guid']}
+            if backup:
+                request['backup'] = backup
+            if zfs_call(zfs_spec(self.policy), request).get('deleted') is not True:
+                raise host.WorkflowError('snapshot_retained')
+
+    def _finish_completed(self, stage: Path, zfs_record_val, state_record, backup: str, *, discard_stage: bool = True) -> None:
+        self._release_sources(stage, zfs_record_val, state_record, backup=backup)
+        if discard_stage:
+            shutil.rmtree(stage)
+
+    def _finish_ready(self, stage: Path, manifest: dict[str, Any], backup: str) -> None:
+        zfs, state = self._ready_receipts(stage, manifest)
+        self._finish_completed(stage, zfs['record'] if zfs else None, state, backup)
+
+    def run(self, policy_hash: str) -> None:
+        host = self.host
+        restic = self.restic
+        self.preflight()
+        policy = self.policy
+        settings = policy['capture']
+        stage = host.rooted(settings['stage'])
+        attachments = ExitStack()
+        zfs_opening = False
+        try:
+            try:
+                if stage.exists():
+                    manifest = self._read_manifest(stage)
+                    if manifest['policy'] != policy_hash or manifest['artifact'] != restic.artifact_hash(policy):
+                        raise host.WorkflowError('previous_capture_requires_inspection')
+                    backup = self._completed(restic.inventory(policy, 'games'), manifest['capture'], manifest)
+                    if backup:
+                        self._finish_ready(stage, manifest, backup)
+                        print(f'restic_backup=local snapshot={backup}')
+                        return
+                    sources = capture_sources(settings)
+                    zfs, state = self._ready_receipts(stage, manifest)
+                    if state is not None:
+                        self._open_state(stage, state, attachments, sources.state)
+                else:
+                    plan = self._prepare(stage)
+                    sources = plan.sources
+                    manifest, zfs, state = self._stage_fresh(stage, plan, policy_hash, attachments)
+                if zfs is not None:
+                    zfs_opening = True
+                    self._open_zfs(stage, zfs)
+                if sources.live_games:
+                    attachments.enter_context(live_games_mounted(sources.live_games, stage))
+                backup = self._upload(stage, manifest, sources, zfs, state, attachments)
+                self._finish_ready(stage, manifest, backup)
+                zfs_opening = False
+                print(f'restic_backup=local snapshot={backup}')
+            finally:
+                try:
+                    attachments.close()
+                finally:
+                    if zfs_opening:
+                        zfs_unmount(stage)
+        except CaptureError as error:
+            raise host.WorkflowError(str(error)) from None
+
+    def _prepare(self, stage: Path) -> CapturePlan:
+        host = self.host
+        policy = self.policy
+        settings = policy['capture']
+        plan = capture_plan(policy, self.compose.declared_services(policy))
+        radio_check(Path('/'), settings['radio_max_age_seconds'])
+        if plan.sources.zfs:
+            zfs_verify_broker_scope(policy)
+            if zfs_inventory(zfs_spec(policy), require_admissible=True):
+                raise host.WorkflowError('previous_snapshot_requires_inspection')
+        if plan.sources.state:
+            state_snapshot_preflight(policy, stage)
+        self._prepare_maintenance(plan)
+        capacity_check(plan, stage, settings['reserve_bytes'], policy['runner']['exclude_file_path'])
+        fresh_stage(stage, settings['reserve_bytes'])
+        return plan
+
+    def _stage_fresh(self, stage: Path, plan: CapturePlan, policy_hash: str, attachments: ExitStack):
+        host = self.host
+        policy = self.policy
+        token = uuid.uuid4().hex
+        captured_at = datetime.now(timezone.utc).isoformat()
+        captures = self._capture_online(stage, plan)
+        began = datetime.now(timezone.utc).isoformat()
+        self._pause_writers(plan, stage, token)
+        finished = datetime.now(timezone.utc).isoformat()
+        shared_names = [*plan.cold_names, *plan.maintenance_names]
+        captures.extend({'name': name, 'started_at': began, 'finished_at': finished} for name in shared_names)
+        zfs = self._zfs_intent(stage) if plan.sources.zfs else None
+        if zfs is not None:
+            if zfs['record'] is None:
+                raise host.WorkflowError('snapshot_receipt_missing')
+            if zfs['capture'] != token:
+                raise host.WorkflowError('snapshot_replaced')
+        state = self._state_receipt(stage, zfs) if plan.sources.state else None
+        if state is not None:
+            self._open_state(stage, state, attachments, plan.sources.state)
+        radio_check(stage / 'files', policy['capture']['radio_max_age_seconds'],
+                    snapshot_scratch=stage if plan.sources.state else None)
+        manifest = {'version': 2, 'capture': token, 'captured_at': captured_at, 'artifact': self.restic.artifact_hash(policy),
+                    'owner': policy.get('_owner'), 'policy': policy_hash, 'links': {}, 'captures': captures,
+                    'databases': plan.databases}
+        zfs_created = None
+        if zfs is not None:
+            manifest['zfs_source'] = zfs['record']
+            manifest['zfs_paths'] = plan.sources.zfs
+            zfs_created = zfs['record']['created']
+            zfs_only = [name for name in plan.zfs_names if name not in plan.state_names]
+            if zfs_only:
+                zfs_captured = datetime.fromtimestamp(zfs_created, timezone.utc).isoformat()
+                captures.extend({'name': name, 'started_at': zfs_captured, 'finished_at': zfs_captured}
+                                for name in zfs_only)
+        if state is not None:
+            manifest['state_source'] = state
+            state_created = state['created']
+            captured = datetime.fromtimestamp(state_created, timezone.utc).isoformat()
+            zfs_names = set(plan.zfs_names)
+            for name in plan.state_names:
+                if zfs_created is not None and name in zfs_names:
+                    started_at = datetime.fromtimestamp(min(zfs_created, state_created), timezone.utc).isoformat()
+                    finished_at = datetime.fromtimestamp(max(zfs_created, state_created), timezone.utc).isoformat()
+                else:
+                    started_at, finished_at = captured, captured
+                captures.append({'name': name, 'started_at': started_at, 'finished_at': finished_at})
+        command(['/usr/bin/sync', '--file-system', str(stage)])
+        host.atomic_json(stage / 'manifest.json', manifest, 0o600)
+        return manifest, zfs, state
+
+    def _capture_online(self, stage: Path, plan: CapturePlan):
+        host = self.host
+        compose = self.compose
+        policy = self.policy
+        captures = []
+        online_clock = time.monotonic()
+        online_started = datetime.now(timezone.utc).isoformat()
+        excludes = host.rooted(policy['runner']['exclude_file_path'])
+        for step in plan.online:
+            started = time.monotonic()
+            began = datetime.now(timezone.utc).isoformat()
+            if step.get('native') == 'postgres':
+                spec = step['databases'][0]
+                verified_roots: dict[str, dict] = {}
+                retry(lambda: online_postgres(
+                    step['paths'], stage / 'files', excludes,
+                    spec=spec, target=stage / 'databases' / spec['name'],
+                    verified=verified_roots))
+            elif step.get('native') == 'mosquitto':
+                container = compose.service_container(policy, step['service'])
+                running = compose.service_running(policy, step['service'])
+                retry(lambda: mosquitto(
+                    step, stage / 'files', excludes, container=container, running=running))
+            else:
+                retry(lambda: online_tree(
+                    step['paths'], stage / 'files', excludes,
+                    sqlite_paths=step.get('sqlite', []), json_roots=step.get('json_roots', []),
+                    ephemeral=step.get('ephemeral', [])))
+            captures.append({'name': step['name'], 'started_at': began,
+                             'finished_at': datetime.now(timezone.utc).isoformat()})
+            host.report_phase('online_capture_' + step['name'], started)
+        for path in plan.online_stores:
+            stable_store(Path(path), stage / 'files' / path.lstrip('/'))
+        for path in plan.live_files:
+            retry(lambda path=path: copy_paths(
+                [path], stage / 'files', excludes, online_sqlite=path.startswith(plan.jellyfin.rstrip('/') + '/')))
+        for path in plan.online_json:
+            acme_store(Path(path), stage / 'files' / path.lstrip('/'))
+        auth = plan.cli_auth
+        cli_auth(auth, stage / 'files' / auth.lstrip('/'))
+        jelly = Path(plan.jellyfin)
+        jellyfin(jelly, stage / 'native/jellyfin.zip')
+        for db in [*jelly.glob('data/*.db'), *jelly.glob('plugins/**/*.db')]:
+            if db.name != 'jellyfin.db':
+                retry(lambda db=db: sqlite_backup(db, stage / 'files' / str(db).lstrip('/')))
+        host.report_phase('online_capture_total', online_clock)
+        captures.append({'name': 'online', 'started_at': online_started,
+                         'finished_at': datetime.now(timezone.utc).isoformat()})
+        return captures
+
+    def _prepare_maintenance(self, plan: CapturePlan) -> tuple[list[str], dict[str, str]]:
+        host = self.host
+        active: list[str] = []
+        targets: dict[str, str] = {}
+        for step in plan.maintenance:
+            if step['name'] not in SUPPORTED_MAINTENANCE:
+                raise host.WorkflowError('maintenance_capture_scope')
+            targets[step['name']] = self._nextcloud.prepare()
+            active.append(step['name'])
+        return active, targets
+
+    def _enter_maintenance(
+        self, plan: CapturePlan, targets: dict[str, str], entered: set[str] | None = None,
+    ) -> None:
+        if not targets:
+            return
+        started = time.monotonic()
+        for step in plan.maintenance:
+            name = step['name']
+            on_begin = (lambda name=name: entered.add(name)) if entered is not None else None
+            self._nextcloud.enter(step, targets[name], on_begin)
+        self.host.report_phase('maintenance_enter', started)
+
+    def _verify_maintenance_active(self, plan: CapturePlan, targets: dict[str, str]) -> None:
+        for step in plan.maintenance:
+            self._nextcloud.verify_active(targets[step['name']])
+
+    def _take_shared_snapshots(self, plan: CapturePlan, stage: Path, state: dict[str, Any]) -> None:
+        host = self.host
+        policy = self.policy
+        started = time.monotonic()
+        command(['/usr/bin/sync', '--file-system', '/mnt/storage'])
+        spec = zfs_spec(policy)
+        host.atomic_json(stage / 'zfs-source.json', state)
+        state['record'] = zfs_record(spec, zfs_call(spec, {
+            'action': 'create', 'capture': state['capture'], 'owner': state['owner'],
+        }), capture=state['capture'], owner=state['owner'])
+        host.atomic_json(stage / 'zfs-source.json', state)
+        host.report_phase('zfs_snapshot', started)
+        if plan.sources.state:
+            started = time.monotonic()
+            command(['/usr/bin/sync', '--file-system', '/srv/home-lab-state'])
+            response = zfs_call(spec, {'action': 'state-create', 'capture': state['capture'],
+                                       'owner': state['owner']})
+            receipt = state_snapshot_record(policy, response, state['capture'], state['owner'])
+            host.atomic_json(stage / 'state-source.json', receipt)
+            host.report_phase('state_snapshot', started)
+
+    def _pause_writers(self, plan: CapturePlan, stage: Path, token: str) -> None:
+        host = self.host
+        compose = self.compose
+        policy = self.policy
+        services = plan.pause_services
+        for path in (*plan.precopy, *plan.paused_copy, *plan.sources.zfs, *plan.sources.state):
+            safe_source(path)
+        excludes = host.rooted(policy['runner']['exclude_file_path'])
+        baseline = None
+        if plan.precopy:
+            started = time.monotonic()
+            baseline = retry(lambda: precopy(plan.precopy, stage / 'files', excludes))
+            host.report_phase('precopy_local', started)
+        running = [s for s in services if compose.service_running(policy, s)]
+        active_maintenance, maintenance_targets = self._prepare_maintenance(plan)
+        state: dict[str, Any] = {}
+        if plan.sources.zfs:
+            if (stage / 'zfs-source.json').exists():
+                raise host.WorkflowError('snapshot_scope')
+            state = {'version': 1, 'capture': token, 'owner': hashlib.sha256(token.encode()).hexdigest(),
+                     'production_owner': policy.get('_owner'), 'running_services': running, 'record': None}
+            if active_maintenance:
+                state['maintenance_services'] = active_maintenance
+        journal: dict[str, Any] = {'version': 1, 'running_services': running, 'stop_order': services,
+                                   'started_at': int(time.time()), 'owner': policy.get('_owner')}
+        if active_maintenance:
+            journal['maintenance_services'] = active_maintenance
+        host.atomic_json(host.journal_path(policy), journal, 0o600)
+        entered_maintenance: set[str] = set()
+        interrupted = time.monotonic()
+        try:
+            if running:
+                host.require_success(compose.compose(policy, ['stop', '--timeout', '120', *running]), 'service_stop')
+            if any(compose.service_running(policy, s) for s in services):
+                raise host.WorkflowError('writer_not_stopped')
+            if running:
+                host.report_phase('shutdown', interrupted)
+            self._enter_maintenance(plan, maintenance_targets, entered_maintenance)
+            if plan.precopy or plan.paused_copy:
+                started = time.monotonic()
+                if plan.precopy:
+                    retry(lambda: finish_copy(plan.precopy, stage / 'files', excludes, baseline=baseline))
+                if plan.paused_copy:
+                    retry(lambda: copy_paths(plan.paused_copy, stage / 'files', excludes))
+                host.report_phase('final_copy_local', started)
+            dumps = (*plan.cold_dumps, *plan.maintenance_dumps)
+            if dumps:
+                started = time.monotonic()
+                for dump in dumps:
+                    retry(lambda dump=dump: database_dump(dump, stage / 'databases' / dump['name']))
+                host.report_phase('sql_exports', started)
+            if plan.sources.zfs:
+                self._verify_maintenance_active(plan, maintenance_targets)
+                self._take_shared_snapshots(plan, stage, state)
+            self._verify_maintenance_active(plan, maintenance_targets)
+        finally:
+            started = time.monotonic()
+            remaining_maintenance = [s for s in active_maintenance if s in entered_maintenance]
+            restart_journal = dict(journal)
+            if active_maintenance:
+                restart_journal['maintenance_services'] = remaining_maintenance
+            if running and remaining_maintenance != active_maintenance:
+                try:
+                    host.atomic_json(host.journal_path(policy), restart_journal, 0o600)
+                except (host.WorkflowError, OSError) as error:
+                    if isinstance(error, host.WorkflowError) and str(error) == 'interrupted':
+                        raise
+            self._restart(restart_journal)
+            host.report_phase('maintenance_exit' if remaining_maintenance and not running else 'restart', started)
+            host.report_phase('interruption_shared', interrupted)
+
+    def _upload(self, stage: Path, manifest: dict[str, Any], sources: CaptureSources, zfs, state, attachments: ExitStack) -> str:
+        host = self.host
+        restic = self.restic
+        policy = self.policy
+        evidence = restic.snapshot_evidence()
+        captured_at = manifest['captured_at']
+        args = ['backup', '--json', '--time', restic.restic_backup_time(captured_at), '--tag', evidence.FULL,
+                '--tag', evidence.DAILY, '--tag', 'capture=' + manifest['capture'],
+                '--tag', 'policy=' + manifest['policy'], '--tag', 'artifact=' + manifest['artifact']]
+        if manifest['owner']:
+            args.extend(['--tag', 'owner=' + manifest['owner']])
+        if sources.state or sources.live_games:
+            args.extend('--exclude=' + pattern for pattern in state_snapshot_exclusions(
+                stage, host.rooted(policy['runner']['exclude_file_path'])))
+        args.append(str(stage))
+        result = None
+        started = time.monotonic()
+        for attempt in range(3):
+            result = restic.restic_result(policy, 'games', args)
+            if result.returncode == 0:
+                break
+            if result.returncode == 3:
+                raise host.WorkflowError('restic_partial_source')
+            if attempt < 2:
+                time.sleep(10)
+        host.require_success(result, 'backup')
+        snapshot = restic.parse_backup_snapshot(result)
+        host.report_phase('restic_backup', started)
+        if zfs is not None:
+            spec = zfs_spec(policy)
+            zfs_verify_mounts(zfs['record'], stage)
+            current = zfs_record(spec, zfs_call(spec, {
+                'action': 'inspect', 'capture': zfs['capture'], 'owner': zfs['owner'],
+            }), capture=zfs['capture'], owner=zfs['owner'])
+            if current != zfs['record']:
+                raise host.WorkflowError('snapshot_replaced')
+        if state is not None:
+            self._state_request(state, 'state-inspect')
+        attachments.close()
+        host.require_success(restic.restic_result(policy, 'games', [
+            'tag', '--retry-lock', '1m', '--add', evidence.COMPLETE, snapshot,
+        ], timeout=120), 'capture_completion')
+        backup = self._completed(restic.inventory(policy, 'games'), manifest['capture'], manifest)
+        if not backup:
+            raise host.WorkflowError('completion_mapping')
+        return backup
+
+    def expire(self) -> None:
+        """Reconcile completed or expired sources without adopting any owner."""
+        host = self.host
+        compose = self.compose
+        restic = self.restic
+        policy = self.policy
+        if host.rooted(policy['runner']['deploy_lock_path']).exists():
+            raise host.WorkflowError('snapshot_owner_requires_inspection')
+        try:
+            spec = zfs_spec(policy)
+            restic.verify_sources(policy)
+            stage = host.rooted(policy['capture']['stage'])
+            if stage.exists():
+                metadata = stage.lstat()
+                if stage.is_symlink() or not stage.is_dir() or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o777 != 0o700:
+                    raise host.WorkflowError('snapshot_stage_metadata')
+            if not host.testing():
+                active = host.run(['/usr/bin/systemctl', 'show', 'home-lab-restic-daily-local.service',
+                                   '--property=ActiveState', '--value'], timeout=20)
+                if (active.returncode or active.stdout.strip() not in {'inactive', 'failed'} or
+                        self._snapshot_readers_present(stage)):
+                    raise host.WorkflowError('snapshot_job_active')
+            self.recover()
+            path = stage / 'manifest.json'
+            manifest = self._read_manifest(stage) if path.exists() or path.is_symlink() else None
+            state_record = None
+            if manifest is not None:
+                zfs, state_record = self._ready_receipts(stage, manifest)
+            else:
+                path = stage / 'zfs-source.json'
+                zfs = self._zfs_intent(stage) if path.exists() or path.is_symlink() else None
+            rows = restic.inventory(policy, 'games')
+            records = zfs_inventory(spec)
+            if zfs and not any(row['capture'] == zfs['capture'] for row in records):
+                backup = self._completed(rows, zfs['capture'], manifest)
+                if not backup:
+                    raise host.WorkflowError('snapshot_missing_requires_inspection')
+                if zfs['record'] is None:
+                    raise host.WorkflowError('snapshot_receipt_missing')
+                if manifest is None and policy['capture'].get('state_snapshot'):
+                    state_record = self._state_receipt(stage, zfs)
+                self._finish_completed(stage, zfs['record'], state_record, backup)
+                zfs, manifest, state_record = None, None, None
+                print('restic_backup=snapshot_cleanup outcome=complete')
+            for record in records:
+                token = record['capture']
+                if record['owner'] != hashlib.sha256(token.encode()).hexdigest():
+                    raise host.WorkflowError('snapshot_owner_requires_inspection')
+                if stage.exists() and (zfs is None or zfs['capture'] != token):
+                    raise host.WorkflowError('previous_capture_requires_inspection')
+                backup = self._completed(rows, token, manifest)
+                if not backup and time.time() - record['created'] < spec['expiry_seconds']:
+                    continue
+                running = zfs['running_services'] if zfs else policy['stop_groups']['applications']
+                maintenance = (zfs.get('maintenance_services', []) if zfs
+                               else _policy_maintenance_names(policy, host.WorkflowError))
+                if (any(not compose.service_healthy(policy, service) for service in running) or
+                        ('nextcloud' in running and not self._nextcloud.healthy()) or
+                        any(service not in SUPPORTED_MAINTENANCE or not self._nextcloud.healthy()
+                            for service in maintenance)):
+                    raise host.WorkflowError('snapshot_recovery_not_verified')
+                if zfs and zfs['record'] is not None and zfs['record'] != record:
+                    raise host.WorkflowError('snapshot_replaced')
+                if manifest is None and policy['capture'].get('state_snapshot'):
+                    state_record = self._state_receipt(stage, zfs)
+                if backup:
+                    self._finish_completed(stage, record, state_record, backup, discard_stage=zfs is not None)
+                else:
+                    self._release_sources(stage, record, state_record, backup=None)
+                    if zfs:
+                        shutil.rmtree(stage)
+                if zfs:
+                    zfs, manifest, state_record = None, None, None
+                print('restic_backup=snapshot_cleanup outcome=' + ('complete' if backup else 'abandoned'))
+        except CaptureError as error:
+            raise host.WorkflowError(str(error)) from None
+
+    @staticmethod
+    def _snapshot_readers_present(stage: Path) -> bool:
+        targets = set(map(str, snapshot_mounts(stage)))
+        for process in Path('/proc').iterdir():
+            if not process.name.isdigit():
+                continue
+            try:
+                if (process / 'comm').read_text().strip() != 'restic':
+                    continue
+                if any(line.split()[4] in targets for line in (process / 'mountinfo').read_text().splitlines()):
+                    return True
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+        return False

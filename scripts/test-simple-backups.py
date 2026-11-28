@@ -979,7 +979,13 @@ sys.exit(int(os.environ['DUMP_RESULT']))
         (stage / 'manifest.json').chmod(0o600)
         policy = {'capture': {'stage': str(stage)}, 'tools': {'restic': {'installed_path': binary}},
                   'repositories': {'games': {'path': str(games)}}}
-        local = RUNNER['LocalCapture'](policy)
+        runtime = RUNNER['capture_runtime']()
+        runtime.restic.preflight = mock.Mock()
+        runtime.restic.verify_sources = mock.Mock()
+        runtime.host.rooted = Path
+        runtime.restic.artifact_hash = lambda _: 'b' * 64
+        runtime.compose.declared_services = mock.Mock(side_effect=AssertionError('ready capture replanned'))
+        local = CAPTURE['LocalCapture'](policy, runtime)
         with subprocess.Popen([binary, '-r', str(nfs), '--from-repo', str(games), '--no-lock',
                                '--limit-upload', '1024', 'copy', source['id']], env=environment,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as reader:
@@ -990,11 +996,8 @@ sys.exit(int(os.environ['DUMP_RESULT']))
                     self.assertLess(time.monotonic(), deadline, 'copy did not acquire its destination lock')
                     time.sleep(.02)
                 self.assertEqual(list((games / 'locks').iterdir()), [])
-                with mock.patch.dict(local.run.__globals__, {
-                    'preflight': mock.Mock(), 'verify_sources': mock.Mock(),
-                    'capture_adapter': lambda _: CAPTURE, 'rooted': Path, 'artifact_hash': lambda _: 'b' * 64,
+                with mock.patch.dict(RUNNER['restic_result'].__globals__, {
                     'repository_environment': lambda *_: environment,
-                    'declared_services': mock.Mock(side_effect=AssertionError('ready capture replanned')),
                 }), mock.patch.object(local, 'recover'), mock.patch('builtins.print'):
                     local.run('a' * 64)
                 self.assertFalse(stage.exists())

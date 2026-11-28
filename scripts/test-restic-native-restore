@@ -100,12 +100,12 @@ stage = Path(settings['stage'])
 stage.parent.mkdir(mode=0o700)
 adapter.fresh_stage(stage, 0)
 policy = {'runner': {'artifact_hash_path': str(artifact_file)}, 'capture': {'radio_max_age_seconds': 0}}
-capture = runner['LocalCapture'](policy)
+capture = adapter.LocalCapture(policy, runner['capture_runtime']())
 plan = SimpleNamespace(sources=SimpleNamespace(zfs=(), state=()), cold_names=['books'],
                        maintenance_names=[], state_names=[], zfs_names=[],
                        databases=[{'name': 'example.sql', 'engine': 'mariadb'}])
 
-def capture_fixture(_adapter, workspace, _plan):
+def capture_fixture(workspace, _plan):
     files = workspace / 'files/srv/home-lab-state'
     shutil.copytree('/srv/home-lab-state', files)
     (files / 'books/link').symlink_to('../common/value')
@@ -114,8 +114,9 @@ def capture_fixture(_adapter, workspace, _plan):
     return []
 
 with patch.object(capture, '_capture_online', capture_fixture), patch.object(capture, '_pause_writers'), \
-        patch.object(adapter, 'radio_check'), ExitStack() as attachments:
-    capture._stage_fresh(adapter, stage, plan, sys.argv[3], attachments)
+        patch.dict(adapter.LocalCapture._stage_fresh.__globals__, {'radio_check': lambda *_, **__: None}), \
+        ExitStack() as attachments:
+    capture._stage_fresh(stage, plan, sys.argv[3], attachments)
 print(stage)
 PY
 )
