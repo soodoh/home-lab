@@ -80,7 +80,7 @@ class DeploymentInterfaces(unittest.TestCase):
             shutil.copytree(ROOT / "ansible/roles" / name, self.roles / name)
         # Observe/credential/runtime tasks are independent external operations.
         # The actual apply, admission and convergence task sequences stay intact.
-        for name in ("observe", "credentials", "runtime-paths", "admit-automated"):
+        for name in ("observe", "credentials", "runtime-paths", "stage-source"):
             self.put(self.roles / f"compose_native/tasks/{name}.yml", [])
         # Redirect the one inline application directory too; the task sequence
         # and source routing remain real, but nothing writes into host /srv.
@@ -446,7 +446,7 @@ else:
     def test_shared_admission_accepts_each_existing_operation_and_policy(self):
         operations = ("compose-native-deploy", "native-site-convergence", "shelfmark-connections",
                       "host-locales", "download-client-credentials", "compose-schedule-convergence",
-                      "wolf-security")
+                      "wolf-security", "omada-mail")
         tasks = []
         for operation in operations:
             tasks += [self.acquire(static=True, operation=operation), self.observe(), self.release_admitted(operation)]
@@ -479,6 +479,55 @@ else:
         self.put(self.roles / "wolf_security/tasks/main.yml", [assertion("apply_lock_owner_sha256 | length == 64")])
         self.success(self.run_tasks([], playbook=playbook))
         self.assertEqual(json.loads((self.work / "admission.json").read_text())["admission"], "strict")
+        self.assertFalse(self.lock.exists())
+
+    def test_actual_omada_mail_playbook_uses_owner_bound_transaction(self):
+        playbook = self.playbook.parent / "converge-omada-mail.yml"
+        plays = yaml.safe_load((ROOT / "ansible/playbooks/converge-omada-mail.yml").read_text())
+        for play in plays:
+            if "hosts" in play:
+                play["gather_facts"] = False
+                play["vars"] = self.variables | {"omada_mail_apply_confirmed": True}
+        self.put(playbook, plays)
+        for name in ("observe-hosts", "observe-backups"):
+            self.put(playbook.parent / f"{name}.yml", [{
+                "name": "Substitute external observation", "hosts": "docker-host",
+                "gather_facts": False, "tasks": [],
+            }])
+        self.put(self.roles / "omada_mail/tasks/main.yml", [
+            assertion("ansible_check_mode or (apply_lock_owner_sha256 | length == 64)"),
+        ])
+        self.success(self.run_tasks([], playbook=playbook))
+        self.assertEqual(json.loads((self.work / "admission.json").read_text())["admission"], "strict")
+        self.assertTrue((self.work / "capture-cutoff").is_file())
+        self.assertFalse(self.lock.exists())
+
+    def test_transaction_flushes_notified_handlers_before_releasing_ownership(self):
+        self.put(self.roles / "handler_fixture/tasks/main.yml", [{
+            "name": "Mutate and notify a handler inside the transaction",
+            "ansible.builtin.command": {"argv": [sys.executable, "-c", "pass"]},
+            "changed_when": True,
+            "notify": "Record handler under ownership",
+        }])
+        self.put(self.roles / "handler_fixture/handlers/main.yml", [
+            {
+                "name": "Record handler under ownership",
+                "ansible.builtin.copy": {
+                    "src": str(self.owner),
+                    "dest": str(self.work / "handler-owner"),
+                    "remote_src": True,
+                    "mode": "0600",
+                },
+            },
+        ])
+        self.success(self.run_tasks([role(
+            "compose_native",
+            "transaction",
+            compose_native_apply_operation="handler-fixture",
+            compose_native_change_class="data",
+            compose_native_transaction_role="handler_fixture",
+        )]))
+        self.assertTrue((self.work / "handler-owner").is_file())
         self.assertFalse(self.lock.exists())
 
     def install_docker_adapter(self):

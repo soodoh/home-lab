@@ -1,0 +1,15 @@
+---
+# Close an Owner-bound mutation window: flush any handlers notified inside the
+# lock, verify Compose state (unless the caller already verified it inside the
+# lock), and release ownership with any required post-change capture cutoff.
+- name: Flush notified handlers under production ownership before verification
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify active Compose state before releasing production ownership
+  ansible.builtin.import_tasks: observe.yml
+  when:
+    - not ansible_check_mode
+    - compose_native_transaction_post_observe | default(true) | bool
+
+- name: Release exact ownership only after complete success
+  ansible.builtin.import_tasks: release.yml

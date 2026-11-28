@@ -231,10 +231,16 @@ class NativeFileRendering(unittest.TestCase):
                     output.addfile(item, io.BytesIO(content))
             target = work / "source"
             target.mkdir(mode=0o755)
+            def nested_tasks(items):
+                for entry in items:
+                    yield entry
+                    for section in ("block", "rescue", "always"):
+                        yield from nested_tasks(entry.get(section, []))
+
             deploy = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/deploy.yml").read_text())
-            block = next(t["block"] for t in deploy if t["name"] == "Archive and converge committed Compose source")
-            prepare = next(t["block"] for t in block if t["name"] == "Prepare changed source without publishing it")
-            task = copy.deepcopy(next(t for t in prepare if t["name"] == "Extract committed Compose source"))
+            extracts = [t for t in nested_tasks(deploy) if t.get("name") == "Extract committed Compose source"]
+            self.assertEqual(len(extracts), 1)
+            task = copy.deepcopy(extracts[0])
             task["become"] = False
             task["ansible.builtin.unarchive"].update(src=str(archive), dest=str(target), owner=str(os.getuid()), group=str(os.getgid()))
             playbook = [{"name": "Test native source permissions", "hosts": "localhost", "gather_facts": False,

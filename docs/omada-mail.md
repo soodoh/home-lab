@@ -94,11 +94,16 @@ unreadable credential. A token-only rotation requires the explicit rotation flag
 ## Approved activation or rotation
 
 This source interface is not an apply approval. Review fresh observation and the
-entire intended change, then explicitly approve application. The playbook acquires
-the existing Docker-host production lock and reobserves Compose before API writes.
-Do not run OpenTofu notification changes, account subscription changes or manual
-controller edits concurrently. A reread refuses already-visible edits, but cannot
-eliminate the final read/write race.
+entire intended change, then explicitly approve application. After observing active
+Compose state and running the read-only recipient preflight, the playbook runs
+inside the owner-bound transaction: it acquires the existing Docker-host production
+lock, reobserves Compose, completes strict under-lock backup admission (including a
+fresh local capture), converges SMTP, reobserves Compose, and publishes the
+post-change capture cutoff on release. Prepare a fresh provider session right before
+apply so its one-hour lifetime covers the under-lock local capture as well as SMTP
+convergence. Do not run OpenTofu notification changes, account subscription changes
+or manual controller edits concurrently. A reread refuses already-visible edits,
+but cannot eliminate the final read/write race.
 
 After separate approval, the invocation shape is:
 

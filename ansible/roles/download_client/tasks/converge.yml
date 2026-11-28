@@ -1,0 +1,41 @@
+---
+- name: Read BookOrbit integration inputs
+  ansible.builtin.import_role:
+    name: bookorbit
+    tasks_from: load
+
+- name: Require prior active Compose observation before checking BookOrbit activation
+  ansible.builtin.assert:
+    that: compose_native_declared_services.stdout_lines is defined
+    fail_msg: Download-client convergence requires prior Compose service observation inside the owner-bound transaction.
+
+- name: Refuse to rotate credentials while BookOrbit acquisition is only partially activated
+  ansible.builtin.assert:
+    that: >-
+      ('bookorbit' in compose_native_declared_services.stdout_lines) ==
+      (bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY is defined)
+    fail_msg: Complete BookOrbit acquisition activation with the scoped SOPS key before rotating credentials.
+
+- name: Preflight the configured BookOrbit consumer before starting a provider rotation
+  ansible.builtin.include_role:
+    name: bookorbit
+    tasks_from: preflight
+  when: bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+
+- name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
+  ansible.builtin.include_role:
+    name: bookorbit
+    tasks_from: verify-client-auth
+  when: bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+
+- name: Converge download-client credentials
+  ansible.builtin.import_tasks: main.yml
+
+- name: Sync Shelfmark after native download-client credential convergence
+  ansible.builtin.import_role:
+    name: shelfmark
+
+- name: Sync BookOrbit from the same SOPS revision following native rotation
+  ansible.builtin.include_role:
+    name: bookorbit
+  when: bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY is defined

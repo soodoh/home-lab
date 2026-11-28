@@ -1,0 +1,107 @@
+---
+# Single-pass Selected application source archive staging and routine admission.
+# Produces one deterministic tar archive and its SHA-256 digest; automated runs
+# classify the archive here before acquiring production ownership, and deploy.yml
+# reuses the exact staged archive instead of archiving twice.
+- name: Validate source archive inputs
+  ansible.builtin.assert:
+    that:
+      - compose_native_source_paths | length > 0
+      - compose_native_source_paths | unique | length == compose_native_source_paths | length
+      - not (compose_native_automated | bool and ansible_connection == 'local') or compose_native_source_archive_path | length > 0
+    fail_msg: Source archiving requires a nonempty source set and active archive path for automated admission.
+
+- name: Inspect tracked controller checkout state
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/git
+      - --no-optional-locks
+      - status
+      - --porcelain=v1
+      - --untracked-files=no
+    chdir: "{{ compose_native_controller_root }}"
+  delegate_to: localhost
+  become: false
+  register: compose_native_controller_status
+  changed_when: false
+  check_mode: false
+  environment:
+    HOME: /
+    LANG: C
+    LC_ALL: C
+    GIT_CONFIG_GLOBAL: /dev/null
+    GIT_CONFIG_NOSYSTEM: "1"
+    GIT_OPTIONAL_LOCKS: "0"
+    GIT_TERMINAL_PROMPT: "0"
+
+- name: Require deployment from committed controller source
+  ansible.builtin.assert:
+    that:
+      - compose_native_controller_status.stdout == ''
+    fail_msg: Commit or discard tracked controller changes before deploying Compose.
+
+- name: Archive committed Compose source once for admission and convergence
+  when: not ansible_check_mode
+  block:
+    - name: Create a private controller archive
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .tar
+      delegate_to: localhost
+      become: false
+      register: compose_native_controller_archive
+
+    - name: Archive only committed Compose source deterministically
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/git', '--no-optional-locks', 'archive', '--format=tar',
+              '--mtime=2000-01-01T00:00:00Z',
+              '--output=' ~ compose_native_controller_archive.path,
+              'HEAD^{tree}', '--'] + compose_native_source_paths }}
+        chdir: "{{ compose_native_controller_root }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      environment:
+        HOME: /
+        LANG: C
+        LC_ALL: C
+        GIT_CONFIG_GLOBAL: /dev/null
+        GIT_CONFIG_NOSYSTEM: "1"
+        GIT_OPTIONAL_LOCKS: "0"
+        GIT_TERMINAL_PROMPT: "0"
+
+    - name: Record the staged source archive digest
+      ansible.builtin.stat:
+        path: "{{ compose_native_controller_archive.path }}"
+        follow: false
+        checksum_algorithm: sha256
+        get_mime: false
+      delegate_to: localhost
+      become: false
+      register: compose_native_staged_archive_stat
+
+    - name: Require routine-only Compose changes before acquiring production ownership
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+          - "{{ compose_native_implementation_root }}/scripts/compose-upgrade-admission.py"
+          - --active-archive
+          - "{{ compose_native_source_archive_path }}"
+          - --candidate-archive
+          - "{{ compose_native_controller_archive.path }}"
+      changed_when: false
+      when:
+        - compose_native_automated | bool
+        - ansible_connection == 'local'
+
+    - name: Bind the staged source archive for convergence under ownership
+      ansible.builtin.set_fact:
+        compose_native_staged_archive_path: "{{ compose_native_controller_archive.path }}"
+        compose_native_staged_archive_sha256: "{{ compose_native_staged_archive_stat.stat.checksum }}"
+        cacheable: false
+
+- name: Record that committed Compose source staging completed for this run
+  ansible.builtin.set_fact:
+    compose_native_source_staged: true
+    cacheable: false

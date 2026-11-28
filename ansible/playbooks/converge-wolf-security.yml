@@ -19,41 +19,13 @@
         fail_msg: Confirm independent console access and the reviewed Wolf security apply.
       when: not ansible_check_mode
 
-    - name: Observe active Compose before acquiring ownership
-      ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: observe
-
-    - name: Acquire production ownership for Wolf security
-      ansible.builtin.import_role:
-        name: apply_lock
-      vars:
-        apply_lock_action: acquire
-        apply_lock_path: "{{ compose_native_apply_lock_path }}"
-        apply_lock_operation: wolf-security
-
   tasks:
-    - name: Reobserve strict admission under exact ownership
+    - name: Converge the reviewed Wolf security policy inside the owner-bound transaction
       ansible.builtin.import_role:
         name: compose_native
-        tasks_from: admission
-      vars:
-        compose_native_change_class: data
-        compose_native_automated: false
-
-    - name: Converge the reviewed Wolf security policy
-      ansible.builtin.import_role:
-        name: wolf_security
-
-    - name: Verify the complete production Compose service set
-      ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: observe
-
-  post_tasks:
-    - name: Release ownership only after complete security convergence
-      ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: release
+        tasks_from: transaction
       vars:
         compose_native_apply_operation: wolf-security
+        compose_native_change_class: data
+        compose_native_automated: false
+        compose_native_transaction_role: wolf_security

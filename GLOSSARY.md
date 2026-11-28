@@ -25,6 +25,11 @@ only when its writer is healthy and the changed configuration is verified.
 Replacement of deployment-owned application configuration and credentials,
 including refreshing the running consumers affected by those replacements.
 
+**Owner-bound mutation**:
+A Docker-host change executed inside one continuous production ownership
+window: active state observation, ownership acquisition, under-lock backup
+admission, the mutation itself, verification, and cutoff-publishing release.
+
 ## Backup
 
 **Local capture**:
