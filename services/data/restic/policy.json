@@ -67,7 +67,7 @@
   },
   "runner": {
     "path": "/usr/local/libexec/home-lab/restic-backup",
-    "sha256": "d9148c2b56133d71ee726beeb2539b4d9f81af1cb307f1f389546d5f2f446b09",
+    "sha256": "f809815112db0b256cb1ce12111f909b8a110646a0c2b7a8f6cf86a160a4771e",
     "policy_path": "/etc/home-lab/restic-policy.json",
     "files_from_path": "/etc/home-lab/restic/files-from",
     "exclude_file_path": "/etc/home-lab/restic/excludes",
@@ -84,7 +84,7 @@
   },
   "capture": {
     "stage": "/mnt/games/home-lab-backup/capture",
-    "adapter_sha256": "78beb734bae9f2f997f20f95aa72b4191cb69e948f900d77936f130392b8d991",
+    "adapter_sha256": "b5aa2084aefdca3a21fa20252120895a993a8f37ad35f39be6816e46405a099a",
     "reserve_bytes": 21474836480,
     "estimate_paths": [
       "/srv/home-lab-state/authentik-data/postgresql",
