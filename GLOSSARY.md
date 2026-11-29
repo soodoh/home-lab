@@ -30,6 +30,11 @@ A Docker-host change executed inside one continuous production ownership
 window: active state observation, ownership acquisition, under-lock backup
 admission, the mutation itself, verification, and cutoff-publishing release.
 
+**Private provider session**:
+A fresh, mode-0700 temporary directory outside Git created for one non-AWS
+OpenTofu run to hold decrypted credentials and plan inputs, never reused across
+runs.
+
 ## Backup
 
 **Local capture**:

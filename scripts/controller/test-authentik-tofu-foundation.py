@@ -411,44 +411,56 @@ class AuthentikPlanInputTests(unittest.TestCase):
         self.signers = {"schemaVersion": 1, "certificates": {
             key: {"private_key": "-----BEGIN PRIVATE KEY-----synthetic"} for key in DESIRED["signingCertificates"]
         }}
-        (self.bin / "sops").write_text(
-            f"#!{sys.executable}\nimport os, pathlib, sys\n"
-            "name = 'clients.json' if pathlib.Path(sys.argv[-1]).name.startswith('client-secrets') else 'signers.json'\n"
-            "sys.stdout.write((pathlib.Path(os.environ['FIXTURE_ROOT']) / name).read_text())\n"
-        )
-        # All inline controller Python remains real. Only the separately tested
-        # provider preflight is intercepted; this command must still invoke it.
-        (self.bin / "python3").write_text(
-            "#!/usr/bin/env bash\nset -euo pipefail\n"
-            "if [[ ${1:-} == scripts/check-authentik-secret-readability.py ]]; then\n"
-            "  touch \"$FIXTURE_ROOT/provider-read\"\n"
-            "  exit \"${FIXTURE_PROVIDER_STATUS:-0}\"\nfi\n"
-            f"exec {sys.executable!r} \"$@\"\n"
-        )
-        for command in self.bin.iterdir():
-            command.chmod(0o755)
+        self.readability_calls = []
+        self.readability_should_fail = False
         self.environment = {
-            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"], "HOME": str(self.work),
-            "TMPDIR": str(self.work), "FIXTURE_ROOT": str(self.work),
             "TF_VAR_authentik_enable_management": "true", "AUTHENTIK_URL": "https://auth.diloreto.com",
             "AUTHENTIK_TOKEN": "synthetic-token", "SOPS_AGE_KEY_FILE": str(self.key),
             "TF_VAR_authentik_client_secrets_path": str(self.session / "clients.json"),
             "TF_VAR_authentik_signing_keys_path": str(self.session / "signers.json"),
         }
 
+    def _load_preflight(self):
+        from importlib.machinery import SourceFileLoader
+        import importlib.util
+        path = REPO / "scripts" / "provider-preflight"
+        spec = importlib.util.spec_from_loader("provider_preflight", SourceFileLoader("provider_preflight", str(path)))
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
     def prepare(self, expected=0):
-        (self.work / "clients.json").write_text(json.dumps(self.clients))
-        (self.work / "signers.json").write_text(json.dumps(self.signers))
-        result = subprocess.run([str(REPO / "scripts/prepare-authentik-plan-input")],
-                                env=self.environment, capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode == 0, expected == 0, result.stdout + result.stderr)
-        for secret in ("synthetic-secret", "synthetic-token", "PRIVATE KEY", "s" * 64):
-            self.assertNotIn(secret, result.stdout + result.stderr)
-        return result
+        preflight = self._load_preflight()
+        self.readability_calls.clear()
+
+        def fake_decrypt(path, _age_key):
+            return copy.deepcopy(self.clients if path.name.startswith("client-secrets") else self.signers)
+
+        def fake_readability(_url, _token, _desired, _repo_root):
+            self.readability_calls.append(True)
+            if self.readability_should_fail:
+                raise SystemExit("simulated unreadable provider")
+
+        if expected == 0:
+            preflight.prepare_authentik(
+                self.environment,
+                repo_root=REPO,
+                sops_decryptor=fake_decrypt,
+                readability_checker=fake_readability,
+            )
+        else:
+            with self.assertRaises((ValueError, SystemExit, OSError)):
+                preflight.prepare_authentik(
+                    self.environment,
+                    repo_root=REPO,
+                    sops_decryptor=fake_decrypt,
+                    readability_checker=fake_readability,
+                )
 
     def test_publishes_exact_private_inputs_and_refuses_reuse(self):
         self.prepare()
-        self.assertTrue((self.work / "provider-read").exists())
+        self.assertTrue(self.readability_calls)
         for name, expected in (("clients.json", self.clients), ("signers.json", self.signers)):
             target = self.session / name
             self.assertEqual(json.loads(target.read_text()), expected)
@@ -469,19 +481,51 @@ class AuthentikPlanInputTests(unittest.TestCase):
         self.session.chmod(0o755)
         self.prepare(expected=1)
         self.assertEqual(list(self.session.iterdir()), [])
-        self.assertFalse((self.work / "provider-read").exists())
+        self.assertFalse(self.readability_calls)
+        self.session.chmod(0o700)
+        os.utime(self.session, (0, 0))
+        self.prepare(expected=1)
+        self.assertFalse(self.readability_calls)
 
     def test_invalid_authority_and_unreadable_provider_leave_no_plaintext(self):
         original = copy.deepcopy(self.clients)
         self.clients["oauthProviders"].pop(next(iter(self.clients["oauthProviders"])))
         self.prepare(expected=1)
         self.assertEqual(list(self.session.iterdir()), [])
-        self.assertFalse((self.work / "provider-read").exists())
+        self.assertFalse(self.readability_calls)
         self.clients = original
-        self.environment["FIXTURE_PROVIDER_STATUS"] = "1"
+        self.readability_should_fail = True
         self.prepare(expected=1)
-        self.assertTrue((self.work / "provider-read").exists())
+        self.assertTrue(self.readability_calls)
         self.assertEqual(list(self.session.iterdir()), [])
+
+    def test_cli_authentik_never_leaks_secrets_to_stdout_or_stderr(self):
+        fake_sops = self.bin / "sops"
+        fake_sops.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "sys.stderr.write('leaked synthetic-secret PRIVATE KEY ' + 's' * 64 + '\\n')\n"
+            "raise SystemExit(1)\n"
+        )
+        fake_sops.chmod(0o755)
+        env = {
+            **self.environment,
+            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+            "HOME": str(self.work),
+            "TMPDIR": str(self.work),
+        }
+        result = subprocess.run(
+            [str(REPO / "scripts" / "provider-preflight"), "authentik"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("provider_preflight=authentik status=refused", result.stderr)
+        combined = result.stdout + result.stderr
+        for secret in ("synthetic-secret", "synthetic-token", "PRIVATE KEY", "s" * 64):
+            self.assertNotIn(secret, combined)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[2]
-HELPER = REPO / "scripts/configure-local-provider-credentials"
+HELPER = REPO / "scripts/provider-preflight"
 CREDENTIALS = {
     "AUTHENTIK_PLAN_TOKEN": "test-authentik-plan",
     "AUTHENTIK_APPLY_TOKEN": "test-authentik-apply",
@@ -38,7 +38,7 @@ class LocalProviderCredentialsTests(unittest.TestCase):
         self.env["HOME_LAB_PROVIDER_SESSION_DIR"] = str(self.session)
 
     def run_helper(self) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(HELPER)], env=self.env, stdin=subprocess.DEVNULL,
+        return subprocess.run([str(HELPER), "credentials"], env=self.env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=15)
 
     def test_uses_distinct_exported_identities_without_tty(self) -> None:
