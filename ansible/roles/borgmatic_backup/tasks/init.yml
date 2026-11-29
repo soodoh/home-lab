@@ -1,0 +1,42 @@
+---
+- name: Inspect existing Borg repository configuration files
+  ansible.builtin.stat:
+    path: "{{ item }}/config"
+    follow: false
+    get_checksum: false
+  loop:
+    - "{{ borgmatic_backup_games_repository_path }}"
+    - "{{ borgmatic_backup_nfs_repository_path }}"
+  register: borgmatic_backup_existing_repos
+
+- name: Initialize missing Borg repositories with repokey-blake2 encryption
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/borgmatic
+      - --config
+      - "{{ borgmatic_backup_config_path }}"
+      - init
+      - --encryption
+      - repokey-blake2
+  environment:
+    BORG_BASE_DIR: /var/cache/borgmatic
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - borgmatic_backup_existing_repos.results | selectattr('stat.exists', 'equalto', false) | list | length > 0
+
+- name: Ensure local games Borg repository remains group-readable for Proton mirror
+  ansible.builtin.file:
+    path: "{{ borgmatic_backup_games_repository_path }}"
+    owner: root
+    group: "{{ borgmatic_backup_proton_group }}"
+    mode: "g+rX,o="
+    recurse: true
+  when: not ansible_check_mode
+
+- name: Remind operator to back up Borg repokeys offline
+  ansible.builtin.debug:
+    msg: >-
+      Export and store both Borg repokeys offline (never in Git) with:
+      sudo borg key export {{ borgmatic_backup_games_repository_path }} /tmp/games.key &&
+      sudo borg key export {{ borgmatic_backup_nfs_repository_path }} /tmp/nfs.key

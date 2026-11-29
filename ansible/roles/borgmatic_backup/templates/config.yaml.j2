@@ -1,0 +1,191 @@
+---
+# Managed by Ansible (ansible/roles/borgmatic_backup).
+# Native Borgmatic 1.9+ flat configuration for docker-host.
+
+source_directories:
+  - {{ borgmatic_backup_exports_dir }}
+  - /etc/docker-compose/production.env
+  - /etc/docker-compose/credentials
+  - /var/lib/docker-compose/source.tar
+  - /var/lib/docker-compose/current-artifact.sha256
+  - /home/docker/.ssh
+  - /srv/home-lab-state/authentik-data/media
+  - /srv/home-lab-state/authentik-data/custom-templates
+  - /srv/home-lab-state/bookorbit-data
+  - /srv/home-lab-state/bookorbit-media
+  - /srv/home-lab-state/nextcloud-config
+  - /srv/home-lab-state/nextcloud-custom-apps
+  - /srv/home-lab-state/nextcloud-themes
+  - /mnt/storage/media/nextcloud/data
+  - /srv/home-lab-state/jellyfin-data/config/config
+  - /srv/home-lab-state/jellyfin-data/config/plugins
+  - /srv/home-lab-state/seerr-data
+  - /srv/home-lab-state/prowlarr-data
+  - /srv/home-lab-state/sonarr-data
+  - /srv/home-lab-state/radarr-data
+  - /srv/home-lab-state/qbittorrent-data
+  - /srv/home-lab-state/sabnzbd-data
+  - /srv/home-lab-state/gluetun-data
+  - /srv/home-lab-state/mousehole-data
+  - /srv/home-lab-state/recyclarr-data/settings.yml
+  - /srv/home-lab-state/shelfmark-data
+  - /srv/home-lab-state/uchiyomi
+  - /srv/home-lab-state/uchiyomi-engine
+  - /srv/home-lab-state/uchiyomi-x
+  - /mnt/storage/media/uchiyomi/downloads
+  - /srv/home-lab-state/hass-data
+  - /srv/home-lab-state/zwave-data
+  - /srv/home-lab-state/mosquitto-data/config
+  - /srv/home-lab-state/mosquitto-data/data
+  - /srv/home-lab-state/frigate-data
+  - /mnt/storage/media/frigate/exports
+  - /srv/home-lab-state/omada-data/data
+  - /srv/home-lab-state/ddns-updater-data
+  - /srv/home-lab-state/traefik-data/acme.json
+  - /srv/home-lab-state/traefik-tailnet-data/acme.json
+  - /srv/home-lab-state/vaultwarden-data
+  - /srv/home-lab-state/openfit-data
+  - /srv/home-lab-state/mindwtr-data
+  - /srv/home-lab-state/karaoke-eternal-data
+  - /srv/home-lab-state/cli-proxy-api/auths
+  - /mnt/games/roms
+  - /mnt/games/wolf/cfg
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/dolphin-emu
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/dolphin-emu
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/xemu
+
+repositories:
+  - path: {{ borgmatic_backup_games_repository_path }}
+    label: games
+  - path: {{ borgmatic_backup_nfs_repository_path }}
+    label: nfs
+
+encryption_passcommand: cat {{ borgmatic_backup_passphrase_path }}
+compression: auto,zstd,3
+archive_name_format: "home-lab-{now:%Y-%m-%dT%H:%M:%S}"
+one_file_system: false
+exclude_caches: true
+exclude_if_present:
+  - .nobackup
+
+exclude_patterns:
+  # Backup repositories themselves
+  - /mnt/games/restic
+  - /mnt/games/borg
+  - /mnt/storage/restic
+  - /mnt/storage/borg
+  # Live database files handled via online exports or native daily backups
+  - /srv/home-lab-state/mindwtr-data/.locks
+  - /srv/home-lab-state/uchiyomi/data/pg
+  - /srv/home-lab-state/uchiyomi-x/data/pg
+  - /srv/home-lab-state/uchiyomi-engine/database.mv.db*
+  - /srv/home-lab-state/uchiyomi-engine/cache
+  - /srv/home-lab-state/uchiyomi-x/engine/database.mv.db*
+  - /srv/home-lab-state/uchiyomi-x/engine/cache
+  - /srv/home-lab-state/omada-data/data/db
+  - /srv/home-lab-state/vaultwarden-data/db.sqlite3*
+  - /srv/home-lab-state/openfit-data/openfit.db*
+  - /srv/home-lab-state/hass-data/home-assistant_v2.db*
+  - /srv/home-lab-state/hass-data/zigbee.db*
+  - /srv/home-lab-state/sonarr-data/sonarr.db*
+  - /srv/home-lab-state/radarr-data/radarr.db*
+  - /srv/home-lab-state/prowlarr-data/prowlarr.db*
+  - /srv/home-lab-state/seerr-data/db/db.sqlite3*
+  - /srv/home-lab-state/sabnzbd-data/admin/history1.db*
+  - /srv/home-lab-state/frigate-data/frigate.db*
+  - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
+  - /srv/home-lab-state/shelfmark-data/users.db*
+  - /srv/home-lab-state/shelfmark-data/torrent_ledger.db*
+  # Application caches, logs, and transient files
+  - /srv/home-lab-state/hass-data/.cache
+  - /srv/home-lab-state/hass-data/backups
+  - /srv/home-lab-state/hass-data/backup
+  - /srv/home-lab-state/hass-data/core
+  - /srv/home-lab-state/hass-data/tts
+  - /srv/home-lab-state/qbittorrent-data/.cache
+  - /srv/home-lab-state/qbittorrent-data/qBittorrent/GeoDB
+  - /srv/home-lab-state/frigate-data/.exports
+  - /srv/home-lab-state/frigate-data/.timeline
+  - /srv/home-lab-state/frigate-data/.vacuum
+  - /srv/home-lab-state/frigate-data/.search_stats.json
+  - /srv/home-lab-state/frigate-data/backup.db
+  - /srv/home-lab-state/frigate-data/model_cache
+  - /srv/home-lab-state/omada-data/data/device-firmware
+  - /srv/home-lab-state/vaultwarden-data/icon_cache
+  - /srv/home-lab-state/vaultwarden-data/tmp
+  - /srv/home-lab-state/prowlarr-data/logs.db*
+  - /srv/home-lab-state/radarr-data/logs.db*
+  - /srv/home-lab-state/sonarr-data/logs.db*
+  - /mnt/games/wolf/cfg/backtrace.*.dump
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/assets
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/cores
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/downloads
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/logs
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/thumbnails
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/logs
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/scrapers
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/screensavers
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/themes
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/dolphin-emu/Logs
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_hdd0/game
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_hdd0/disc
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_flash
+  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/xemu/**/xemu.log
+  - "**/.steam/steam/steamapps/common"
+  - "**/.local/share/Steam"
+  - "**/AppData/Local/Temp"
+  - "**/AppData/Local/Microsoft/Windows/INetCache"
+
+sqlite_databases:
+  - name: vaultwarden
+    path: /srv/home-lab-state/vaultwarden-data/db.sqlite3
+  - name: openfit
+    path: /srv/home-lab-state/openfit-data/openfit.db
+  - name: homeassistant_recorder
+    path: /srv/home-lab-state/hass-data/home-assistant_v2.db
+  - name: homeassistant_zigbee
+    path: /srv/home-lab-state/hass-data/zigbee.db
+  - name: sonarr
+    path: /srv/home-lab-state/sonarr-data/sonarr.db
+  - name: radarr
+    path: /srv/home-lab-state/radarr-data/radarr.db
+  - name: prowlarr
+    path: /srv/home-lab-state/prowlarr-data/prowlarr.db
+  - name: seerr
+    path: /srv/home-lab-state/seerr-data/db/db.sqlite3
+  - name: sabnzbd_history
+    path: /srv/home-lab-state/sabnzbd-data/admin/history1.db
+  - name: frigate
+    path: /srv/home-lab-state/frigate-data/frigate.db
+  - name: karaoke_eternal
+    path: /srv/home-lab-state/karaoke-eternal-data/database.sqlite3
+  - name: shelfmark_users
+    path: /srv/home-lab-state/shelfmark-data/users.db
+  - name: shelfmark_torrent_ledger
+    path: /srv/home-lab-state/shelfmark-data/torrent_ledger.db
+  - name: jellyfin
+    path: /srv/home-lab-state/jellyfin-data/config/data/jellyfin.db
+  - name: jellyfin_playback_reporting
+    path: /srv/home-lab-state/jellyfin-data/config/data/playback_reporting.db
+
+keep_daily: {{ borgmatic_backup_retention.keep_daily }}
+keep_weekly: {{ borgmatic_backup_retention.keep_weekly }}
+keep_monthly: {{ borgmatic_backup_retention.keep_monthly }}
+
+checks:
+  - name: repository
+    frequency: 1 week
+  - name: archives
+    frequency: 2 weeks
+  - name: data
+    frequency: 1 month
+check_last: 3
+
+before_everything:
+  - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks prepare --omada-mongodump-image {{ borgmatic_backup_omada_mongodump_image }}"
+
+after_everything:
+  - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks cleanup"

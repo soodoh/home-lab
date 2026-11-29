@@ -1,0 +1,37 @@
+---
+- name: Require a declared Borgmatic backup admission class
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_observe_admission in ['strict', 'routine']
+    fail_msg: Select strict or routine Borgmatic backup admission.
+
+- name: Observe live Borgmatic and Proton backup freshness
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [
+          borgmatic_backup_libexec_dir ~ '/borgmatic-observe',
+          '--passphrase-path', borgmatic_backup_passphrase_path,
+          '--games-repo', borgmatic_backup_games_repository_path,
+          '--nfs-repo', borgmatic_backup_nfs_repository_path,
+          '--proton-last-sync-path', borgmatic_backup_proton_last_sync_path,
+          '--admission', borgmatic_backup_observe_admission,
+          '--strict-max-age-hours', borgmatic_backup_observe_strict_max_age_hours | string,
+          '--routine-max-age-hours', borgmatic_backup_observe_routine_max_age_hours | string,
+          '--proton-max-age-hours', borgmatic_backup_observe_proton_max_age_hours | string,
+        ]
+        + ([] if (borgmatic_backup_observe_require_proton | bool) else ['--skip-proton'])
+      }}
+  register: borgmatic_backup_observe_command
+  changed_when: false
+  check_mode: false
+  become: true
+
+- name: Parse Borgmatic freshness observation
+  ansible.builtin.set_fact:
+    borgmatic_backup_observation: "{{ borgmatic_backup_observe_command.stdout | from_json }}"
+    cacheable: false
+
+- name: Summarize live Borgmatic backup state
+  ansible.builtin.debug:
+    var: borgmatic_backup_observation
