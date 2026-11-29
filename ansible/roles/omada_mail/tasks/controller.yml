@@ -192,6 +192,11 @@
       recipient_prerequisite_met: "{{ not omada_mail_recipients_changed }}"
       recipients_source: administrator_accounts
       credential_comparison: unavailable_masked_by_controller
-      test_submission: "{{ 'accepted' if not ansible_check_mode and not omada_mail_observe_only | bool and not omada_mail_preflight_only | bool and omada_mail_send_test | bool else 'not_sent' }}"
+      test_submission: >-
+        {{ 'accepted' if not ansible_check_mode and not omada_mail_observe_only | bool
+           and not omada_mail_preflight_only | bool and omada_mail_send_test | bool
+           else 'not_sent' }}
       mailbox_delivery: not_verified
-  changed_when: (ansible_check_mode or omada_mail_observe_only | bool or omada_mail_preflight_only | bool) and (omada_mail_smtp_changed or omada_mail_recipients_changed)
+  changed_when: >-
+    (ansible_check_mode or omada_mail_observe_only | bool or omada_mail_preflight_only | bool)
+    and (omada_mail_smtp_changed or omada_mail_recipients_changed)
