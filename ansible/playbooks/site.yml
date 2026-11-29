@@ -181,25 +181,9 @@
           become: true
           when: not ansible_check_mode
 
-        - name: Converge pinned backup tools
+        - name: Converge pinned backup tools, identity, runtime, and systemd definitions
           ansible.builtin.import_role:
             name: restic_backup
-            tasks_from: tools-native
-
-        - name: Preserve the confined backup account
-          ansible.builtin.import_role:
-            name: restic_backup
-            tasks_from: identity-native
-
-        - name: Converge protected backup runtime files
-          ansible.builtin.import_role:
-            name: restic_backup
-            tasks_from: runtime-native
-
-        - name: Converge backup systemd definitions
-          ansible.builtin.import_role:
-            name: restic_backup
-            tasks_from: systemd
 
         - name: Converge Wolf protocol-port admission and spawned image pins
           ansible.builtin.import_role:

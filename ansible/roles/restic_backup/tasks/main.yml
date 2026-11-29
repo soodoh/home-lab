@@ -1,0 +1,613 @@
+---
+# Existing-host Restic convergence: owns the tools-updating reader fence from
+# acquisition through tool, identity, runtime, and systemd convergence to release.
+- name: Require the existing Debian amd64 backup platform and configuration
+  ansible.builtin.assert:
+    that:
+      - restic_tools_existing_host | default(false) == true
+      - restic_systemd_existing_host | default(false) == true
+      - restic_systemd is defined
+      - ansible_facts.system == 'Linux'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.distribution == 'Debian'
+      - ansible_python_interpreter == '/usr/bin/python3'
+      - ansible_facts.python.version.major == 3
+    fail_msg: Backup host convergence requires the adopted Debian amd64 host and existing configuration.
+    quiet: true
+
+- name: Load the reviewed Restic policy once for host convergence
+  ansible.builtin.set_fact:
+    restic_backup_policy: >-
+      {{ lookup('ansible.builtin.file', playbook_dir + '/../../services/data/restic/policy.json') | from_json }}
+    cacheable: false
+  no_log: true
+
+- name: Require reviewed policy tool pins, runner, and capture bindings to match source
+  ansible.builtin.assert:
+    that:
+      - restic_backup_policy.tools == desired_tools
+      - restic_backup_policy.policy_version == 1
+      - restic_systemd.runner_path == '/usr/local/libexec/home-lab/restic-backup'
+      - restic_backup_policy.runner.path == '/usr/local/libexec/home-lab/restic-backup'
+      - restic_backup_policy.runner.policy_path == '/etc/home-lab/restic-policy.json'
+      - restic_backup_policy.runner.files_from_path == '/etc/home-lab/restic/files-from'
+      - restic_backup_policy.runner.exclude_file_path == '/etc/home-lab/restic/excludes'
+      - runner_sha256 == restic_backup_policy.runner.sha256
+      - capture_sha256 == restic_backup_policy.capture.adapter_sha256
+    fail_msg: Reviewed Restic policy, inventory tool pins, runner, and capture adapter must agree exactly.
+    quiet: true
+  vars:
+    desired_tools:
+      restic:
+        version: "{{ restic_version }}"
+        architecture: linux_amd64
+        url: "{{ restic_download_url }}"
+        archive_sha256: "{{ restic_archive_sha256 }}"
+        installed_sha256: "{{ restic_binary_sha256 }}"
+        installed_path: /usr/local/bin/restic
+        version_output: "{{ restic_version_output }}"
+      rclone:
+        version: "{{ rclone_version }}"
+        architecture: linux_amd64
+        url: "{{ rclone_download_url }}"
+        archive_sha256: "{{ rclone_archive_sha256 }}"
+        installed_sha256: "{{ rclone_binary_sha256 }}"
+        installed_path: /usr/local/bin/rclone
+        version_output_prefix: "{{ rclone_version_output }}"
+    runner_sha256: >-
+      {{ lookup('ansible.builtin.file', playbook_dir + '/../../scripts/restic-backup',
+         rstrip=false, lstrip=false) | hash('sha256') }}
+    capture_sha256: >-
+      {{ lookup('ansible.builtin.file', playbook_dir + '/../../scripts/restic-capture-files.py',
+         rstrip=false, lstrip=false) | hash('sha256') }}
+  no_log: true
+
+- name: Inspect unresolved capture and tool-update state before any replacement
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  loop:
+    - /mnt/games/home-lab-backup/capture
+    - "{{ restic_systemd.journal_path }}"
+    - /var/lib/home-lab-restic/retention.json
+    - /var/lib/home-lab-restic/tools-updating
+  register: restic_backup_pending_updates
+
+- name: Refuse to converge backups while protected work needs inspection
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    quiet: true
+  loop: "{{ restic_backup_pending_updates.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Install repository coordination locks
+  ansible.builtin.copy:
+    content: |
+      f /run/lock/home-lab-restic-repositories.lock 0660 root restic-proton - -
+      f /run/lock/home-lab-restic-daily-nfs.lock 0660 root restic-proton - -
+      f /run/lock/home-lab-restic-daily-proton.lock 0660 root restic-proton - -
+    dest: /etc/tmpfiles.d/home-lab-restic-repositories.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create missing coordination locks without replacing existing inodes
+  ansible.builtin.command:
+    argv: [systemd-tmpfiles, --create, /etc/tmpfiles.d/home-lab-restic-repositories.conf]
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Fence new copy jobs while replacing tools, runtime, and units
+  ansible.builtin.copy:
+    content: "Inspect retained production ownership after an interrupted tool update.\n"
+    dest: /var/lib/home-lab-restic/tools-updating
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Record that only this invocation owns the tool-update fence
+  ansible.builtin.set_fact:
+    restic_backup_tools_updating_owned: true
+    cacheable: false
+  when: not ansible_check_mode
+
+- name: Inspect replication units before coordinating tool replacement
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+    get_checksum: false
+  loop:
+    - home-lab-restic-replication.timer
+    - home-lab-restic-daily-nfs.service
+    - home-lab-restic-daily-proton.service
+  register: restic_backup_copy_units
+
+- name: Stop replication before replacing its executable or configuration
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}"
+    state: stopped
+  loop: "{{ restic_backup_copy_units.results }}"
+  when: item.stat.exists
+
+# Readers check the fence while holding the shared gate. Once this exclusive
+# barrier succeeds, none remain and no new reader can pass until this role
+# releases the fence after unit convergence completes.
+- name: Require every repository reader to finish before replacement
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/flock
+      - --exclusive
+      - --nonblock
+      - /run/lock/home-lab-restic-repositories.lock
+      - /usr/bin/true
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Inspect Restic binary destinations without following unsafe replacements
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    checksum_algorithm: sha256
+    follow: false
+  loop:
+    - path: /usr/local/bin/restic
+      sha256: "{{ restic_binary_sha256 }}"
+    - path: /usr/local/bin/rclone
+      sha256: "{{ rclone_binary_sha256 }}"
+  register: restic_backup_existing_binaries
+
+- name: Reject unsafe existing Restic binary destinations
+  ansible.builtin.assert:
+    that:
+      - >-
+        not (item.stat.exists | default(false)) or
+        ((item.stat.isreg | default(false)) and
+        not (item.stat.islnk | default(false)) and
+        (item.stat.nlink | default(0) | int) == 1)
+    fail_msg: Refusing to replace a non-regular, symlinked, or hard-linked Restic tool destination.
+  loop: "{{ restic_backup_existing_binaries.results }}"
+
+- name: Record whether pinned Restic tools require installation
+  ansible.builtin.set_fact:
+    restic_backup_install_required: >-
+      {{
+        restic_backup_existing_binaries.results
+        | rejectattr('stat.checksum', 'defined')
+        | list
+        | length > 0
+        or restic_backup_existing_binaries.results[0].stat.checksum != restic_binary_sha256
+        or restic_backup_existing_binaries.results[1].stat.checksum != rclone_binary_sha256
+        or restic_backup_existing_binaries.results[0].stat.pw_name != 'root'
+        or restic_backup_existing_binaries.results[1].stat.pw_name != 'root'
+        or restic_backup_existing_binaries.results[0].stat.gr_name != 'root'
+        or restic_backup_existing_binaries.results[1].stat.gr_name != 'root'
+        or restic_backup_existing_binaries.results[0].stat.mode != '0755'
+        or restic_backup_existing_binaries.results[1].stat.mode != '0755'
+      }}
+
+- name: Report pinned Restic tool drift during check mode
+  ansible.builtin.debug:
+    msg: The pinned Restic and rclone binaries require reconciliation.
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - restic_backup_install_required
+
+- name: Install pinned Restic tools outside check mode
+  when:
+    - not ansible_check_mode
+    - restic_backup_install_required
+  block:
+    - name: Create a root-only Restic tool workspace
+      ansible.builtin.tempfile:
+        state: directory
+        path: /var/tmp
+        prefix: restic-tools-
+      register: restic_backup_workspace
+
+    - name: Download the pinned Restic archive
+      ansible.builtin.get_url:
+        url: "{{ restic_download_url }}"
+        dest: "{{ restic_backup_workspace.path }}/restic.bz2"
+        checksum: "sha256:{{ restic_archive_sha256 }}"
+        mode: "0600"
+
+    - name: Extract the pinned Restic binary with the host Python standard library
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_python_interpreter }}"
+          - -I
+          - -B
+          - -S
+          - -c
+          - >-
+            import bz2, shutil, sys;
+            source = bz2.open(sys.argv[1], 'rb');
+            destination = open(sys.argv[2], 'xb');
+            shutil.copyfileobj(source, destination);
+            destination.close();
+            source.close()
+          - "{{ restic_backup_workspace.path }}/restic.bz2"
+          - "{{ restic_backup_workspace.path }}/restic"
+      changed_when: true
+
+    - name: Download the pinned rclone archive
+      ansible.builtin.get_url:
+        url: "{{ rclone_download_url }}"
+        dest: "{{ restic_backup_workspace.path }}/rclone.zip"
+        checksum: "sha256:{{ rclone_archive_sha256 }}"
+        mode: "0600"
+
+    - name: Extract only the pinned rclone binary with the host Python standard library
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_python_interpreter }}"
+          - -I
+          - -B
+          - -S
+          - -c
+          - >-
+            import shutil, stat, sys, zipfile;
+            archive = zipfile.ZipFile(sys.argv[1], 'r');
+            member = archive.getinfo(sys.argv[2]);
+            mode = (member.external_attr >> 16) & 0o170000;
+            mode != stat.S_IFLNK or sys.exit('symlink member refused');
+            source = archive.open(member, 'r');
+            destination = open(sys.argv[3], 'xb');
+            shutil.copyfileobj(source, destination);
+            destination.close();
+            source.close();
+            archive.close()
+          - "{{ restic_backup_workspace.path }}/rclone.zip"
+          - "rclone-v{{ rclone_version }}-linux-amd64/rclone"
+          - "{{ restic_backup_workspace.path }}/rclone"
+      changed_when: true
+
+    - name: Inspect both staged Restic tool checksums before installation
+      ansible.builtin.stat:
+        path: "{{ restic_backup_workspace.path }}/{{ item.name }}"
+        checksum_algorithm: sha256
+        follow: false
+      loop:
+        - name: restic
+          sha256: "{{ restic_binary_sha256 }}"
+        - name: rclone
+          sha256: "{{ rclone_binary_sha256 }}"
+      register: restic_backup_staged_binaries
+
+    - name: Require both staged Restic tools before installing either binary
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+          - not (item.stat.islnk | default(false))
+          - (item.stat.nlink | int) == 1
+          - item.stat.checksum == item.item.sha256
+        fail_msg: Staged Restic tool differs from the desired binary; no binary may be installed.
+      loop: "{{ restic_backup_staged_binaries.results }}"
+
+    - name: Install the pinned Restic binary
+      ansible.builtin.copy:
+        src: "{{ restic_backup_workspace.path }}/restic"
+        dest: /usr/local/bin/restic
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the pinned rclone binary
+      ansible.builtin.copy:
+        src: "{{ restic_backup_workspace.path }}/rclone"
+        dest: /usr/local/bin/rclone
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+  always:
+    - name: Remove the Restic tool workspace
+      ansible.builtin.file:
+        path: "{{ restic_backup_workspace.path }}"
+        state: absent
+      when: restic_backup_workspace.path is defined
+
+- name: Verify installed Restic tool checksums
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    checksum_algorithm: sha256
+    follow: false
+  loop:
+    - path: /usr/local/bin/restic
+      sha256: "{{ restic_binary_sha256 }}"
+    - path: /usr/local/bin/rclone
+      sha256: "{{ rclone_binary_sha256 }}"
+  register: restic_backup_installed_binaries
+
+- name: Require exact installed Restic tools
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+      - (item.stat.nlink | int) == 1
+      - item.stat.pw_name == 'root'
+      - item.stat.gr_name == 'root'
+      - item.stat.mode == '0755'
+      - item.stat.checksum == item.item.sha256
+    fail_msg: Installed Restic tool differs from the pinned official release.
+  loop: "{{ restic_backup_installed_binaries.results }}"
+  when: not ansible_check_mode or not restic_backup_install_required
+
+- name: Inspect exact installed Restic version
+  ansible.builtin.command:
+    argv: [/usr/local/bin/restic, version]
+  register: restic_backup_restic_version
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or not restic_backup_install_required
+
+- name: Inspect exact installed rclone version
+  ansible.builtin.command:
+    argv: [/usr/local/bin/rclone, version]
+  register: restic_backup_rclone_version
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or not restic_backup_install_required
+
+- name: Require exact Restic and rclone versions
+  ansible.builtin.assert:
+    that:
+      - restic_backup_restic_version.stdout_lines | first == restic_version_output
+      - restic_backup_rclone_version.stdout_lines | first == rclone_version_output
+    fail_msg: Installed Restic or rclone version output differs from the desired pins.
+  when: not ansible_check_mode or not restic_backup_install_required
+
+- name: Require the fixed confined Restic identity
+  ansible.builtin.assert:
+    that:
+      - restic_proton_uid == 60000
+      - restic_proton_gid == 60000
+    fail_msg: Native adoption preserves the existing confined UID/GID 60000.
+    quiet: true
+
+- name: Read the existing confined Restic account and group
+  ansible.builtin.getent:
+    database: "{{ item }}"
+    key: restic-proton
+    fail_key: true
+  loop:
+    - passwd
+    - group
+  no_log: true
+
+- name: Refuse account creation or numeric identity changes
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.getent_passwd['restic-proton'][1] | int == restic_proton_uid
+      - ansible_facts.getent_passwd['restic-proton'][2] | int == restic_proton_gid
+      - ansible_facts.getent_group['restic-proton'][1] | int == restic_proton_gid
+    fail_msg: The confined account and group must already have their fixed numeric identity.
+    quiet: true
+
+- name: Converge confined restic-proton group
+  ansible.builtin.group:
+    name: restic-proton
+    gid: "{{ restic_proton_gid }}"
+    system: true
+    state: present
+
+- name: Converge confined restic-proton user
+  ansible.builtin.user:
+    name: restic-proton
+    uid: "{{ restic_proton_uid }}"
+    group: restic-proton
+    groups: []
+    append: false
+    create_home: false
+    home: /var/lib/restic-proton
+    shell: /usr/sbin/nologin
+    password_lock: true
+    system: true
+    state: present
+
+- name: Inspect adopted Restic runtime ancestors
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  loop:
+    - /
+    - /etc
+    - /etc/home-lab
+    - /etc/home-lab/restic
+    - /usr
+    - /usr/local
+    - /usr/local/libexec
+    - /usr/local/libexec/home-lab
+  register: restic_backup_runtime_ancestors
+
+- name: Require root-controlled Restic runtime ancestors
+  ansible.builtin.assert:
+    that:
+      - item.stat.isdir | default(false)
+      - not (item.stat.islnk | default(false))
+      - item.stat.uid == 0
+      - item.stat.mode[-2] not in ['2', '3', '6', '7']
+      - item.stat.mode[-1] not in ['2', '3', '6', '7']
+    fail_msg: Restic runtime ancestors must be existing root-controlled directories.
+    quiet: true
+  loop: "{{ restic_backup_runtime_ancestors.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Inspect adopted Restic runtime files and interruption journal
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  loop:
+    - /etc/home-lab/restic-policy.json
+    - /usr/local/libexec/home-lab/restic-backup
+    - /etc/home-lab/restic/files-from
+    - /etc/home-lab/restic/excludes
+    - "{{ restic_systemd.journal_path }}"
+  register: restic_backup_runtime_paths
+
+- name: Refuse unsafe adopted Restic files or an interrupted snapshot window
+  ansible.builtin.assert:
+    that:
+      - not (restic_backup_runtime_paths.results[4].stat.exists | default(false))
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+      - item.stat.nlink == 1
+      - item.stat.uid == 0
+      - item.stat.mode[-2] not in ['2', '3', '6', '7']
+      - item.stat.mode[-1] not in ['2', '3', '6', '7']
+    fail_msg: Restic convergence requires safe adopted files and no interruption journal.
+    quiet: true
+  loop: "{{ restic_backup_runtime_paths.results[:4] }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Protect root-owned capture metadata from the confined replica identity
+  ansible.builtin.file:
+    path: /var/lib/home-lab-restic
+    state: directory
+    owner: root
+    group: restic-proton
+    mode: "0750"
+
+- name: Create protected disk-backed capture staging parent
+  ansible.builtin.file:
+    path: /mnt/games/home-lab-backup
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Converge the native read-only snapshot client when declared
+  when: restic_backup_policy.capture.state_snapshot is defined
+  block:
+    - name: Install the native snapshot attachment and journal tools
+      ansible.builtin.apt:
+        name: [qemu-utils, nbd-client, fdisk, e2fsprogs, dmsetup]
+        state: present
+
+    - name: Load native NBD support on future boots
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/home-lab-restic.conf
+        content: "nbd\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Load NBD without attaching or starting a backup
+      ansible.builtin.command:
+        argv: [/usr/sbin/modprobe, nbd]
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Inspect the fixed empty attachment slot
+      ansible.builtin.stat:
+        path: /dev/nbd15
+      register: restic_backup_nbd_slot
+      when: not ansible_check_mode
+
+    - name: Refuse absent or foreign device types instead of claiming another slot
+      ansible.builtin.assert:
+        that: restic_backup_nbd_slot.stat.isblk | default(false)
+        quiet: true
+      when: not ansible_check_mode
+
+- name: Install reviewed Restic policy, inputs, and runner
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - src: "{{ playbook_dir }}/../../services/data/restic/policy.json"
+      dest: /etc/home-lab/restic-policy.json
+      group: restic-proton
+      mode: "0440"
+    - src: "{{ playbook_dir }}/../../services/data/restic/files-from"
+      dest: /etc/home-lab/restic/files-from
+      group: restic-proton
+      mode: "0440"
+    - src: "{{ playbook_dir }}/../../services/data/restic/excludes"
+      dest: /etc/home-lab/restic/excludes
+      group: restic-proton
+      mode: "0440"
+    - src: "{{ playbook_dir }}/../../scripts/restic_snapshot_evidence.py"
+      dest: /usr/local/libexec/home-lab/restic_snapshot_evidence.py
+      mode: "0644"
+    - src: "{{ playbook_dir }}/../../scripts/restic-backup"
+      dest: /usr/local/libexec/home-lab/restic-backup
+      mode: "0755"
+    - src: "{{ playbook_dir }}/../../scripts/restic-capture-files.py"
+      dest: /usr/local/libexec/home-lab/restic-capture-files.py
+      mode: "0755"
+
+- name: Inspect existing Restic unit definitions
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  loop: >-
+    {{ restic_systemd_unit_names | difference([
+      'home-lab-restic-daily-nfs.service',
+      'home-lab-restic-replication.target',
+      'home-lab-restic-replication.timer',
+      'home-lab-restic-snapshot-cleanup.service',
+      'home-lab-restic-snapshot-cleanup.timer',
+    ]) }}
+  register: restic_backup_systemd_existing_units
+
+- name: Require all adopted Restic unit files before configuration
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+    fail_msg: All nine Restic units must already be installed as regular files; bootstrap is out of scope.
+    quiet: true
+  loop: "{{ restic_backup_systemd_existing_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Install Restic systemd unit definitions
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ restic_systemd_unit_names | reject('equalto', 'home-lab-restic-daily.timer') | list }}"
+  notify: Reload Restic systemd definitions
+
+- name: Apply unit definitions before enabling replication
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Release the tool-update fence after complete convergence
+  ansible.builtin.file:
+    path: /var/lib/home-lab-restic/tools-updating
+    state: absent
+  when: restic_backup_tools_updating_owned | default(false) | bool
+
+- name: Enable eventual repository reconciliation independently of deployment
+  ansible.builtin.systemd_service:
+    name: home-lab-restic-replication.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Enable bounded snapshot cleanup independently of capture success
+  ansible.builtin.systemd_service:
+    name: home-lab-restic-snapshot-cleanup.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Render the shared daily timer while preserving approved scheduling
+  ansible.builtin.import_tasks: daily-timer.yml
