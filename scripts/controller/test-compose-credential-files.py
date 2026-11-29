@@ -542,6 +542,39 @@ class NativeRuntimePaths(unittest.TestCase):
             self.assertTrue(certificate.is_dir())
             self.assertFalse((work / "untouched").exists())
 
+    def test_verify_paths_observation_mode_requires_existing_exact_metadata(self):
+        with tempfile.TemporaryDirectory(prefix="compose-verify-paths-") as directory:
+            work = Path(directory)
+            observed = work / "auths"
+            playbook = work / "verify.json"
+
+            def run(expected=True):
+                playbook.write_text(json.dumps([{
+                    "hosts": "localhost", "gather_facts": False,
+                    "vars": {
+                        "ansible_become": False,
+                        "ansible_python_interpreter": shutil.which("python3"),
+                        "compose_native_path_must_exist": True,
+                        "compose_native_path_specs": [
+                            {"path": str(observed), "kind": "directory",
+                             "uid": os.getuid(), "gid": os.getgid(), "mode": "0700"},
+                        ],
+                    },
+                    "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "verify-paths"}}],
+                }]))
+                result = subprocess.run(
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+                    cwd=ROOT, capture_output=True, text=True,
+                    env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg")}, timeout=60,
+                )
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
+            run(expected=False)
+            observed.mkdir(mode=0o700)
+            run(expected=True)
+            observed.chmod(0o755)
+            run(expected=False)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,15 +58,6 @@
 - name: Admit and provision managed application directories and certificate stores
   ansible.builtin.include_tasks: runtime-paths.yml
 
-- name: Create the protected CLIProxyAPI OAuth directory
-  ansible.builtin.file:
-    path: /srv/home-lab-state/cli-proxy-api/auths
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-  become: true
-
 - name: Validate the published Compose model
   ansible.builtin.command:
     argv: "{{ compose_native_runtime_cli + ['config', '--quiet'] }}"

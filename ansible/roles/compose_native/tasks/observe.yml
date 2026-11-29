@@ -7,133 +7,54 @@
       - compose_native_runtime_env_path == '/etc/docker-compose/production.env'
     fail_msg: Compose observation requires the adopted production identity.
 
-- name: Inspect active Compose paths
+- name: Detect optional active Compose source features
   ansible.builtin.stat:
-    path: "{{ item.path }}"
+    path: "{{ compose_native_current_dir }}/{{ item.path }}"
     follow: false
     get_checksum: false
     get_mime: false
   become: true
-  register: compose_native_observed_paths
   loop:
-    - {path: "{{ compose_native_current_dir }}", kind: directory, mode: "0755"}
-    - {path: "{{ compose_native_runtime_env_path }}", kind: file, mode: "0600"}
-    - {path: "{{ compose_native_credentials_dir }}", kind: directory, mode: "0700"}
-    - {path: "{{ compose_native_artifact_identity_path | dirname }}", kind: directory, mode: "0711"}
-
-- name: Require protected active Compose paths
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists | default(false)
-      - not (item.stat.islnk | default(false))
-      - >-
-        (item.item.kind == 'directory' and item.stat.isdir | default(false)) or
-        (item.item.kind == 'file' and item.stat.isreg | default(false))
-      - item.stat.pw_name == 'root'
-      - item.stat.gr_name == 'root'
-      - item.stat.mode == item.item.mode
-    fail_msg: An active Compose path is missing or has unsafe metadata.
-  loop: "{{ compose_native_observed_paths.results }}"
+    - {key: cli_proxy, path: services/data/cli-proxy-api/config.yaml.j2}
+    - {key: traefik, path: services/data/traefik/traefik.yml}
   loop_control:
-    label: "{{ item.item.path }}"
-  no_log: true
+    label: "{{ item.key }}"
+  register: compose_native_source_features
 
-- name: Detect whether the active Compose source owns CLIProxyAPI
-  ansible.builtin.stat:
-    path: "{{ compose_native_current_dir }}/services/data/cli-proxy-api/config.yaml.j2"
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_cli_proxy_source
+- name: Build the active observed path contract from declared runtime paths
+  ansible.builtin.set_fact:
+    compose_native_active_feature_keys: >-
+      {{ compose_native_source_features.results
+         | selectattr('stat.exists', 'defined')
+         | selectattr('stat.exists')
+         | map(attribute='item.key')
+         | list }}
+    cacheable: false
 
-- name: Inspect the CLIProxyAPI OAuth directory
-  ansible.builtin.stat:
-    path: /srv/home-lab-state/cli-proxy-api/auths
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_cli_proxy_auth_dir
-  when: compose_native_cli_proxy_source.stat.exists | default(false)
-
-- name: Require the protected CLIProxyAPI OAuth directory
-  ansible.builtin.assert:
-    that:
-      - compose_native_cli_proxy_auth_dir.stat.isdir | default(false)
-      - not (compose_native_cli_proxy_auth_dir.stat.islnk | default(false))
-      - compose_native_cli_proxy_auth_dir.stat.pw_name == 'root'
-      - compose_native_cli_proxy_auth_dir.stat.gr_name == 'root'
-      - compose_native_cli_proxy_auth_dir.stat.mode == '0700'
-    fail_msg: The CLIProxyAPI OAuth directory has unsafe metadata.
-  no_log: true
-  when: compose_native_cli_proxy_source.stat.exists | default(false)
-
-- name: Detect whether the active Compose source owns Traefik
-  ansible.builtin.stat:
-    path: "{{ compose_native_current_dir }}/services/data/traefik/traefik.yml"
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_traefik_source
-
-- name: Inspect protected Traefik certificate paths
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_traefik_observed_paths
-  loop:
-    - {path: /srv/home-lab-state/traefik-data, kind: directory, mode: '0700'}
-    - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, mode: '0600'}
-  when: compose_native_traefik_source.stat.exists | default(false)
-
-- name: Require protected Traefik certificate paths
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists | default(false)
-      - not (item.stat.islnk | default(false))
-      - >-
-        (item.item.kind == 'directory' and item.stat.isdir | default(false)) or
-        (item.item.kind == 'file' and item.stat.isreg | default(false))
-      - item.stat.pw_name == 'root'
-      - item.stat.gr_name == 'root'
-      - item.stat.mode == item.item.mode
-    fail_msg: The Traefik certificate store is missing or has unsafe metadata.
-  loop: "{{ compose_native_traefik_observed_paths.results }}"
-  loop_control:
-    label: "{{ item.item.path }}"
-  when: compose_native_traefik_source.stat.exists | default(false)
-
-- name: Inspect protected Compose secret files
-  ansible.builtin.stat:
-    path: "{{ item }}"
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_observed_secret_files
-  loop: >-
-    {{ compose_native_secret_files +
-       ([compose_native_cli_proxy_config_path] if compose_native_cli_proxy_source.stat.exists | default(false) else []) }}
-  no_log: true
-
-- name: Require protected Compose secret files
-  ansible.builtin.assert:
-    that:
-      - item.stat.isreg | default(false)
-      - not (item.stat.islnk | default(false))
-      - item.stat.pw_name == 'root'
-      - item.stat.gr_name == 'root'
-      - item.stat.mode == '0600'
-    fail_msg: A protected Compose secret file is missing or has unsafe metadata.
-  loop: "{{ compose_native_observed_secret_files.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-  no_log: true
+- name: Require protected active Compose, runtime, and secret paths
+  ansible.builtin.include_tasks: verify-paths.yml
+  vars:
+    compose_native_path_must_exist: true
+    compose_native_path_no_log: true
+    compose_native_path_fail_msg: An active Compose, runtime, or secret path is missing or has unsafe metadata.
+    compose_native_path_specs: >-
+      {{
+        [
+          {'path': compose_native_current_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0755'},
+          {'path': compose_native_runtime_env_path, 'kind': 'file', 'uid': 0, 'gid': 0, 'mode': '0600'},
+          {'path': compose_native_credentials_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0700'},
+          {'path': compose_native_artifact_identity_path | dirname, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0711'},
+        ]
+        + (compose_native_runtime_paths
+           | selectattr('observe_when', 'defined')
+           | selectattr('observe_when', 'in', compose_native_active_feature_keys)
+           | list)
+        + ((compose_native_secret_files
+            + ([compose_native_cli_proxy_config_path] if 'cli_proxy' in compose_native_active_feature_keys else []))
+           | map('community.general.dict_kv', 'path')
+           | map('combine', {'kind': 'file', 'uid': 0, 'gid': 0, 'mode': '0600'})
+           | list)
+      }}
 
 - name: Detect the credential bindings owned by active source
   ansible.builtin.stat:
@@ -228,36 +149,6 @@
     fail_msg: Declared and running Compose services differ.
   no_log: true
 
-- name: Inspect private Traefik staging certificate paths when active
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_tailnet_traefik_observed_paths
-  loop:
-    - {path: /srv/home-lab-state/traefik-tailnet-data, kind: directory, mode: '0700'}
-    - {path: /srv/home-lab-state/traefik-tailnet-data/acme-staging.json, kind: file, mode: '0600'}
-  when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
-
-- name: Require protected private Traefik staging certificate paths
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists | default(false)
-      - not (item.stat.islnk | default(false))
-      - >-
-        (item.item.kind == 'directory' and item.stat.isdir | default(false)) or
-        (item.item.kind == 'file' and item.stat.isreg | default(false))
-      - item.stat.pw_name == 'root'
-      - item.stat.gr_name == 'root'
-      - item.stat.mode == item.item.mode
-    fail_msg: The private Traefik staging certificate store is missing or has unsafe metadata.
-  loop: "{{ compose_native_tailnet_traefik_observed_paths.results }}"
-  loop_control:
-    label: "{{ item.item.path }}"
-  when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
-
 - name: Read the active private Traefik resolver configuration
   ansible.builtin.slurp:
     src: "{{ compose_native_current_dir }}/services/data/traefik-tailnet/traefik.yml"
@@ -266,34 +157,25 @@
   no_log: true
   when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
 
-- name: Inspect the active private Traefik production certificate store
-  ansible.builtin.stat:
-    path: /srv/home-lab-state/traefik-tailnet-data/acme.json
-    follow: false
-    get_checksum: false
-    get_mime: false
-  become: true
-  register: compose_native_tailnet_traefik_production_observed
-  when:
-    - "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
-    - >-
-      (compose_native_tailnet_traefik_active_config.content | b64decode | from_yaml)
-      .certificatesResolvers.tailnet.acme.storage == '/data/acme.json'
-
-- name: Require the protected active private Traefik production certificate store
-  ansible.builtin.assert:
-    that:
-      - compose_native_tailnet_traefik_production_observed.stat.isreg | default(false)
-      - not (compose_native_tailnet_traefik_production_observed.stat.islnk | default(false))
-      - compose_native_tailnet_traefik_production_observed.stat.pw_name == 'root'
-      - compose_native_tailnet_traefik_production_observed.stat.gr_name == 'root'
-      - compose_native_tailnet_traefik_production_observed.stat.mode == '0600'
-    fail_msg: The private Traefik production certificate store is missing or has unsafe metadata.
-  when:
-    - "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
-    - >-
-      (compose_native_tailnet_traefik_active_config.content | b64decode | from_yaml)
-      .certificatesResolvers.tailnet.acme.storage == '/data/acme.json'
+- name: Require protected private Traefik certificate paths when active
+  ansible.builtin.include_tasks: verify-paths.yml
+  vars:
+    compose_native_path_must_exist: true
+    compose_native_path_fail_msg: The private Traefik certificate store is missing or has unsafe metadata.
+    compose_native_tailnet_keys: >-
+      {{
+        ['traefik_tailnet']
+        + (['traefik_tailnet_prod']
+           if (compose_native_tailnet_traefik_active_config.content | b64decode | from_yaml)
+              .certificatesResolvers.tailnet.acme.storage == '/data/acme.json'
+           else [])
+      }}
+    compose_native_path_specs: >-
+      {{ compose_native_runtime_paths
+         | selectattr('observe_when', 'defined')
+         | selectattr('observe_when', 'in', compose_native_tailnet_keys)
+         | list }}
+  when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
 
 - name: Require digest-pinned active images
   ansible.builtin.command:
