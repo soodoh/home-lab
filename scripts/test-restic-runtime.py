@@ -497,7 +497,7 @@ class Runtime(unittest.TestCase):
         policy = json.loads((ROOT / 'services/data/restic/policy.json').read_text())
         snapshot_online = {service: f'/srv/home-lab-state/{service}-data' for service in (
             'karaoke-eternal', 'seerr', 'prowlarr', 'sonarr', 'radarr', 'qbittorrent', 'sabnzbd',
-            'zwave', 'frigate', 'shelfmark')}
+            'zwave', 'frigate', 'shelfmark', 'mousehole')}
         snapshot_online['homeassistant'] = '/srv/home-lab-state/hass-data'
         snapshot_online['omada'] = '/srv/home-lab-state/omada-data/data'
         snapshot_online['uchiyomi'] = '/srv/home-lab-state/uchiyomi'
