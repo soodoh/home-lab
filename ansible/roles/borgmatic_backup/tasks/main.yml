@@ -1,0 +1,216 @@
+---
+- name: Require Debian amd64 host for Borgmatic backup configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.system == 'Linux'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.distribution == 'Debian'
+    fail_msg: Borgmatic backup convergence requires the Debian amd64 Docker host.
+    quiet: true
+
+- name: Install native BorgBackup, Borgmatic, and SQLite packages
+  ansible.builtin.apt:
+    name: "{{ borgmatic_backup_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure pinned MongoDB image is present locally for offline Omada mongodump
+  community.docker.docker_image:
+    name: "{{ borgmatic_backup_omada_mongodump_image }}"
+    source: pull
+    state: present
+
+- name: Create protected Borg passphrase, state, and libexec directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: /etc/borgmatic
+      owner: root
+      group: root
+      mode: "0700"
+    - path: "{{ borgmatic_backup_passphrase_dir }}"
+      owner: root
+      group: root
+      mode: "0700"
+    - path: "{{ borgmatic_backup_libexec_dir }}"
+      owner: root
+      group: root
+      mode: "0755"
+    - path: "{{ borgmatic_backup_state_dir }}"
+      owner: root
+      group: root
+      mode: "0755"
+    - path: "{{ borgmatic_backup_proton_state_dir }}"
+      owner: "{{ borgmatic_backup_proton_user }}"
+      group: "{{ borgmatic_backup_proton_group }}"
+      mode: "0755"
+    - path: "{{ borgmatic_backup_games_repository_path | dirname }}"
+      owner: root
+      group: "{{ borgmatic_backup_proton_group }}"
+      mode: "0750"
+    - path: "{{ borgmatic_backup_games_repository_path }}"
+      owner: root
+      group: "{{ borgmatic_backup_proton_group }}"
+      mode: "2750"
+    - path: "{{ borgmatic_backup_nfs_repository_path | dirname }}"
+      owner: root
+      group: root
+      mode: "0700"
+    - path: "{{ borgmatic_backup_nfs_repository_path }}"
+      owner: root
+      group: root
+      mode: "0700"
+
+- name: Check whether Borg passphrase file already exists
+  ansible.builtin.stat:
+    path: "{{ borgmatic_backup_passphrase_path }}"
+    follow: false
+    get_checksum: false
+  register: borgmatic_backup_passphrase_stat
+  no_log: true
+
+- name: Check whether legacy local Restic password exists for passphrase reuse
+  ansible.builtin.stat:
+    path: "{{ borgmatic_backup_legacy_passphrase_source }}"
+    follow: false
+    get_checksum: false
+  register: borgmatic_backup_legacy_passphrase_stat
+  when: not borgmatic_backup_passphrase_stat.stat.exists
+  no_log: true
+
+- name: Seed Borg passphrase file on-host from existing local backup password
+  ansible.builtin.copy:
+    src: "{{ borgmatic_backup_legacy_passphrase_source }}"
+    dest: "{{ borgmatic_backup_passphrase_path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0400"
+  when:
+    - not ansible_check_mode
+    - not borgmatic_backup_passphrase_stat.stat.exists
+    - borgmatic_backup_legacy_passphrase_stat.stat.exists | default(false)
+  no_log: true
+
+- name: Report deferred passphrase seeding during first-install check mode
+  ansible.builtin.debug:
+    msg: >-
+      Borg passphrase file {{ borgmatic_backup_passphrase_path }} will be seeded
+      on-host from {{ borgmatic_backup_legacy_passphrase_source }} on apply.
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - not borgmatic_backup_passphrase_stat.stat.exists
+    - borgmatic_backup_legacy_passphrase_stat.stat.exists | default(false)
+
+- name: Require Borg passphrase file to exist with strict permissions
+  ansible.builtin.stat:
+    path: "{{ borgmatic_backup_passphrase_path }}"
+    follow: false
+    get_checksum: false
+  register: borgmatic_backup_passphrase_final
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Verify Borg passphrase file metadata
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_passphrase_final.stat.exists
+      - borgmatic_backup_passphrase_final.stat.isreg
+      - not borgmatic_backup_passphrase_final.stat.islnk
+      - borgmatic_backup_passphrase_final.stat.uid == 0
+      - borgmatic_backup_passphrase_final.stat.gid == 0
+      - borgmatic_backup_passphrase_final.stat.mode in ['0400', '0600']
+    fail_msg: >-
+      Borg passphrase file {{ borgmatic_backup_passphrase_path }} must be a root-owned
+      regular file with mode 0400 or 0600 before enabling Borgmatic.
+    quiet: true
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Install Borgmatic helper scripts
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ borgmatic_backup_libexec_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - src: borgmatic-hooks.py
+      dest: borgmatic-hooks
+    - src: borg-proton-sync.py
+      dest: borg-proton-sync
+    - src: borgmatic-observe.py
+      dest: borgmatic-observe
+
+- name: Check whether /etc/borgmatic already exists before rendering in check mode
+  ansible.builtin.stat:
+    path: /etc/borgmatic
+    follow: false
+    get_checksum: false
+  register: borgmatic_backup_etc_dir_stat
+
+- name: Render Borgmatic configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ borgmatic_backup_config_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: not ansible_check_mode or borgmatic_backup_etc_dir_stat.stat.exists
+
+- name: Report deferred Borgmatic configuration rendering during first-install check mode
+  ansible.builtin.debug:
+    msg: >-
+      {{ borgmatic_backup_config_path }} will be rendered and validated with
+      borgmatic config validate after /etc/borgmatic is created on apply.
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - not borgmatic_backup_etc_dir_stat.stat.exists
+
+- name: Validate rendered Borgmatic configuration natively
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/borgmatic
+      - config
+      - validate
+      - --config
+      - "{{ borgmatic_backup_config_path }}"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Install Borgmatic and Proton mirror systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - home-lab-borgmatic-daily.service
+    - home-lab-borgmatic-daily.timer
+    - home-lab-borg-proton-sync.service
+    - home-lab-borg-proton-sync.timer
+    - home-lab-borg-proton-check.service
+    - home-lab-borg-proton-check.timer
+  notify: Reload systemd daemon for Borgmatic units
+
+- name: Flush systemd daemon reload before enabling timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Manage Borgmatic and Proton mirror timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: "{{ borgmatic_backup_enabled | bool }}"
+    state: "{{ 'started' if borgmatic_backup_enabled | bool else 'stopped' }}"
+  loop:
+    - home-lab-borgmatic-daily.timer
+    - home-lab-borg-proton-sync.timer
+    - home-lab-borg-proton-check.timer
+  when: not ansible_check_mode

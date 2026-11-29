@@ -1,0 +1,54 @@
+---
+borgmatic_backup_enabled: true
+borgmatic_backup_packages:
+  - borgbackup
+  - borgmatic
+  - sqlite3
+
+borgmatic_backup_config_path: /etc/borgmatic/config.yaml
+borgmatic_backup_passphrase_dir: /etc/home-lab/borg
+borgmatic_backup_passphrase_path: /etc/home-lab/borg/passphrase
+borgmatic_backup_legacy_passphrase_source: /etc/home-lab/restic/credentials/local-password
+
+borgmatic_backup_libexec_dir: /usr/local/libexec/home-lab
+borgmatic_backup_state_dir: /var/lib/borgmatic
+borgmatic_backup_exports_dir: /var/lib/borgmatic/exports
+borgmatic_backup_last_success_path: /var/lib/borgmatic/last-success.json
+
+borgmatic_backup_games_mountpoint: /mnt/games
+borgmatic_backup_games_repository_path: /mnt/games/borg/home-lab
+borgmatic_backup_nfs_mountpoint: /mnt/storage
+borgmatic_backup_nfs_repository_path: /mnt/storage/borg/home-lab
+
+borgmatic_backup_retention:
+  keep_daily: 7
+  keep_weekly: 5
+  keep_monthly: 12
+
+# Offset from Restic's 05:00 timer during the side-by-side soak; move to 05:00 at cutover.
+borgmatic_backup_daily_calendar: "*-*-* 03:30:00"
+borgmatic_backup_proton_sync_calendar: "*-*-* 04:15:00"
+borgmatic_backup_proton_check_calendar: monthly
+
+# Reuse the existing unprivileged Proton sync account and rclone configuration.
+borgmatic_backup_proton_user: restic-proton
+borgmatic_backup_proton_group: restic-proton
+borgmatic_backup_proton_rclone_bin: /usr/local/bin/rclone
+borgmatic_backup_proton_rclone_config: /var/lib/restic-proton/rclone.conf
+borgmatic_backup_proton_state_dir: /var/lib/borg-proton
+borgmatic_backup_proton_last_sync_path: /var/lib/borg-proton/last-sync.json
+borgmatic_backup_proton_remote_root: "proton-backup:Backups"
+borgmatic_backup_proton_repo_subdir: home-lab-borg
+borgmatic_backup_proton_trash_subdir: home-lab-borg-trash
+borgmatic_backup_proton_chunk_size: 3MiB
+borgmatic_backup_proton_max_delete: 500
+borgmatic_backup_proton_max_local_age_hours: 48
+
+# Pinned MongoDB 8.0 image used locally (--pull=never) for online Omada mongodump.
+borgmatic_backup_omada_mongodump_image: "mongo:8.0.19@sha256:827a738d5c6e5ae5508a19d4b90ff95b3cf8244d40fe76f3f9a35a10213288e5"
+
+borgmatic_backup_observe_admission: strict
+borgmatic_backup_observe_strict_max_age_hours: 24
+borgmatic_backup_observe_routine_max_age_hours: 48
+borgmatic_backup_observe_proton_max_age_hours: 48
+borgmatic_backup_observe_require_proton: true

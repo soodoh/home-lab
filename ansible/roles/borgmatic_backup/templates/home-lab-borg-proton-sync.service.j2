@@ -1,0 +1,43 @@
+[Unit]
+Description=Home Lab Borgmatic Proton Drive mirror sync
+After=network-online.target home-lab-borgmatic-daily.service
+Wants=network-online.target
+RequiresMountsFor={{ borgmatic_backup_games_mountpoint }}
+
+[Service]
+Type=oneshot
+User={{ borgmatic_backup_proton_user }}
+Group={{ borgmatic_backup_proton_group }}
+UMask=0077
+ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
+  --rclone-bin {{ borgmatic_backup_proton_rclone_bin }} \
+  --rclone-config {{ borgmatic_backup_proton_rclone_config }} \
+  --source-repo {{ borgmatic_backup_games_repository_path }} \
+  --last-success-path {{ borgmatic_backup_last_success_path }} \
+  --last-sync-path {{ borgmatic_backup_proton_last_sync_path }} \
+  --remote-root {{ borgmatic_backup_proton_remote_root }} \
+  --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
+  --trash-subdir {{ borgmatic_backup_proton_trash_subdir }} \
+  --chunk-size {{ borgmatic_backup_proton_chunk_size }} \
+  --max-delete {{ borgmatic_backup_proton_max_delete }} \
+  --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
+  sync
+TimeoutStartSec=12h
+KillSignal=SIGINT
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+InaccessiblePaths=/srv/home-lab-state /etc/docker-compose {{ borgmatic_backup_passphrase_dir }} -{{ borgmatic_backup_exports_dir }}
+TemporaryFileSystem={{ borgmatic_backup_games_mountpoint }}:ro
+BindReadOnlyPaths={{ borgmatic_backup_games_repository_path }}
+ReadOnlyPaths={{ borgmatic_backup_state_dir }}
+ReadWritePaths={{ borgmatic_backup_proton_state_dir }} /var/lib/restic-proton

@@ -1,0 +1,35 @@
+[Unit]
+Description=Home Lab Borgmatic daily backup, prune, compact, and check
+After=network-online.target docker.service
+Wants=network-online.target
+RequiresMountsFor={{ borgmatic_backup_games_mountpoint }} {{ borgmatic_backup_nfs_mountpoint }}
+
+[Service]
+Type=oneshot
+User=root
+Group={{ borgmatic_backup_proton_group }}
+UMask=0027
+StateDirectory=borgmatic
+StateDirectoryMode=0755
+RuntimeDirectory=borgmatic
+RuntimeDirectoryMode=0700
+CacheDirectory=borgmatic
+CacheDirectoryMode=0700
+Environment="BORG_BASE_DIR=/var/cache/borgmatic"
+Environment="BORGMATIC_STATE_DIR={{ borgmatic_backup_state_dir }}"
+Environment="BORGMATIC_EXPORTS_DIR={{ borgmatic_backup_exports_dir }}"
+# Run create separately so Nextcloud maintenance mode exits before prune/compact/check.
+ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 create --stats
+ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 prune compact check
+ExecStartPost={{ borgmatic_backup_libexec_dir }}/borgmatic-hooks record-success
+TimeoutStartSec=6h
+KillSignal=SIGINT
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+ReadOnlyPaths=/etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose /srv/home-lab-state
+ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /run/docker.sock
