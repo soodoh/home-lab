@@ -87,8 +87,10 @@
     path: "{{ item }}"
     state: absent
   loop: >-
-    {{ (compose_native_existing_credential_files.files | default([]) | map(attribute='path') | list)
-       | difference(compose_native_credentials.files | map(attribute='path') | list) }}
+    {{ ((compose_native_existing_credential_files.files | default([]) | map(attribute='path') | list)
+        | difference(compose_native_credentials.files | map(attribute='path') | list))
+       if (compose_native_existing_credential_files.files | default([]) | length > 0)
+       else [] }}
   become: true
   no_log: true
   when: compose_native_credentials_dir_stat.stat.isdir | default(false)

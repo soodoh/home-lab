@@ -495,7 +495,7 @@ else:
                 "gather_facts": False, "tasks": [],
             }])
         self.put(self.roles / "omada_mail/tasks/main.yml", [
-            assertion("ansible_check_mode or (apply_lock_owner_sha256 | length == 64)"),
+            assertion("omada_mail_preflight_only | default(false) or (apply_lock_owner_sha256 | length == 64)"),
         ])
         self.success(self.run_tasks([], playbook=playbook))
         self.assertEqual(json.loads((self.work / "admission.json").read_text())["admission"], "strict")

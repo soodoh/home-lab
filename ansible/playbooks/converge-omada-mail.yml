@@ -25,6 +25,8 @@
     - name: Admit SMTP inputs and account recipients before acquiring ownership
       ansible.builtin.import_role:
         name: omada_mail
+      vars:
+        omada_mail_preflight_only: true
       check_mode: true
 
   tasks:

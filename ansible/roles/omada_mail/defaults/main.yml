@@ -5,6 +5,7 @@ omada_mail_sops_file: "{{ omada_mail_controller_root }}/secrets/omada-mail.sops.
 omada_mail_session_dir: "{{ lookup('ansible.builtin.env', 'HOME_LAB_PROVIDER_SESSION_DIR') }}"
 omada_mail_apply_confirmed: false
 omada_mail_observe_only: false
+omada_mail_preflight_only: false
 omada_mail_rotate_credentials: false
 omada_mail_send_test: false
 # Empty means the controller's normal system trust store, never insecure TLS.

@@ -985,7 +985,7 @@ sys.exit(int(os.environ['DUMP_RESULT']))
         runtime.host.rooted = Path
         runtime.restic.artifact_hash = lambda _: 'b' * 64
         runtime.compose.declared_services = mock.Mock(side_effect=AssertionError('ready capture replanned'))
-        local = CAPTURE['LocalCapture'](policy, runtime)
+        local = CAPTURE.LocalCapture(policy, runtime)
         with subprocess.Popen([binary, '-r', str(nfs), '--from-repo', str(games), '--no-lock',
                                '--limit-upload', '1024', 'copy', source['id']], env=environment,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as reader:
