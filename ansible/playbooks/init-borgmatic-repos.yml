@@ -1,0 +1,12 @@
+---
+# Explicit one-time initialization for local and NFS Borg repositories.
+- name: Initialize Borgmatic repositories on docker-host
+  hosts: docker-host
+  gather_facts: false
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: Initialize missing Borg repositories
+      ansible.builtin.import_role:
+        name: borgmatic_backup
+        tasks_from: init

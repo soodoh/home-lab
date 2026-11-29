@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Home Lab Borgmatic monthly Proton Drive verification
+
+[Timer]
+OnCalendar={{ borgmatic_backup_proton_check_calendar }}
+Persistent=true
+RandomizedDelaySec=0
+Unit=home-lab-borg-proton-check.service
+
+[Install]
+WantedBy=timers.target

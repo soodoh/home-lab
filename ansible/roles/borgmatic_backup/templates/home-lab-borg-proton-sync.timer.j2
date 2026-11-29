@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Home Lab Borgmatic Proton Drive mirror sync
+
+[Timer]
+OnCalendar={{ borgmatic_backup_proton_sync_calendar }}
+Persistent=true
+RandomizedDelaySec=0
+Unit=home-lab-borg-proton-sync.service
+
+[Install]
+WantedBy=timers.target

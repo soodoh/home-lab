@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Home Lab Borgmatic daily backup
+
+[Timer]
+OnCalendar={{ borgmatic_backup_daily_calendar }}
+Persistent=true
+RandomizedDelaySec=0
+Unit=home-lab-borgmatic-daily.service
+
+[Install]
+WantedBy=timers.target
