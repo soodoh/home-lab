@@ -205,7 +205,7 @@ not added.
 ## Validation
 
 CI validates both full roots, including import blocks, with the native provider.
-`scripts/test-proxmox-tofu` runs native mock-provider behavior tests against copies
+`python3 scripts/test-tofu-roots.py proxmox proxmox-access proxmox-firewall` runs native mock-provider behavior tests against copies
 of the unchanged declarations, omitting only `imports.tf` (including live import
 discovery) because mock providers cannot execute imports. It covers disk
 identities/indexes, storage references, management networking, snippet content/references, node-scoped privileges and

@@ -167,7 +167,7 @@ jobs:
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
-          scripts/test-proxmox-tofu
+          python scripts/test-tofu-roots.py proxmox proxmox-access proxmox-firewall
           ansible-playbook -i 'localhost,' -c local \
             ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
 
@@ -185,7 +185,8 @@ jobs:
           python scripts/controller/test-proxmox-hardware-identities.py
           python scripts/controller/test-proxmox-access-bindings.py
           python scripts/controller/test-authentik-tofu-foundation.py
-          python scripts/test-authentik-tofu
+          python scripts/controller/test-tofu-roots-runner.py
+          python scripts/test-tofu-roots.py authentik
           python scripts/controller/test-authentik-secret-readability.py
           python scripts/controller/test-compose-with-sops.py
 
@@ -362,19 +363,7 @@ jobs:
           ansible-playbook -i 'docker-host,' -c local \
             ansible/tests/wolf-image-restart.yml --become -e wolf_image_restart_runtime_test=true
           ansible-playbook -i 'localhost,' -c local ansible/tests/wolf-firewall.yml
-          TF_DATA_DIR=$(mktemp -d)
-          export TF_DATA_DIR
-          trap 'rm -rf "$TF_DATA_DIR"' EXIT
-          # Mock tests cannot execute native imports. Copy production definitions
-          # unchanged, omitting only imports.tf; validate the full root above.
-          test_root="$TF_DATA_DIR/source/infrastructure/tofu/tailscale"
-          mkdir -p "$test_root" "$TF_DATA_DIR/source/services/data/wolf"
-          rsync -a --exclude='imports.tf' --include='*.tf' --include='*.tfvars.json' \
-            --include='.terraform.lock.hcl' --include='tests/***' --exclude='*' \
-            infrastructure/tofu/tailscale/ "$test_root/"
-          cp services/data/wolf/security.json "$TF_DATA_DIR/source/services/data/wolf/"
-          tofu -chdir="$test_root" init -backend=false -input=false -lockfile=readonly
-          tofu -chdir="$test_root" test
+          python scripts/test-tofu-roots.py tailscale
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
