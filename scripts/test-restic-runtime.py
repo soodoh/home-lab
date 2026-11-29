@@ -433,7 +433,7 @@ class Runtime(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'linux', 'requires native util-linux flock')
     def test_tool_update_barrier_refuses_a_direct_copy_and_succeeds_after_it_exits(self):
         import yaml
-        tasks = yaml.safe_load((ROOT / 'ansible/roles/restic_backup/tasks/tools-native.yml').read_text())
+        tasks = yaml.safe_load((ROOT / 'ansible/roles/restic_backup/tasks/main.yml').read_text())
         task = next(t for t in tasks if t['name'] == 'Require every repository reader to finish before replacement')
         with tempfile.TemporaryDirectory() as directory:
             _, gate, _ = self.coordination_fixture(directory)
