@@ -1,0 +1,32 @@
+---
+# Shared declarative path-contract verifier for runtime provisioning and observation.
+- name: Inspect declared managed paths
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  become: true
+  loop: "{{ compose_native_path_specs }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: compose_native_verified_paths
+  no_log: "{{ compose_native_path_no_log | default(false) | bool }}"
+
+- name: Require declared managed path metadata
+  ansible.builtin.assert:
+    that:
+      - item.item.kind in ['directory', 'file']
+      - not (item.stat.islnk | default(false))
+      - not (compose_native_path_must_exist | default(true) | bool) or (item.stat.exists | default(false))
+      - >-
+        not (item.stat.exists | default(false)) or
+        (item.stat.isdir | default(false) if item.item.kind == 'directory' else item.stat.isreg | default(false))
+      - not (item.stat.exists | default(false)) or item.stat.uid == (item.item.uid | int)
+      - not (item.stat.exists | default(false)) or item.stat.gid == (item.item.gid | int)
+      - not (item.stat.exists | default(false)) or item.stat.mode == item.item.mode
+    fail_msg: "{{ compose_native_path_fail_msg | default('A managed runtime path has unsafe metadata.') }}"
+  loop: "{{ compose_native_verified_paths.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  no_log: "{{ compose_native_path_no_log | default(false) | bool }}"
