@@ -21,14 +21,6 @@ resource "prowlarr_indexer" "iptorrents" {
   ]
 }
 
-removed {
-  from = prowlarr_indexer.myanonamouse
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 resource "prowlarr_indexer" "nyaa" {
   name            = "Nyaa.si"
   implementation  = "Cardigann"
