@@ -8,7 +8,7 @@ import IDs and desired values are not proof that adoption has completed. Follow
 [operations](operations.md) for fresh observation, complete saved-plan review,
 separate apply approval and a subsequent no-op plan.
 
-Run `scripts/test-authentik-tofu` for native offline behavioral checks. OpenTofu's
+Run `python3 scripts/test-tofu-roots.py authentik` for native offline behavioral checks. OpenTofu's
 mock-provider framework cannot execute imports, so the small test adapter omits
 only `imports.tf` from a disposable copy; it tests unchanged resource declarations
 with synthetic fixtures and no inherited provider credentials. These tests do not
