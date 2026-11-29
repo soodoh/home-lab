@@ -24,7 +24,7 @@
     - name: Preflight BookOrbit's scoped controller key before any runtime publication
       ansible.builtin.include_role:
         name: bookorbit
-        tasks_from: authorize
+        tasks_from: preflight
       vars:
         bookorbit_controller_root: "{{ compose_native_controller_root }}"
       when:
@@ -185,7 +185,6 @@
         compose_native_structured_credentials: {}
         cacheable: false
       no_log: true
-      when: not ansible_check_mode
 
     - name: Clean up any staged controller archive after convergence
       ansible.builtin.include_tasks: cleanup-staged-source.yml

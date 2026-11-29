@@ -1,74 +1,41 @@
 ---
 # Run only while the site's production ownership lock is held. The reviewed
 # SOPS source is decrypted on the controller; no credential enters Compose env.
-- name: Load desired download-client credentials on the controller
-  ansible.builtin.set_fact:
-    download_client_desired: >-
-      {{ lookup('community.sops.sops', playbook_dir ~ '/../../secrets/download-clients.sops.yaml',
-        input_type='yaml', age_keyfile=lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE')) | from_yaml }}
-  no_log: true
+- name: Load desired download-client credentials when not already provided
+  ansible.builtin.include_tasks: load-credentials.yml
+  vars:
+    download_client_load_production: false
+  when: download_client_desired is not defined or download_client_desired | length == 0
 
-- name: Require complete desired credentials
-  ansible.builtin.assert:
-    that:
-      - download_client_desired.qbittorrent_username | length > 0
-      - download_client_desired.qbittorrent_password | length >= 32
-      - download_client_desired.sabnzbd_api_key | length >= 32
-    fail_msg: Download-client SOPS source is incomplete.
-  no_log: true
+- name: Probe Gluetun Arr bridge and current qBittorrent WebUI hash
+  ansible.builtin.include_tasks: probe-host.yml
+  vars:
+    download_client_probe_arr_ip: true
+    download_client_probe_qbit_password: true
+    download_client_require_qbit_in_sync: false
+    download_client_qbit_username: "{{ download_client_desired.qbittorrent_username }}"
+    download_client_qbit_password: "{{ download_client_desired.qbittorrent_password }}"
 
-- name: Observe Gluetun's Arr-interface address for host-side native maintenance
-  community.docker.docker_container_info:
-    name: gluetun
-  register: download_client_gluetun
-  no_log: true
-
-- name: Select the observed address on the adopted Arr bridge
-  ansible.builtin.set_fact:
-    download_client_arr_ip: "{{ download_client_gluetun.container.NetworkSettings.Networks['docker-compose_arr_network'].IPAddress | default('') }}"
-    cacheable: false
-  no_log: true
-
-- name: Read current application credential settings
+- name: Read current SABnzbd configuration
   ansible.builtin.slurp:
-    src: "{{ item }}"
-  loop:
-    - /srv/home-lab-state/qbittorrent-data/qBittorrent/qBittorrent.conf
-    - /srv/home-lab-state/sabnzbd-data/sabnzbd.ini
-  register: download_client_current
-  check_mode: false
-  no_log: true
-
-- name: Compare the qBittorrent WebUI credential against the stored hash
-  ansible.builtin.command:
-    argv:
-      - python3
-      - "{{ playbook_dir }}/../../scripts/check-qbittorrent-password.py"
-    stdin: >-
-      {{ {'config': download_client_current.results[0].content | b64decode,
-          'username': download_client_desired.qbittorrent_username,
-          'password': download_client_desired.qbittorrent_password} | to_json }}
-  delegate_to: localhost
-  become: false
-  register: download_client_qbit_match
-  changed_when: false
+    src: /srv/home-lab-state/sabnzbd-data/sabnzbd.ini
+  register: download_client_sab_current
   check_mode: false
   no_log: true
 
 - name: Require exactly one existing SABnzbd API key
   ansible.builtin.set_fact:
     download_client_sab_keys: >-
-      {{ (download_client_current.results[1].content | b64decode) |
+      {{ (download_client_sab_current.content | b64decode) |
          regex_findall('(?m)^api_key\s*=\s*(\S+)\s*$') }}
+    cacheable: false
   no_log: true
 
-- name: Refuse unknown application credentials or bridge topology
+- name: Refuse unknown SABnzbd API key state
   ansible.builtin.assert:
     that:
-      - download_client_arr_ip is match('^172[.]21[.][0-9]{1,3}[.][0-9]{1,3}$')
-      - download_client_qbit_match.stdout in ['in_sync', 'out_of_sync']
       - download_client_sab_keys | length == 1
-    fail_msg: Download-client credential observation is incomplete.
+    fail_msg: Download-client SABnzbd credential observation is incomplete.
   no_log: true
 
 - name: Require qBittorrent WebUI preferences reachable through the existing private bridge
@@ -96,33 +63,17 @@
     - download_client_qbit_match.stdout == 'out_of_sync'
   no_log: true
 
-- name: Read back qBittorrent's persisted WebUI configuration after update
-  ansible.builtin.slurp:
-    src: /srv/home-lab-state/qbittorrent-data/qBittorrent/qBittorrent.conf
-  register: download_client_qbit_updated
+- name: Verify persisted qBittorrent username and password hash after update
+  ansible.builtin.include_tasks: probe-host.yml
+  vars:
+    download_client_probe_arr_ip: false
+    download_client_probe_qbit_password: true
+    download_client_require_qbit_in_sync: true
+    download_client_qbit_username: "{{ download_client_desired.qbittorrent_username }}"
+    download_client_qbit_password: "{{ download_client_desired.qbittorrent_password }}"
   when:
     - not ansible_check_mode
     - download_client_qbit_match.stdout == 'out_of_sync'
-  no_log: true
-
-- name: Verify persisted qBittorrent username and password hash
-  ansible.builtin.command:
-    argv:
-      - python3
-      - "{{ playbook_dir }}/../../scripts/check-qbittorrent-password.py"
-    stdin: >-
-      {{ {'config': download_client_qbit_updated.content | b64decode,
-          'username': download_client_desired.qbittorrent_username,
-          'password': download_client_desired.qbittorrent_password} | to_json }}
-  delegate_to: localhost
-  become: false
-  register: download_client_qbit_verified
-  changed_when: false
-  failed_when: download_client_qbit_verified.rc != 0 or download_client_qbit_verified.stdout != 'in_sync'
-  when:
-    - not ansible_check_mode
-    - download_client_qbit_match.stdout == 'out_of_sync'
-  no_log: true
 
 - name: Set SABnzbd's API key only when the existing key differs
   ansible.builtin.uri:

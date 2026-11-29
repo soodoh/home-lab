@@ -298,8 +298,7 @@
                 print('pinned_shelfmark_native_readers=verified')
             stdin: >-
               {{ {'settings': shelfmark_settings_merged, 'managed': shelfmark_settings,
-                  'reader': (lookup('ansible.builtin.file', playbook_dir ~ '/../roles/shelfmark/tasks/verify-connections.yml')
-                             | from_yaml)[0]['ansible.builtin.command']['argv'][-1]} | to_json }}
+                  'reader': lookup('ansible.builtin.file', playbook_dir ~ '/../roles/shelfmark/files/verify-shelfmark-settings.py')} | to_json }}
           changed_when: false
           when: shelfmark_runtime_test | default(false) | bool
 

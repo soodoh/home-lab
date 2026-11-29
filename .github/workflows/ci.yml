@@ -102,6 +102,7 @@ jobs:
           python scripts/test-wolf-start.py
           python scripts/test-compose-mounts.py
           python scripts/test-qbittorrent-password.py
+          python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
           python scripts/test-servarr-variables.py

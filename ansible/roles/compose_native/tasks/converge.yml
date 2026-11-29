@@ -47,7 +47,7 @@
 - name: Verify BookOrbit cannot bypass qBittorrent authentication over the private Arr bridge
   ansible.builtin.include_role:
     name: bookorbit
-    tasks_from: verify-client-auth
+    tasks_from: verify
   when: "'bookorbit' in compose_native_new_services.stdout_lines"
 
 - name: Apply BookOrbit connection credentials after the providers are ready
