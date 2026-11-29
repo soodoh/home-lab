@@ -99,16 +99,6 @@ def parse_object(raw: str, reason: str) -> dict[str, Any]:
     return value
 
 
-def parse_snapshots(raw: str, reason: str) -> list[dict[str, Any]]:
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise ObservationError(reason) from error
-    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
-        raise ObservationError(reason)
-    return value
-
-
 def parse_properties(raw: str) -> dict[str, str]:
     result: dict[str, str] = {}
     for line in raw.splitlines():
@@ -149,11 +139,6 @@ def snapshot_id(snapshot: dict[str, Any]) -> str:
     return value
 
 
-def require_repository_identity(config: dict[str, Any], expected: str) -> None:
-    if config.get("id") != expected:
-        raise ObservationError("repository_identity")
-
-
 def require_fresh(snapshot: dict[str, Any], now: datetime, *, cutoff: Path | None = None) -> None:
     captured = snapshot_time(snapshot)
     age = (now - captured).total_seconds()
@@ -166,11 +151,10 @@ def require_fresh(snapshot: dict[str, Any], now: datetime, *, cutoff: Path | Non
 
 
 def match_copy(evidence, source, destination):
-    snapshot_id(source)
-    mapped = [item for item in destination if evidence.same_copy(source, item)]
-    if len(mapped) > 1:
-        raise ObservationError('snapshot_mapping_ambiguous')
-    return mapped[0] if mapped else None
+    try:
+        return evidence.find_unique_copy(source, destination)
+    except ValueError as error:
+        raise ObservationError(str(error)) from error
 
 
 def select_full(evidence, inventories, policy_sha, artifact, stage, *, routine, now, max_replica_age, owner=None):
@@ -217,16 +201,18 @@ def local_restic(policy: dict[str, Any], repository: str, arguments: list[str]) 
     )
 
 
-def proton_restic(policy: dict[str, Any], arguments: list[str]) -> str:
+def proton_restic(policy: dict[str, Any], arguments: list[str], *, evidence: Any) -> str:
     restic = policy["tools"]["restic"]["installed_path"]
     repository = policy["repositories"]["proton"]["path"]
+    env_vars = {
+        "RESTIC_PASSWORD_FILE": str(PROTON_PASSWORD),
+        "RESTIC_CACHE_DIR": str(PROTON_CACHE),
+        "RCLONE_CONFIG": str(PROTON_CONFIG),
+        "HOME": "/var/lib/restic-proton",
+    }
+    command = evidence.build_proton_runuser_argv([restic, "--repo", repository, *arguments], env_vars)
     return run(
-        [
-            "/usr/sbin/runuser", "--user", "restic-proton", "--", "/usr/bin/env",
-            f"RESTIC_PASSWORD_FILE={PROTON_PASSWORD}", f"RESTIC_CACHE_DIR={PROTON_CACHE}",
-            f"RCLONE_CONFIG={PROTON_CONFIG}", "HOME=/var/lib/restic-proton",
-            restic, "--repo", repository, *arguments,
-        ],
+        command,
         # Proton metadata reads include backend startup and authenticated object
         # discovery; healthy inventories can exceed the local command budget.
         timeout=180,
@@ -403,10 +389,15 @@ def main() -> None:
         for name in ("games", "nfs", "proton"):
             if policy["repositories"][name].get("id") != expected_ids[name]:
                 raise ObservationError("repository_identity")
-            read = partial(proton_restic, policy) if name == 'proton' else partial(local_restic, policy, name)
-            config = parse_object(read(['cat', 'config']), 'repository_config')
-            require_repository_identity(config, expected_ids[name])
-            inventories[name] = parse_snapshots(read(['snapshots', '--json']), 'snapshot_inventory')
+            read = partial(proton_restic, policy, evidence=evidence) if name == 'proton' else partial(local_restic, policy, name)
+            try:
+                evidence.verify_repository_config(read(['cat', 'config']), expected_ids[name])
+            except ValueError as error:
+                raise ObservationError("repository_identity") from error
+            try:
+                inventories[name] = evidence.parse_snapshots(read(['snapshots', '--json']), require_ids=False)
+            except ValueError as error:
+                raise ObservationError("snapshot_inventory") from error
         now = datetime.now(timezone.utc)
         selected_games, selected_nfs, selected_proton = select_full(
             evidence, inventories, policy_sha256, artifact_sha256, policy['capture']['stage'],

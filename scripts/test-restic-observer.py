@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Admission behavior: complete local recovery, replica freshness, and ownership."""
 from datetime import datetime, timedelta, timezone
+from importlib.machinery import SourceFileLoader
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -242,7 +244,7 @@ class Admission(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, '[]', '')
         for arguments in [['cat', 'config'], ['snapshots', '--json']]:
             with self.subTest(arguments=arguments), mock.patch('subprocess.run', side_effect=slow_metadata) as command:
-                self.assertEqual(OBSERVER.proton_restic(policy, arguments), '[]')
+                self.assertEqual(OBSERVER.proton_restic(policy, arguments, evidence=EVIDENCE), '[]')
                 self.assertEqual(command.call_args.kwargs['timeout'], 180)
                 self.assertEqual(command.call_count, 1)
         with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, '{}', '')) as command:
@@ -256,16 +258,112 @@ class Admission(unittest.TestCase):
                   'repositories': {'proton': {'path': 'rclone:fixture:repository'}}}
         with mock.patch('subprocess.run', side_effect=subprocess.TimeoutExpired(['/restic'], 180)) as command:
             with self.assertRaisesRegex(OBSERVER.ObservationError, 'command_execution'):
-                OBSERVER.proton_restic(policy, ['snapshots', '--json'])
+                OBSERVER.proton_restic(policy, ['snapshots', '--json'], evidence=EVIDENCE)
             self.assertEqual(command.call_count, 1)
         with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 1, '', 'failure')) as command:
             with self.assertRaisesRegex(OBSERVER.ObservationError, 'command_failed'):
-                OBSERVER.proton_restic(policy, ['snapshots', '--json'])
+                OBSERVER.proton_restic(policy, ['snapshots', '--json'], evidence=EVIDENCE)
             self.assertEqual(command.call_count, 1)
 
     def test_wrong_repository_identity_is_never_treated_as_stale_replication(self):
-        with self.assertRaises(OBSERVER.ObservationError):
-            OBSERVER.require_repository_identity({'id': 'a' * 64}, 'b' * 64)
+        with self.assertRaisesRegex(ValueError, 'repository_id'):
+            EVIDENCE.verify_repository_config(json.dumps({'id': 'a' * 64}), 'b' * 64)
+
+    def test_shared_evidence_module_owns_restore_and_repository_verification(self):
+        repo_id = 'a' * 64
+        snap_id = '1' * 64
+        orig_id = '2' * 64
+        repo_json = f'{{"id": "{repo_id}", "chunker_polynomial": "0x3"}}'
+        self.assertEqual(EVIDENCE.verify_repository_config(repo_json, repo_id, require_chunker=True)['id'], repo_id)
+        with self.assertRaisesRegex(ValueError, 'repository_id'):
+            EVIDENCE.verify_repository_config(repo_json, 'b' * 64)
+        snap_json = (
+            f'[{{"id": "{snap_id}", "original": "{orig_id}", '
+            f'"tags": ["cadence=daily", "format=full-v2", "complete=full-v2", "policy={POLICY}", "artifact={ARTIFACT}"]}}]'
+        )
+        self.assertEqual(
+            EVIDENCE.verify_snapshot_for_restore(
+                repo_json, snap_json,
+                expected_snapshot_id=snap_id,
+                expected_repository_id=repo_id,
+                expected_policy_sha256=POLICY,
+                expected_artifact_sha256=ARTIFACT,
+                expected_original_snapshot_id=orig_id,
+            ),
+            'full-v2',
+        )
+        with self.assertRaisesRegex(ValueError, 'ancestry'):
+            EVIDENCE.verify_snapshot_for_restore(
+                repo_json, snap_json,
+                expected_snapshot_id=snap_id,
+                expected_repository_id=repo_id,
+                expected_policy_sha256=POLICY,
+                expected_artifact_sha256=ARTIFACT,
+                expected_original_snapshot_id='f' * 64,
+            )
+        with self.assertRaisesRegex(ValueError, 'repository identity'):
+            EVIDENCE.verify_snapshot_for_restore(
+                '{bad', snap_json,
+                expected_snapshot_id=snap_id,
+                expected_repository_id=repo_id,
+                expected_policy_sha256=POLICY,
+                expected_artifact_sha256=ARTIFACT,
+            )
+        argv = EVIDENCE.build_proton_runuser_argv(['/restic', 'cat', 'config'], {'HOME': '/var/lib/restic-proton'})
+        self.assertEqual(argv[:6], ['/usr/sbin/runuser', '--user', 'restic-proton', '--', '/usr/bin/env', 'HOME=/var/lib/restic-proton'])
+
+    def test_restore_offline_defaults_match_policy_and_requires_shared_evidence(self):
+        restore_path = ROOT / 'scripts/restore-critical-backup'
+        spec = importlib.util.spec_from_loader(
+            'restore_critical_backup', SourceFileLoader('restore_critical_backup', str(restore_path))
+        )
+        assert spec and spec.loader
+        restore_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(restore_mod)
+
+        policy = json.loads((ROOT / 'services/data/restic/policy.json').read_text(encoding='utf-8'))
+        self.assertEqual(restore_mod.DEFAULT_RESTIC_VERSION_PREFIX, f"restic {policy['tools']['restic']['version']} ")
+        self.assertEqual(restore_mod.DEFAULT_RCLONE_VERSION_LINE, policy['tools']['rclone']['version_output_prefix'])
+        self.assertEqual(restore_mod.DEFAULT_PROTON_INSTALLED_CHUNKER, policy['repositories']['proton']['path'])
+
+        repo_id, snap_id, orig_id = 'a' * 64, '1' * 64, '2' * 64
+        repo_json = json.dumps({'id': repo_id})
+        snap_json = json.dumps([{
+            'id': snap_id,
+            'original': orig_id,
+            'tags': ['cadence=daily', 'format=full-v2', 'complete=full-v2', f'policy={POLICY}', f'artifact={ARTIFACT}'],
+        }])
+        self.assertEqual(
+            restore_mod._verify_snapshot(
+                ROOT / 'scripts', repo_json, snap_json,
+                expected_snapshot_id=snap_id,
+                expected_repository_id=repo_id,
+                expected_policy_sha256=POLICY,
+                expected_artifact_sha256=ARTIFACT,
+                expected_original_snapshot_id=orig_id,
+            ),
+            'full-v2',
+        )
+        for bad_repo, bad_snap in (('{bad', snap_json), (repo_json, '[123]'), (repo_json, '{bad')):
+            with self.assertRaises(SystemExit):
+                restore_mod._verify_snapshot(
+                    ROOT / 'scripts', bad_repo, bad_snap,
+                    expected_snapshot_id=snap_id,
+                    expected_repository_id=repo_id,
+                    expected_policy_sha256=POLICY,
+                    expected_artifact_sha256=ARTIFACT,
+                    expected_original_snapshot_id=orig_id,
+                )
+        with tempfile.TemporaryDirectory() as empty_dir:
+            with self.assertRaises(SystemExit):
+                restore_mod._verify_snapshot(
+                    Path(empty_dir), repo_json, snap_json,
+                    expected_snapshot_id=snap_id,
+                    expected_repository_id=repo_id,
+                    expected_policy_sha256=POLICY,
+                    expected_artifact_sha256=ARTIFACT,
+                    expected_original_snapshot_id=orig_id,
+                )
 
 if __name__ == '__main__':
     unittest.main()

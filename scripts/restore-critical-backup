@@ -1,227 +1,370 @@
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
+#!/usr/bin/env python3
+"""Verify and restore a qualified Restic backup into a private empty target.
 
-restic_snapshot_id=
-confirmed_empty=false
-recovery_all=false
-recovery_groups=()
-while (($#)); do
-  case "$1" in
-    --restic-snapshot-id)
-      (($# >= 2)) || exit 64
-      restic_snapshot_id=$2
-      shift 2
-      ;;
-    --confirmed-empty-target)
-      confirmed_empty=true
-      shift
-      ;;
-    --all)
-      recovery_all=true
-      shift
-      ;;
-    --recovery-group)
-      (($# >= 2)) || exit 64
-      recovery_groups+=("$2")
-      shift 2
-      ;;
-    *) exit 64 ;;
-  esac
-done
-[[ $restic_snapshot_id =~ ^[0-9a-f]{64}$ ]] || exit 64
-[[ $recovery_all == true || ${#recovery_groups[@]} -gt 0 ]] || exit 64
-[[ ! ($recovery_all == true && ${#recovery_groups[@]} -gt 0) ]] || exit 64
-: "${RECOVERY_TARGET:?RECOVERY_TARGET is required}"
+Runs either from a reviewed checkout (reading tool pins and Proton chunker
+policy from services/data/restic/policy.json) or inside an offline recovery
+bundle, always delegating snapshot verification to sibling
+restic_snapshot_evidence.py.
+"""
 
-runner_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
-scope_resolver="$runner_dir/recovery-scope.py"
-scope_file="$runner_dir/../recovery/groups.json"
-[[ -f $scope_resolver && ! -L $scope_resolver && -x $scope_resolver ]] || exit 1
-[[ -f $scope_file && ! -L $scope_file ]] || exit 1
-scope_arguments=("$scope_resolver" "$scope_file")
-if [[ $recovery_all == true ]]; then
-  scope_arguments+=(--all)
-else
-  for group in "${recovery_groups[@]}"; do
-    scope_arguments+=(--group "$group")
-  done
-fi
-scope_json=$(python3 "${scope_arguments[@]}") || exit 1
+from __future__ import annotations
 
-[[ $confirmed_empty == true ]]
-[[ -d $RECOVERY_TARGET && ! -L $RECOVERY_TARGET ]]
-[[ -z $(find "$RECOVERY_TARGET" -mindepth 1 -maxdepth 1 -print -quit) ]]
-
-recovery_parent=/srv/home-lab-recovery
-  recovery_target_canonical=$(realpath --canonicalize-existing -- "$RECOVERY_TARGET")
-  recovery_parent_canonical=$(realpath --canonicalize-existing -- "$recovery_parent")
-  [[ $recovery_target_canonical == "$RECOVERY_TARGET" ]]
-  [[ $recovery_parent_canonical == "$recovery_parent" ]]
-  [[ ${RECOVERY_TARGET%/*} == "$recovery_parent" ]]
-  [[ ${RECOVERY_TARGET##*/} =~ ^restic-[a-z0-9-]+$ ]]
-  [[ -d $recovery_parent && ! -L $recovery_parent && $(stat -c %u "$recovery_parent") == 0 ]]
-  [[ $(stat -c %a "$recovery_parent") == 700 || $(stat -c %a "$recovery_parent") == 750 ]]
-  [[ $(stat -c %u "$RECOVERY_TARGET") == 0 && $(stat -c %a "$RECOVERY_TARGET") == 700 ]]
-  [[ $restic_snapshot_id =~ ^[0-9a-f]{64}$ ]] || exit 1
-  : "${RECOVERY_RESTIC_REPOSITORY:?RECOVERY_RESTIC_REPOSITORY is required}"
-  : "${RECOVERY_RESTIC_PASSWORD_FILE:?RECOVERY_RESTIC_PASSWORD_FILE is required}"
-  : "${RECOVERY_EXPECTED_RESTIC_REPOSITORY_ID:?RECOVERY_EXPECTED_RESTIC_REPOSITORY_ID is required}"
-  : "${RECOVERY_EXPECTED_POLICY_SHA256:?RECOVERY_EXPECTED_POLICY_SHA256 is required}"
-  : "${RECOVERY_EXPECTED_COMPOSE_ARTIFACT_SHA256:?RECOVERY_EXPECTED_COMPOSE_ARTIFACT_SHA256 is required}"
-  : "${RECOVERY_EXPECTED_RESTIC_SHA256:?RECOVERY_EXPECTED_RESTIC_SHA256 is required}"
-  [[ $RECOVERY_EXPECTED_RESTIC_REPOSITORY_ID =~ ^[0-9a-f]{64}$ ]] || exit 1
-  [[ $RECOVERY_EXPECTED_POLICY_SHA256 =~ ^[0-9a-f]{64}$ ]] || exit 1
-  [[ $RECOVERY_EXPECTED_COMPOSE_ARTIFACT_SHA256 =~ ^[0-9a-f]{64}$ ]] || exit 1
-  [[ $RECOVERY_EXPECTED_RESTIC_SHA256 =~ ^[0-9a-f]{64}$ ]] || exit 1
-  [[ -f $RECOVERY_RESTIC_PASSWORD_FILE && ! -L $RECOVERY_RESTIC_PASSWORD_FILE ]] || exit 1
-  [[ $(stat -c %a "$RECOVERY_RESTIC_PASSWORD_FILE") == 400 ||
-     $(stat -c %a "$RECOVERY_RESTIC_PASSWORD_FILE") == 440 ||
-     $(stat -c %a "$RECOVERY_RESTIC_PASSWORD_FILE") == 600 ]] || exit 1
-  [[ $(stat -c %u "$RECOVERY_RESTIC_PASSWORD_FILE") == "$EUID" ]] || exit 1
-  [[ $(stat -c %h "$RECOVERY_RESTIC_PASSWORD_FILE") == 1 ]] || exit 1
-  restore_lock="$RECOVERY_TARGET.proof-lock"
-  [[ ! -e $restore_lock && ! -L $restore_lock ]] || exit 1
-  mkdir -m 0700 -- "$restore_lock"
-  status=0
-  trap 'status=$?; trap - EXIT INT TERM; rmdir -- "$restore_lock" || true; exit "$status"' EXIT INT TERM
-  verify_recovery_binary() {
-    local path=$1 expected_sha256=$2
-    [[ -f $path && ! -L $path ]] || exit 1
-    [[ $(stat -c %u "$path") == "$EUID" ]] || exit 1
-    [[ $(stat -c %a "$path") == 755 ]] || exit 1
-    [[ $(stat -c %h "$path") == 1 ]] || exit 1
-    [[ $(sha256sum "$path" | awk '{print $1}') == "$expected_sha256" ]] || exit 1
-  }
-  case "$RECOVERY_RESTIC_REPOSITORY" in
-    /mnt/games/restic/home-lab|/mnt/storage/restic/home-lab) ;;
-    rclone:proton-backup:Backups/home-lab-restic|"rclone::chunker,remote='proton-backup:Backups/home-lab-restic',chunk_size=3MiB,hash_type=sha1,meta_format=simplejson,start_from=1,name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:")
-      : "${RCLONE_CONFIG:?RCLONE_CONFIG is required for installed Proton recovery}"
-      [[ -f $RCLONE_CONFIG && ! -L $RCLONE_CONFIG && $(stat -c %a "$RCLONE_CONFIG") == 600 ]] || exit 1
-      for variable in ${!RCLONE_@}; do
-        [[ $variable == RCLONE_CONFIG ]] || exit 1
-      done
-      ;;
-    rclone:proton_backup:Backups/home-lab-restic|"rclone::chunker,remote='proton_backup:Backups/home-lab-restic',chunk_size=3MiB,hash_type=sha1,meta_format=simplejson,start_from=1,name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:")
-      : "${RECOVERY_EXPECTED_RCLONE_SHA256:?RECOVERY_EXPECTED_RCLONE_SHA256 is required}"
-      : "${RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID:?RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID is required}"
-      [[ $RECOVERY_EXPECTED_RCLONE_SHA256 =~ ^[0-9a-f]{64}$ ]] || exit 1
-      [[ $RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID =~ ^[0-9a-f]{64}$ ]] || exit 1
-      [[ -z ${RCLONE_CONFIG:-} ]] || exit 1
-      required_recovery_remote_fields=(TYPE USERNAME PASSWORD REPLACE_EXISTING_DRAFT ENABLE_CACHING)
-      allowed_recovery_remote_variables=()
-      for field in "${required_recovery_remote_fields[@]}"; do
-        variable="RCLONE_CONFIG_PROTON_BACKUP_$field"
-        [[ -n ${!variable:-} ]] || exit 1
-        allowed_recovery_remote_variables+=("$variable")
-      done
-      if [[ -n ${RCLONE_CONFIG_PROTON_BACKUP_OTP_SECRET_KEY:-} ]]; then
-        allowed_recovery_remote_variables+=(RCLONE_CONFIG_PROTON_BACKUP_OTP_SECRET_KEY)
-      fi
-      for variable in ${!RCLONE_@}; do
-        [[ " ${allowed_recovery_remote_variables[*]} " == *" $variable "* ]] || exit 1
-      done
-      [[ $RCLONE_CONFIG_PROTON_BACKUP_TYPE == protondrive ]] || exit 1
-      [[ $RCLONE_CONFIG_PROTON_BACKUP_REPLACE_EXISTING_DRAFT == true ]] || exit 1
-      [[ $RCLONE_CONFIG_PROTON_BACKUP_ENABLE_CACHING == false ]] || exit 1
-      export RCLONE_CONFIG=/dev/null
-      ;;
-    *) echo "Restic repository identity is outside the recovery contract" >&2; exit 1 ;;
-  esac
-  export RESTIC_REPOSITORY="$RECOVERY_RESTIC_REPOSITORY"
-  export RESTIC_PASSWORD_FILE="$RECOVERY_RESTIC_PASSWORD_FILE"
-  restic_path=$(command -v restic) || exit 1
-  verify_recovery_binary "$restic_path" "$RECOVERY_EXPECTED_RESTIC_SHA256"
-  restic_version=$("$restic_path" version 2>/dev/null)
-  [[ $restic_version == 'restic 0.19.1 '* ]] || {
-    echo "Pinned Restic version identity failed" >&2
-    exit 1
-  }
-  if [[ $RECOVERY_RESTIC_REPOSITORY == rclone:* ]]; then
-    : "${RECOVERY_EXPECTED_RCLONE_SHA256:?RECOVERY_EXPECTED_RCLONE_SHA256 is required}"
-    rclone_path=$(command -v rclone) || exit 1
-    verify_recovery_binary "$rclone_path" "$RECOVERY_EXPECTED_RCLONE_SHA256"
-    rclone_version=$("$rclone_path" version 2>/dev/null | head -n 1)
-    [[ $rclone_version == 'rclone v1.76.0-beta.10267.220fe7619' ]] || {
-      echo "Pinned rclone version identity failed" >&2
-      exit 1
-    }
-  fi
-  repository_json=$("$restic_path" cat config 2>/dev/null) || {
-    echo "Restic repository identity failed" >&2
-    exit 1
-  }
-  snapshot_json=$("$restic_path" snapshots --json "$restic_snapshot_id" 2>/dev/null) || {
-    echo "Restic snapshot selection failed" >&2
-    exit 1
-  }
-  capture_format=$(REPOSITORY_JSON="$repository_json" SNAPSHOT_JSON="$snapshot_json" SNAPSHOT_ID="$restic_snapshot_id" \
-    EXPECTED_REPOSITORY_ID="$RECOVERY_EXPECTED_RESTIC_REPOSITORY_ID" \
-    EXPECTED_POLICY="$RECOVERY_EXPECTED_POLICY_SHA256" \
-    EXPECTED_ARTIFACT="$RECOVERY_EXPECTED_COMPOSE_ARTIFACT_SHA256" \
-    EXPECTED_ORIGINAL="${RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID:-}" python3 - <<'PY'
+import argparse
+import hashlib
+import importlib.util
 import json
 import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+from typing import Any
 
-repository = json.loads(os.environ["REPOSITORY_JSON"])
-if repository.get("id") != os.environ["EXPECTED_REPOSITORY_ID"]:
-    raise SystemExit("exact Restic repository identity was not found")
-value = json.loads(os.environ["SNAPSHOT_JSON"])
-if len(value) != 1 or value[0].get("id") != os.environ["SNAPSHOT_ID"]:
-    raise SystemExit("exact Restic snapshot identity was not found")
-expected_original = os.environ["EXPECTED_ORIGINAL"]
-if expected_original and value[0].get("original") != expected_original:
-    raise SystemExit("Restic copied snapshot ancestry differs")
-tags = set(value[0].get("tags") or [])
-required = {
-    "cadence=daily",
-    f"policy={os.environ['EXPECTED_POLICY']}",
-    f"artifact={os.environ['EXPECTED_ARTIFACT']}",
-}
-if not required <= tags:
-    raise SystemExit("Restic snapshot policy or artifact identity differs")
-formats = {tag for tag in tags if tag.startswith('format=')}
-if formats and formats != {'format=full-v2'}:
-    raise SystemExit('unsupported or conflicting capture format')
-if formats:
-    if 'complete=full-v2' not in tags:
-        raise SystemExit('incomplete capture cannot be restored as a qualified backup')
-    print('full-v2')
-else:
-    print('legacy')
-PY
+HEX = re.compile(r"^[0-9a-f]{64}$")
+TARGET_NAME = re.compile(r"^restic-[a-z0-9-]+$")
+RECOVERY_PARENT = "/srv/home-lab-recovery"
+EXPECTED_OWNER_UID = 0
+
+# Reviewed defaults for standalone offline recovery bundles where policy.json
+# is absent; in-repo runs override these directly from services/data/restic/policy.json.
+DEFAULT_RESTIC_VERSION_PREFIX = "restic 0.19.1 "
+DEFAULT_RCLONE_VERSION_LINE = "rclone v1.76.0-beta.10267.220fe7619"
+DEFAULT_PROTON_INSTALLED_CHUNKER = (
+    "rclone::chunker,remote='proton-backup:Backups/home-lab-restic',"
+    "chunk_size=3MiB,hash_type=sha1,meta_format=simplejson,start_from=1,"
+    "name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:"
 )
-  if [[ $capture_format == full-v2 ]]; then
-    preparer="$runner_dir/prepare-restic-files.py"
-    [[ -f $preparer && ! -L $preparer ]] || exit 1
-    # Reviewed with the runner and covered by the independent bundle manifest.
-    restore_arguments=("$RECOVERY_TARGET" --restore "$restic_path" "$restic_snapshot_id")
-    [[ $recovery_all != true ]] || restore_arguments+=(--all)
-    python3 "$preparer" "${restore_arguments[@]}" <<<"$scope_json" >/dev/null
-  else
-    restore_arguments=(restore "$restic_snapshot_id" --target "$RECOVERY_TARGET" --verify)
-    if [[ $recovery_all != true ]]; then
-      while IFS= read -r path; do
-        restore_arguments+=(--include "$path")
-      done < <(
-        SCOPE_JSON="$scope_json" python3 - <<'PY'
-import json
-import os
-print(*json.loads(os.environ["SCOPE_JSON"])["paths"], sep="\n")
-PY
-      )
-    fi
-    if ! "$restic_path" "${restore_arguments[@]}" >/dev/null 2>&1; then
-      echo "Restic restore verification failed" >&2
-      exit 1
-    fi
-  fi
-  selected_groups=$(SCOPE_JSON="$scope_json" python3 - <<'PY'
-import json
-import os
-print(",".join(json.loads(os.environ["SCOPE_JSON"])["groups"]))
-PY
-)
-  printf 'recovery_restore=verified backend=restic snapshot=%s groups=%s\n' \
-    "$restic_snapshot_id" "$selected_groups"
-  exit 0
+
+
+def _load_sibling_module(runner_dir: Path, filename: str, module_name: str) -> Any:
+    path = runner_dir / filename
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit(1)
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(1)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_policy_contract(runner_dir: Path) -> tuple[str, str, str]:
+    policy_path = runner_dir.parent / "services" / "data" / "restic" / "policy.json"
+    if policy_path.is_file() and not policy_path.is_symlink():
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        restic_version = policy["tools"]["restic"]["version"]
+        rclone_line = policy["tools"]["rclone"]["version_output_prefix"]
+        installed_chunker = policy["repositories"]["proton"]["path"]
+        return f"restic {restic_version} ", rclone_line, installed_chunker
+    return (
+        DEFAULT_RESTIC_VERSION_PREFIX,
+        DEFAULT_RCLONE_VERSION_LINE,
+        DEFAULT_PROTON_INSTALLED_CHUNKER,
+    )
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _verify_recovery_binary(path: Path, expected_sha256: str) -> None:
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(1)
+    info = path.lstat()
+    if (
+        info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) != 0o755
+        or info.st_nlink != 1
+        or _sha256_file(path) != expected_sha256
+    ):
+        raise SystemExit(1)
+
+
+def _verify_snapshot(
+    runner_dir: Path,
+    repository_json: str,
+    snapshot_json: str,
+    *,
+    expected_snapshot_id: str,
+    expected_repository_id: str,
+    expected_policy_sha256: str,
+    expected_artifact_sha256: str,
+    expected_original_snapshot_id: str,
+) -> str:
+    evidence = _load_sibling_module(runner_dir, "restic_snapshot_evidence.py", "restic_snapshot_evidence")
+    try:
+        return evidence.verify_snapshot_for_restore(
+            repository_json,
+            snapshot_json,
+            expected_snapshot_id=expected_snapshot_id,
+            expected_repository_id=expected_repository_id,
+            expected_policy_sha256=expected_policy_sha256,
+            expected_artifact_sha256=expected_artifact_sha256,
+            expected_original_snapshot_id=expected_original_snapshot_id,
+        )
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--restic-snapshot-id", dest="snapshot_id")
+    parser.add_argument("--confirmed-empty-target", action="store_true")
+    parser.add_argument("--all", dest="recovery_all", action="store_true")
+    parser.add_argument("--recovery-group", dest="recovery_groups", action="append", default=[])
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        raise SystemExit(64) from None
+    if not args.snapshot_id or not HEX.fullmatch(args.snapshot_id):
+        raise SystemExit(64)
+    if not (args.recovery_all or args.recovery_groups):
+        raise SystemExit(64)
+    if args.recovery_all and args.recovery_groups:
+        raise SystemExit(64)
+    return args
+
+
+def _require_env(name: str, *, hex64: bool = False) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        print(f"{name} is required", file=sys.stderr)
+        raise SystemExit(1)
+    if hex64 and not HEX.fullmatch(value):
+        raise SystemExit(1)
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    os.umask(0o077)
+    args = _parse_args(argv)
+    target_raw = _require_env("RECOVERY_TARGET")
+
+    runner_dir = Path(__file__).resolve().parent
+    scope_file = runner_dir.parent / "recovery" / "groups.json"
+    if not scope_file.is_file() or scope_file.is_symlink():
+        raise SystemExit(1)
+    scope_resolver_path = runner_dir / "recovery-scope.py"
+    if not scope_resolver_path.is_file() or scope_resolver_path.is_symlink() or not os.access(scope_resolver_path, os.X_OK):
+        raise SystemExit(1)
+    scope_mod = _load_sibling_module(runner_dir, "recovery-scope.py", "recovery_scope")
+    try:
+        scope = scope_mod.resolve(
+            scope_mod.load_scope(scope_file),
+            ["all"] if args.recovery_all else args.recovery_groups,
+        )
+    except (OSError, ValueError, json.JSONDecodeError):
+        raise SystemExit(1) from None
+
+    if not args.confirmed_empty_target:
+        raise SystemExit(1)
+    target_path = Path(target_raw)
+    if target_path.is_symlink() or not target_path.is_dir() or any(target_path.iterdir()):
+        raise SystemExit(1)
+
+    parent_path = Path(RECOVERY_PARENT)
+    if (
+        os.path.realpath(target_raw) != target_raw
+        or os.path.realpath(RECOVERY_PARENT) != RECOVERY_PARENT
+        or str(target_path.parent) != RECOVERY_PARENT
+        or not TARGET_NAME.fullmatch(target_path.name)
+    ):
+        raise SystemExit(1)
+    try:
+        parent_info = parent_path.lstat()
+        target_info = target_path.lstat()
+    except OSError:
+        raise SystemExit(1) from None
+    if (
+        parent_path.is_symlink()
+        or not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != EXPECTED_OWNER_UID
+        or stat.S_IMODE(parent_info.st_mode) not in (0o700, 0o750)
+        or target_info.st_uid != EXPECTED_OWNER_UID
+        or stat.S_IMODE(target_info.st_mode) != 0o700
+    ):
+        raise SystemExit(1)
+
+    repository = _require_env("RECOVERY_RESTIC_REPOSITORY")
+    password_file = Path(_require_env("RECOVERY_RESTIC_PASSWORD_FILE"))
+    expected_repo_id = _require_env("RECOVERY_EXPECTED_RESTIC_REPOSITORY_ID", hex64=True)
+    expected_policy = _require_env("RECOVERY_EXPECTED_POLICY_SHA256", hex64=True)
+    expected_artifact = _require_env("RECOVERY_EXPECTED_COMPOSE_ARTIFACT_SHA256", hex64=True)
+    expected_restic_sha = _require_env("RECOVERY_EXPECTED_RESTIC_SHA256", hex64=True)
+
+    try:
+        pw_info = password_file.lstat()
+    except OSError:
+        raise SystemExit(1) from None
+    if (
+        password_file.is_symlink()
+        or not stat.S_ISREG(pw_info.st_mode)
+        or stat.S_IMODE(pw_info.st_mode) not in (0o400, 0o440, 0o600)
+        or pw_info.st_uid != os.geteuid()
+        or pw_info.st_nlink != 1
+    ):
+        raise SystemExit(1)
+
+    restore_lock = Path(f"{target_raw}.proof-lock")
+    lock_acquired = False
+
+    def _handle_sigterm(_signum: int, _frame: Any) -> None:
+        raise SystemExit(128 + signal.SIGTERM)
+
+    previous_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+    try:
+        try:
+            os.mkdir(restore_lock, 0o700)
+        except OSError:
+            raise SystemExit(1) from None
+        lock_acquired = True
+        restic_version_prefix, rclone_version_line, installed_chunker = _load_policy_contract(runner_dir)
+        recovery_chunker = installed_chunker.replace("proton-backup:", "proton_backup:", 1)
+
+        env = dict(os.environ)
+        if repository in ("/mnt/games/restic/home-lab", "/mnt/storage/restic/home-lab"):
+            pass
+        elif repository in ("rclone:proton-backup:Backups/home-lab-restic", installed_chunker):
+            rclone_config = Path(_require_env("RCLONE_CONFIG"))
+            try:
+                rclone_cfg_info = rclone_config.lstat()
+            except OSError:
+                raise SystemExit(1) from None
+            if (
+                rclone_config.is_symlink()
+                or not stat.S_ISREG(rclone_cfg_info.st_mode)
+                or stat.S_IMODE(rclone_cfg_info.st_mode) != 0o600
+            ):
+                raise SystemExit(1)
+            for key in env:
+                if key.startswith("RCLONE_") and key != "RCLONE_CONFIG":
+                    raise SystemExit(1)
+        elif repository in ("rclone:proton_backup:Backups/home-lab-restic", recovery_chunker):
+            _require_env("RECOVERY_EXPECTED_RCLONE_SHA256", hex64=True)
+            _require_env("RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID", hex64=True)
+            if env.get("RCLONE_CONFIG"):
+                raise SystemExit(1)
+            required_fields = ("TYPE", "USERNAME", "PASSWORD", "REPLACE_EXISTING_DRAFT", "ENABLE_CACHING")
+            allowed_vars = set()
+            for field in required_fields:
+                var = f"RCLONE_CONFIG_PROTON_BACKUP_{field}"
+                if not env.get(var):
+                    raise SystemExit(1)
+                allowed_vars.add(var)
+            if env.get("RCLONE_CONFIG_PROTON_BACKUP_OTP_SECRET_KEY"):
+                allowed_vars.add("RCLONE_CONFIG_PROTON_BACKUP_OTP_SECRET_KEY")
+            for key in env:
+                if key.startswith("RCLONE_") and key not in allowed_vars:
+                    raise SystemExit(1)
+            if (
+                env["RCLONE_CONFIG_PROTON_BACKUP_TYPE"] != "protondrive"
+                or env["RCLONE_CONFIG_PROTON_BACKUP_REPLACE_EXISTING_DRAFT"] != "true"
+                or env["RCLONE_CONFIG_PROTON_BACKUP_ENABLE_CACHING"] != "false"
+            ):
+                raise SystemExit(1)
+            env["RCLONE_CONFIG"] = "/dev/null"
+        else:
+            print("Restic repository identity is outside the recovery contract", file=sys.stderr)
+            raise SystemExit(1)
+
+        env["RESTIC_REPOSITORY"] = repository
+        env["RESTIC_PASSWORD_FILE"] = str(password_file)
+
+        restic_found = shutil.which("restic", path=env.get("PATH"))
+        if not restic_found:
+            raise SystemExit(1)
+        restic_path = Path(restic_found)
+        _verify_recovery_binary(restic_path, expected_restic_sha)
+        restic_ver = subprocess.run(
+            [str(restic_path), "version"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+        )
+        if restic_ver.returncode != 0 or not restic_ver.stdout.startswith(restic_version_prefix):
+            print("Pinned Restic version identity failed", file=sys.stderr)
+            raise SystemExit(1)
+
+        if repository.startswith("rclone:"):
+            expected_rclone_sha = _require_env("RECOVERY_EXPECTED_RCLONE_SHA256", hex64=True)
+            rclone_found = shutil.which("rclone", path=env.get("PATH"))
+            if not rclone_found:
+                raise SystemExit(1)
+            rclone_path = Path(rclone_found)
+            _verify_recovery_binary(rclone_path, expected_rclone_sha)
+            rclone_ver = subprocess.run(
+                [str(rclone_path), "version"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+            )
+            first_line = rclone_ver.stdout.splitlines()[0] if rclone_ver.stdout else ""
+            if rclone_ver.returncode != 0 or first_line != rclone_version_line:
+                print("Pinned rclone version identity failed", file=sys.stderr)
+                raise SystemExit(1)
+
+        repo_proc = subprocess.run(
+            [str(restic_path), "cat", "config"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+        )
+        if repo_proc.returncode != 0:
+            print("Restic repository identity failed", file=sys.stderr)
+            raise SystemExit(1)
+
+        snap_proc = subprocess.run(
+            [str(restic_path), "snapshots", "--json", args.snapshot_id],
+            env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+        if snap_proc.returncode != 0:
+            print("Restic snapshot selection failed", file=sys.stderr)
+            raise SystemExit(1)
+
+        capture_format = _verify_snapshot(
+            runner_dir,
+            repo_proc.stdout,
+            snap_proc.stdout,
+            expected_snapshot_id=args.snapshot_id,
+            expected_repository_id=expected_repo_id,
+            expected_policy_sha256=expected_policy,
+            expected_artifact_sha256=expected_artifact,
+            expected_original_snapshot_id=env.get("RECOVERY_EXPECTED_ORIGINAL_SNAPSHOT_ID", ""),
+        )
+
+        if capture_format == "full-v2":
+            # Reviewed with the runner and covered by the independent bundle manifest.
+            preparer = _load_sibling_module(runner_dir, "prepare-restic-files.py", "prepare_restic_files")
+            paths = None if args.recovery_all else scope["paths"]
+            try:
+                preparer.restore(target_path, str(restic_path), args.snapshot_id, paths, env=env)
+            except subprocess.CalledProcessError:
+                print("Restic restore verification failed", file=sys.stderr)
+                raise SystemExit(1) from None
+            except (OSError, ValueError, KeyError, TypeError):
+                print("recovery_preparation=refused", file=sys.stderr)
+                raise SystemExit(1) from None
+        else:
+            restore_cmd = [str(restic_path), "restore", args.snapshot_id, "--target", target_raw, "--verify"]
+            if not args.recovery_all:
+                for path in scope["paths"]:
+                    restore_cmd.extend(["--include", path])
+            res = subprocess.run(
+                restore_cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+            )
+            if res.returncode != 0:
+                print("Restic restore verification failed", file=sys.stderr)
+                raise SystemExit(1)
+
+        selected_groups = ",".join(scope["groups"])
+        print(f"recovery_restore=verified backend=restic snapshot={args.snapshot_id} groups={selected_groups}")
+        return 0
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        if lock_acquired:
+            try:
+                restore_lock.rmdir()
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

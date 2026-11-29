@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/restic-restore-fixture.XXXXXX")
+work=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$work")
 trap 'rm -rf "$work"' EXIT
 recovery_root="$work/recovery-targets"
 bin_root="$work/bin"
@@ -10,8 +11,10 @@ bundle_root="$work/bundle"
 mkdir -m 0700 "$recovery_root" "$bin_root" "$bundle_root"
 mkdir -m 0700 "$bundle_root/bin" "$bundle_root/recovery"
 cp "$repo_root/scripts/recovery-scope.py" "$bundle_root/bin/recovery-scope.py"
+cp "$repo_root/scripts/restic_snapshot_evidence.py" "$bundle_root/bin/restic_snapshot_evidence.py"
 cp "$repo_root/recovery/groups.json" "$bundle_root/recovery/groups.json"
 chmod 0755 "$bundle_root/bin/recovery-scope.py"
+chmod 0644 "$bundle_root/bin/restic_snapshot_evidence.py"
 chmod 0600 "$bundle_root/recovery/groups.json"
 
 snapshot=95be7e9b0a03cedd06340fdcf63055c67205c3a6c28687ffd2dc99e733bfa71e
@@ -46,6 +49,9 @@ PY
     ;;
   restore)
     [[ ${2:-} == "$FIXTURE_SNAPSHOT" && ${3:-} == --target && ${5:-} == --verify ]]
+    if [[ -n ${FIXTURE_SLEEP:-} ]]; then
+      sleep "$FIXTURE_SLEEP"
+    fi
     printf 'private restore path must stay bounded\n'
     printf 'private verification path must stay bounded\n' >&2
     mkdir -p "$4/srv/home-lab-state"
@@ -85,12 +91,8 @@ RESTORE_SOURCE="$repo_root/scripts/restore-critical-backup" RESTORE_TARGET="$bun
 import os
 from pathlib import Path
 source = Path(os.environ["RESTORE_SOURCE"]).read_text()
-source = source.replace("/srv/home-lab-recovery", os.environ["RECOVERY_ROOT"])
-for path_variable in ("recovery_parent", "RECOVERY_TARGET"):
-    source = source.replace(
-        f'$(stat -c %u "${path_variable}") == 0',
-        f'$(stat -c %u "${path_variable}") == {os.geteuid()}',
-    )
+source = source.replace('RECOVERY_PARENT = "/srv/home-lab-recovery"', f'RECOVERY_PARENT = {os.environ["RECOVERY_ROOT"]!r}')
+source = source.replace("EXPECTED_OWNER_UID = 0", f"EXPECTED_OWNER_UID = {os.geteuid()}")
 target = Path(os.environ["RESTORE_TARGET"])
 target.write_text(source)
 target.chmod(0o755)
@@ -210,6 +212,15 @@ cp "$password" "$bad_password"
 chmod 0644 "$bad_password"
 reject password-mode env RECOVERY_RESTIC_PASSWORD_FILE="$bad_password"
 
+abbreviated="$recovery_root/restic-abbreviated"
+mkdir -m 0700 "$abbreviated"
+if env -i "${common_env[@]}" "${proton_env[@]}" RECOVERY_TARGET="$abbreviated" \
+  "$bundle_root/bin/restore-critical-backup" --restic-snap "$snapshot" --confirmed-empty-target --all >/dev/null 2>&1; then
+  echo 'abbreviated restore CLI option unexpectedly passed' >&2
+  exit 1
+fi
+[[ ! -e $abbreviated.proof-lock ]]
+
 locked="$recovery_root/restic-locked"
 mkdir -m 0700 "$locked" "$locked.proof-lock"
 if env -i "${common_env[@]}" "${proton_env[@]}" RECOVERY_TARGET="$locked" \
@@ -218,5 +229,22 @@ if env -i "${common_env[@]}" "${proton_env[@]}" RECOVERY_TARGET="$locked" \
   exit 1
 fi
 rmdir "$locked.proof-lock"
+
+interrupted="$recovery_root/restic-sigterm"
+mkdir -m 0700 "$interrupted"
+env -i "${common_env[@]}" "${proton_env[@]}" FIXTURE_SLEEP=30 RECOVERY_TARGET="$interrupted" \
+  "$bundle_root/bin/restore-critical-backup" --restic-snapshot-id "$snapshot" --confirmed-empty-target --all >/dev/null 2>&1 &
+restore_pid=$!
+for _ in {1..100}; do
+  [[ -d $interrupted.proof-lock ]] && break
+  sleep 0.05
+done
+[[ -d $interrupted.proof-lock ]]
+kill -TERM "$restore_pid"
+if wait "$restore_pid"; then
+  echo 'SIGTERM-interrupted restore unexpectedly passed' >&2
+  exit 1
+fi
+[[ ! -e $interrupted.proof-lock ]]
 
 printf 'restic restore branch safety fixtures passed\n'

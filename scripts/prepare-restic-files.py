@@ -26,7 +26,7 @@ def require_private_target(root):
         raise ValueError('private_target_required')
 
 
-def restore(root, restic, snapshot, paths):
+def restore(root, restic, snapshot, paths, *, env=None):
     require_private_target(root)
     if any(root.iterdir()):
         raise ValueError('empty_target_required')
@@ -37,7 +37,7 @@ def restore(root, restic, snapshot, paths):
         includes.extend(str(archive / FILES) + path for path in paths)
         for path in includes:
             arguments.extend(('--include', str(path)))
-    subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    subprocess.run(arguments, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     return normalize(root)
 
 

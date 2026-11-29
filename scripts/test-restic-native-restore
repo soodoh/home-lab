@@ -31,8 +31,9 @@ mount --bind "$work/mnt" /mnt
 mount --bind "$work/srv" /srv
 install -m 0755 "$restic_source" "$work/bin/restic"
 cp "$repo_root/scripts/restore-critical-backup" "$repo_root/scripts/recovery-scope.py" \
-  "$repo_root/scripts/prepare-restic-files.py" "$work/bin/"
+  "$repo_root/scripts/prepare-restic-files.py" "$repo_root/scripts/restic_snapshot_evidence.py" "$work/bin/"
 chmod 0755 "$work/bin/restore-critical-backup" "$work/bin/recovery-scope.py"
+chmod 0644 "$work/bin/restic_snapshot_evidence.py"
 export PATH="$work/bin:$PATH"
 export RESTIC_REPOSITORY=/mnt/games/restic/home-lab
 export RESTIC_PASSWORD_FILE="$work/password"
