@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Only an exact approval can admit in-place growth of the adopted boot disk."""
 import copy
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,11 @@ import sys
 import tempfile
 import unittest
 
-POLICY = Path(__file__).with_name("inspect-plan.py")
+POLICY_PATH = Path(__file__).with_name("inspect-plan.py")
+SPEC = importlib.util.spec_from_file_location("inspect_plan", POLICY_PATH)
+assert SPEC and SPEC.loader
+POLICY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(POLICY)
 DIGEST = "a" * 64
 
 
@@ -39,15 +44,28 @@ class VmBootGrowthTests(unittest.TestCase):
         self.plan = {"format_version": "1.2", "errored": False, "complete": True, "resource_changes": [self.resource]}
 
     def inspect(self, *, approved=True, digest=DIGEST, root="proxmox", permissions=0o600, extra=()):
-        plan_file = self.base / "plan.json"
-        plan_file.write_text(json.dumps(self.plan))
-        args = [sys.executable, str(POLICY), str(plan_file), "--plan-root", root, "--saved-plan-sha256", digest]
-        if approved:
-            path = self.base / "approval.json"
-            path.write_text(json.dumps(self.approval))
-            os.chmod(path, permissions)
-            args += ["--approve-vm-boot-growth-file", str(path)]
-        return subprocess.run(args + list(extra), capture_output=True, text=True, check=False)
+        if permissions != 0o600 or extra:
+            plan_file = self.base / "plan.json"
+            plan_file.write_text(json.dumps(self.plan))
+            args = [sys.executable, str(POLICY_PATH), str(plan_file), "--plan-root", root, "--saved-plan-sha256", digest]
+            if approved:
+                path = self.base / "approval.json"
+                path.write_text(json.dumps(self.approval))
+                os.chmod(path, permissions)
+                args += ["--approve-vm-boot-growth-file", str(path)]
+            return subprocess.run(args + list(extra), capture_output=True, text=True, check=False)
+        result = POLICY.evaluate_plan(
+            self.plan,
+            plan_root=root,
+            saved_plan_sha256=digest,
+            boot_growth_approval=self.approval if approved else None,
+        )
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=0 if result.ok else 1,
+            stdout=result.message + "\n" if result.ok else "",
+            stderr="\n".join(f"DENY: {f}" for f in result.failures) + ("\n" if result.failures else ""),
+        )
 
     def denied(self, **kwargs):
         result = self.inspect(**kwargs)

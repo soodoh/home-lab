@@ -2,6 +2,7 @@
 """Synthetic tests for the private, plan-bound ACME IAM exception."""
 
 from copy import deepcopy
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,11 @@ import sys
 import tempfile
 import unittest
 
-POLICY = Path(__file__).with_name("inspect-plan.py")
+POLICY_PATH = Path(__file__).with_name("inspect-plan.py")
+SPEC = importlib.util.spec_from_file_location("inspect_plan", POLICY_PATH)
+assert SPEC and SPEC.loader
+POLICY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(POLICY)
 DIGEST = "a" * 64
 USER = "home-lab-ts-ingress-acme"
 TAGS = {"System": "home-lab-tail-ingress"}
@@ -50,14 +55,30 @@ class AcmeApprovalTests(unittest.TestCase):
         ]}
 
     def inspect(self, plan=None, approval=None, digest=DIGEST, mode="normal", permissions=0o600):
-        (self.base / "plan.json").write_text(json.dumps(self.plan if plan is None else plan))
-        command = [sys.executable, "-B", str(POLICY), str(self.base / "plan.json"), "--mode", mode,
-                   "--plan-root", "aws-foundation"]
-        if approval is not None:
+        target_plan = self.plan if plan is None else plan
+        if permissions != 0o600:
+            (self.base / "plan.json").write_text(json.dumps(target_plan))
             (self.base / "approval.json").write_text(json.dumps(approval))
             os.chmod(self.base / "approval.json", permissions)
-            command += ["--saved-plan-sha256", digest, "--approve-identity-file", str(self.base / "approval.json")]
-        return subprocess.run(command, text=True, capture_output=True, check=False, timeout=10)
+            return subprocess.run(
+                [sys.executable, "-B", str(POLICY_PATH), str(self.base / "plan.json"), "--mode", mode,
+                 "--plan-root", "aws-foundation", "--saved-plan-sha256", digest,
+                 "--approve-identity-file", str(self.base / "approval.json")],
+                text=True, capture_output=True, check=False, timeout=10,
+            )
+        result = POLICY.evaluate_plan(
+            target_plan,
+            mode=mode,
+            plan_root="aws-foundation",
+            saved_plan_sha256=digest if approval is not None else None,
+            identity_approval=approval,
+        )
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=0 if result.ok else 1,
+            stdout=result.message + "\n" if result.ok else "",
+            stderr="\n".join(f"DENY: {f}" for f in result.failures) + ("\n" if result.failures else ""),
+        )
 
     def test_exact_private_approval_and_default_denial(self):
         self.assertNotEqual(self.inspect().returncode, 0)
@@ -160,18 +181,23 @@ class AcmeApprovalTests(unittest.TestCase):
         for change in ({"complete": False}, {"errored": True}):
             self.assertNotEqual(self.inspect(plan=dict(self.plan, **change), approval=approval).returncode, 0)
 
-        # OpenTofu 1.12's documented plan JSON omits `complete`: a successful,
-        # non-deferred 1.x plan is complete unless it explicitly says otherwise.
+        # OpenTofu 1.12/1.13 saved-plan JSON omits `complete`: a successful,
+        # non-deferred 1.2-format plan from a reviewed line is complete unless
+        # it explicitly says otherwise.
         native = deepcopy(self.plan)
         del native["complete"]
         native["format_version"] = "1.2"
-        native["terraform_version"] = "1.12.6"
-        accepted = self.inspect(plan=native, approval=approval)
-        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        for version in ("1.12.6", "1.13.10"):
+            with self.subTest(terraform_version=version):
+                candidate = dict(native, terraform_version=version)
+                accepted = self.inspect(plan=candidate, approval=approval)
+                self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        native["terraform_version"] = "1.13.10"
         for change in ({"complete": False}, {"errored": True},
                        {"deferred_changes": [{"resource_change": deepcopy(RESOURCES[0])}]},
                        {"format_version": "2.0"}, {"format_version": None},
-                       {"terraform_version": "1.12.7"}, {"terraform_version": None}):
+                       {"terraform_version": "1.14.0"}, {"terraform_version": "1.13.10-beta1"},
+                       {"terraform_version": "1.13.\u00b2"}, {"terraform_version": None}):
             with self.subTest(change=change):
                 self.assertNotEqual(self.inspect(plan=dict(native, **change), approval=approval).returncode, 0)
         missing_version = deepcopy(native)

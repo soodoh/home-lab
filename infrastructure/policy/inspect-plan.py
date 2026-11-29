@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import stat
 import sys
-from typing import Any
+from typing import Any, NamedTuple
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+KNOWN_POLICY_ROOTS = ("aws-foundation", "proxmox", "proxmox-access")
+REVIEWED_OMITTED_COMPLETE_LINES = ("1.12.", "1.13.")
 
 SENSITIVE_FIELDS = {
     "vm_id",
@@ -91,10 +95,90 @@ ACME_IDENTITY_CREATES = {
 }
 ACME_IDENTITY_NAME = "home-lab-ts-ingress-acme"
 
+IDENTITY_APPROVAL_KEYS = {"root", "saved_plan_sha256", "identity_mutations"}
+DELETION_APPROVAL_KEYS = {"saved_plan_sha256", "deletions"}
+BOOT_GROWTH_APPROVAL_KEYS = {"saved_plan_sha256", "from_gib", "to_gib"}
 
-def parse_args() -> argparse.Namespace:
+
+class PolicyResult(NamedTuple):
+    ok: bool
+    message: str = ""
+    failures: tuple[str, ...] = ()
+
+
+def resolve_plan_root(
+    tofu_chdir: str | Path | None,
+    repo_root: Path = REPO_ROOT,
+) -> str:
+    """Resolve a TOFU_PLAN_CHDIR path to a policy-significant root name."""
+    if not tofu_chdir:
+        return "unknown"
+    canonical_root = Path(tofu_chdir).resolve()
+    tofu_dir = (repo_root / "infrastructure" / "tofu").resolve()
+    for candidate in KNOWN_POLICY_ROOTS:
+        if canonical_root == tofu_dir / candidate:
+            return candidate
+    return "unknown"
+
+
+def is_valid_sha256(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(char in "0123456789abcdef" for char in value)
+    )
+
+
+def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def load_private_approval(
+    path: Path,
+    *,
+    label: str,
+    digest: str | None,
+    expected_keys: set[str],
+    repo_root: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """Load one mode-0600 out-of-repo approval file bound to saved_plan_sha256."""
+    if not is_valid_sha256(digest):
+        raise ValueError(f"{label} requires a saved-plan SHA-256 digest")
+    if path.is_symlink() or path.resolve().is_relative_to(repo_root.resolve()):
+        raise ValueError(f"{label} must be a private file outside the checkout")
+    metadata = path.stat()
+    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise ValueError(f"{label} must be a mode-0600 regular file")
+    approval = json.loads(path.read_text(), object_pairs_hook=reject_duplicate_keys)
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != expected_keys
+        or approval.get("saved_plan_sha256") != digest
+    ):
+        raise ValueError(f"{label} must match the exact saved plan")
+    return approval
+
+
+def parse_allow_entries(text: str) -> tuple[set[str], set[str]]:
+    entries = {
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    allow = {entry for entry in entries if not entry.startswith("import:")}
+    import_only = {entry.removeprefix("import:") for entry in entries if entry.startswith("import:")}
+    return allow, import_only
+
+
+def build_parser(*, require_plan_json: bool = True) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
-    parser.add_argument("plan_json", type=Path)
+    if require_plan_json:
+        parser.add_argument("plan_json", type=Path)
     parser.add_argument(
         "--mode",
         choices=("normal", "vm-start-prerequisite"),
@@ -106,7 +190,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--approve-vm-boot-growth-file", type=Path)
     parser.add_argument("--saved-plan-sha256")
     parser.add_argument("--plan-root", default="unknown")
-    return parser.parse_args()
+    return parser
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    return build_parser(require_plan_json=True).parse_args(argv)
 
 
 def changed_keys(before: Any, after: Any, prefix: tuple[str, ...] = ()) -> set[tuple[str, ...]]:
@@ -156,8 +244,6 @@ def contains_unknown(value: Any) -> bool:
     return False
 
 
-
-
 def vm_start_prerequisite_failure(plan: dict[str, Any]) -> str | None:
     changes = [
         resource
@@ -169,8 +255,8 @@ def vm_start_prerequisite_failure(plan: dict[str, Any]) -> str | None:
         return "VM-start prerequisite requires exactly one changed resource"
     resource = changes[0]
     change = resource.get("change", {})
-    if resource.get("address") != "proxmox_virtual_environment_vm.debian" or \
-            resource.get("type") != "proxmox_virtual_environment_vm" or \
+    if resource.get("address") != VM_ADDRESS or \
+            resource.get("type") != VM_RESOURCE_TYPE or \
             change.get("actions") != ["update"] or change.get("importing") is not None:
         return "VM-start prerequisite permits only an update-in-place of VM 100"
     before, after = change.get("before"), change.get("after")
@@ -192,7 +278,7 @@ def vm_start_prerequisite_failure(plan: dict[str, Any]) -> str | None:
     return None
 
 
-def resource_envelopes(plan: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def resource_envelopes(plan: Any) -> list[tuple[str, dict[str, Any]]]:
     """Walk only plan envelopes, never values/expressions that resemble resources.
 
     Reject malformed containers: an unreadable envelope cannot establish that
@@ -305,33 +391,41 @@ def known_identity_result(value: Any) -> bool:
 def complete_for_identity_approval(plan: dict[str, Any]) -> bool:
     if "complete" in plan:
         return plan["complete"] is True
-    # OpenTofu 1.12.6's saved-plan JSON has no `complete` field. This exact
-    # observed format is complete when planning succeeded and no deferrals
-    # exist; reject unknown producer/format versions until reviewed.
-    return plan.get("format_version") == "1.2" and plan.get("terraform_version") == "1.12.6"
+    # OpenTofu 1.12/1.13 saved-plan JSON omits `complete` in format_version 1.2:
+    # a successful, non-deferred plan from a reviewed OpenTofu line is complete;
+    # reject unknown producer or format versions until reviewed.
+    version = plan.get("terraform_version")
+    if plan.get("format_version") != "1.2" or not isinstance(version, str):
+        return False
+    return any(
+        version.startswith(prefix)
+        and (patch := version[len(prefix):]).isascii()
+        and patch.isdigit()
+        for prefix in REVIEWED_OMITTED_COMPLETE_LINES
+    )
 
 
-def approved_identity_mutations(
-    args: argparse.Namespace, plan: dict[str, Any]
+def validate_identity_approval(
+    approval: dict[str, Any] | None,
+    plan: dict[str, Any],
+    *,
+    mode: str,
+    plan_root: str,
+    saved_plan_sha256: str | None,
 ) -> set[tuple[str, str, tuple[str, ...]]]:
-    if args.approve_identity_file is None:
+    if approval is None:
         return set()
-    if args.mode != "normal" or args.plan_root != "aws-foundation" or not args.saved_plan_sha256 or len(args.saved_plan_sha256) != 64 or any(
-        char not in "0123456789abcdef" for char in args.saved_plan_sha256
-    ):
+    if mode != "normal" or plan_root != "aws-foundation" or not is_valid_sha256(saved_plan_sha256):
         raise ValueError("identity approval requires a normal-mode saved-plan SHA-256 digest")
-    path = args.approve_identity_file
-    if path.is_symlink() or path.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
-        raise ValueError("identity approval must be a private file outside the checkout")
-    metadata = path.stat()
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise ValueError("identity approval must be a mode-0600 regular file")
-    approval = json.loads(path.read_text(), object_pairs_hook=reject_duplicate_keys)
     if not complete_for_identity_approval(plan) or plan.get("errored") is not False or plan.get("deferred_changes"):
         raise ValueError("identity approval requires a complete, error-free, non-deferred plan")
-    if not isinstance(approval, dict) or set(approval) != {"root", "saved_plan_sha256", "identity_mutations"} or (
-        approval["root"] != args.plan_root or approval["saved_plan_sha256"] != args.saved_plan_sha256
-    ) or not isinstance(approval["identity_mutations"], list):
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != IDENTITY_APPROVAL_KEYS
+        or approval["root"] != plan_root
+        or approval["saved_plan_sha256"] != saved_plan_sha256
+        or not isinstance(approval["identity_mutations"], list)
+    ):
         raise ValueError("identity approval must match the exact saved plan")
     entries: set[tuple[str, str, tuple[str, ...]]] = set()
     for item in approval["identity_mutations"]:
@@ -475,34 +569,24 @@ def controller_identity_failures(
     return failures
 
 
-def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate JSON key: {key}")
-        result[key] = value
-    return result
-
-
-def approved_deletions(args: argparse.Namespace, plan: dict[str, Any]) -> set[tuple[str, str, tuple[str, ...]]]:
-    if args.approve_deletion_file is None:
+def validate_deletion_approval(
+    approval: dict[str, Any] | None,
+    plan: dict[str, Any],
+    *,
+    saved_plan_sha256: str | None,
+) -> set[tuple[str, str, tuple[str, ...]]]:
+    if approval is None:
         return set()
-    if not args.saved_plan_sha256 or len(args.saved_plan_sha256) != 64 or any(
-        char not in "0123456789abcdef" for char in args.saved_plan_sha256
-    ):
+    if not is_valid_sha256(saved_plan_sha256):
         raise ValueError("deletion approval requires a saved-plan SHA-256 digest")
-    path = args.approve_deletion_file
-    if path.is_symlink() or path.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
-        raise ValueError("deletion approval must be a private file outside the checkout")
-    metadata = path.stat()
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise ValueError("deletion approval must be a mode-0600 regular file")
-    approval = json.loads(path.read_text(), object_pairs_hook=reject_duplicate_keys)
     if plan.get("complete", True) is not True or plan.get("errored", False) is not False or plan.get("deferred_changes"):
         raise ValueError("deletion approval requires a complete, error-free, non-deferred plan")
-    if not isinstance(approval, dict) or set(approval) != {"saved_plan_sha256", "deletions"} or (
-        approval["saved_plan_sha256"] != args.saved_plan_sha256
-    ) or not isinstance(approval["deletions"], list):
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != DELETION_APPROVAL_KEYS
+        or approval["saved_plan_sha256"] != saved_plan_sha256
+        or not isinstance(approval["deletions"], list)
+    ):
         raise ValueError("deletion approval must match the exact saved plan")
     entries: set[tuple[str, str, tuple[str, ...]]] = set()
     for item in approval["deletions"]:
@@ -558,23 +642,23 @@ def expected_proxmox_boot_growth_readback(item: dict[str, Any]) -> bool:
     )
 
 
-def approve_vm_boot_growth(args: argparse.Namespace, plan: dict[str, Any]) -> tuple[int, int]:
-    path = args.approve_vm_boot_growth_file
-    if args.plan_root != "proxmox" or args.mode != "normal" or any((
-        args.allow_change_file, args.approve_deletion_file, args.approve_identity_file,
-    )):
+def validate_vm_boot_growth_approval(
+    approval: dict[str, Any],
+    plan: dict[str, Any],
+    *,
+    mode: str,
+    plan_root: str,
+    saved_plan_sha256: str | None,
+    has_other_overrides: bool = False,
+) -> tuple[int, int]:
+    if plan_root != "proxmox" or mode != "normal" or has_other_overrides:
         raise ValueError("boot growth requires the standalone Proxmox approval")
-    digest = args.saved_plan_sha256 or ""
-    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+    if not is_valid_sha256(saved_plan_sha256):
         raise ValueError("boot growth requires a saved-plan SHA-256 digest")
-    if path.is_symlink() or path.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
-        raise ValueError("boot growth approval must be a private file outside the checkout")
-    metadata = path.stat()
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise ValueError("boot growth approval must be a mode-0600 regular file")
-    approval = json.loads(path.read_text(), object_pairs_hook=reject_duplicate_keys)
-    if not isinstance(approval, dict) or set(approval) != {"saved_plan_sha256", "from_gib", "to_gib"} or (
-        approval["saved_plan_sha256"] != digest
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != BOOT_GROWTH_APPROVAL_KEYS
+        or approval["saved_plan_sha256"] != saved_plan_sha256
     ):
         raise ValueError("boot growth approval must match the exact saved plan")
     old, new = approval["from_gib"], approval["to_gib"]
@@ -628,66 +712,67 @@ def approve_vm_boot_growth(args: argparse.Namespace, plan: dict[str, Any]) -> tu
     return old, new
 
 
-def main() -> int:
-    args = parse_args()
+def _evaluate_plan_envelopes(
+    plan: dict[str, Any],
+    envelopes: list[tuple[str, dict[str, Any]]],
+    *,
+    mode: str = "normal",
+    plan_root: str = "unknown",
+    saved_plan_sha256: str | None = None,
+    allow_entries: set[str] | None = None,
+    import_only_entries: set[str] | None = None,
+    deletion_approval: dict[str, Any] | None = None,
+    identity_approval: dict[str, Any] | None = None,
+    boot_growth_approval: dict[str, Any] | None = None,
+    has_other_boot_growth_overrides: bool = False,
+) -> PolicyResult:
     try:
-        plan = json.loads(args.plan_json.read_text(), object_pairs_hook=reject_duplicate_keys)
-        envelopes = resource_envelopes(plan)
-    except (ValueError, RecursionError) as error:
-        print(f"DENY: malformed plan; owner intervention required to verify identity tracking: {error}", file=sys.stderr)
-        return 1
-    # Ownership invariants precede EVERY controller mode, allowlist and import/no-op shortcut.
-    ownership_failures = oidc_ownership_failures(envelopes) + proxmox_access_ownership_failures(
-        envelopes, args.plan_root, args.mode
-    )
-    if ownership_failures:
-        for failure in sorted(set(ownership_failures)):
-            print(f"DENY: {failure}", file=sys.stderr)
-        return 1
-    try:
-        approved_identity = approved_identity_mutations(args, plan)
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        print(f"DENY: invalid identity approval: {error}", file=sys.stderr)
-        return 1
+        approved_identity = validate_identity_approval(
+            identity_approval, plan, mode=mode, plan_root=plan_root, saved_plan_sha256=saved_plan_sha256
+        )
+    except (ValueError, TypeError, KeyError) as error:
+        return PolicyResult(False, failures=(f"invalid identity approval: {error}",))
     identity_failures = controller_identity_failures(plan, envelopes, approved_identity)
     if identity_failures:
-        for failure in sorted(set(identity_failures)):
-            print(f"DENY: {failure}; owner intervention required: independently verify source/state/plan, "
-                  "complete owner bootstrap or repair, and refresh/verify retained identity tracking before resuming", file=sys.stderr)
-        return 1
-    if args.approve_vm_boot_growth_file is not None:
+        suffix = (
+            "; owner intervention required: independently verify source/state/plan, "
+            "complete owner bootstrap or repair, and refresh/verify retained identity tracking before resuming"
+        )
+        return PolicyResult(
+            False,
+            failures=tuple(f"{failure}{suffix}" for failure in sorted(set(identity_failures))),
+        )
+    allow = allow_entries or set()
+    import_only = import_only_entries or set()
+    if boot_growth_approval is not None:
+        other_overrides = has_other_boot_growth_overrides or bool(
+            allow or import_only or deletion_approval is not None or identity_approval is not None
+        )
         try:
-            old, new = approve_vm_boot_growth(args, plan)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
-            print(f"DENY: invalid boot growth approval: {error}", file=sys.stderr)
-            return 1
-        print(f"plan policy passed: VM 100 scsi3 in-place growth {old} to {new} GiB")
-        return 0
+            old, new = validate_vm_boot_growth_approval(
+                boot_growth_approval,
+                plan,
+                mode=mode,
+                plan_root=plan_root,
+                saved_plan_sha256=saved_plan_sha256,
+                has_other_overrides=other_overrides,
+            )
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            return PolicyResult(False, failures=(f"invalid boot growth approval: {error}",))
+        return PolicyResult(True, message=f"plan policy passed: VM 100 scsi3 in-place growth {old} to {new} GiB")
     try:
-        approved = approved_deletions(args, plan)
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        print(f"DENY: invalid deletion approval: {error}", file=sys.stderr)
-        return 1
-    if args.mode == "vm-start-prerequisite":
+        approved = validate_deletion_approval(
+            deletion_approval, plan, saved_plan_sha256=saved_plan_sha256
+        )
+    except (ValueError, TypeError, KeyError) as error:
+        return PolicyResult(False, failures=(f"invalid deletion approval: {error}",))
+    if mode == "vm-start-prerequisite":
         if approved:
-            print("DENY: VM-start prerequisite cannot approve deletions", file=sys.stderr)
-            return 1
+            return PolicyResult(False, failures=("VM-start prerequisite cannot approve deletions",))
         failure = vm_start_prerequisite_failure(plan)
         if failure:
-            print(f"DENY: {failure}", file=sys.stderr)
-            return 1
-        print("plan policy passed: mode=vm-start-prerequisite actions=1")
-        return 0
-    allow: set[str] = set()
-    import_only: set[str] = set()
-    if args.allow_change_file:
-        entries = {
-            line.strip()
-            for line in args.allow_change_file.read_text().splitlines()
-            if line.strip() and not line.startswith("#")
-        }
-        allow = {entry for entry in entries if not entry.startswith("import:")}
-        import_only = {entry.removeprefix("import:") for entry in entries if entry.startswith("import:")}
+            return PolicyResult(False, failures=(failure,))
+        return PolicyResult(True, message="plan policy passed: mode=vm-start-prerequisite actions=1")
 
     failures: list[str] = []
     observed_actions = 0
@@ -768,13 +853,138 @@ def main() -> int:
         if any(marker in lower_type for marker in NETWORK_RESOURCE_MARKERS):
             failures.append(f"{address}: network/control-plane mutation requires an explicit reviewed allowlist")
 
-
     if failures:
-        for failure in sorted(set(failures)):
+        return PolicyResult(False, failures=tuple(sorted(set(failures))))
+    return PolicyResult(True, message=f"plan policy passed: mode={mode} actions={observed_actions}")
+
+
+def evaluate_plan(
+    plan: Any,
+    *,
+    mode: str = "normal",
+    plan_root: str = "unknown",
+    saved_plan_sha256: str | None = None,
+    allow_entries: set[str] | None = None,
+    import_only_entries: set[str] | None = None,
+    deletion_approval: dict[str, Any] | None = None,
+    identity_approval: dict[str, Any] | None = None,
+    boot_growth_approval: dict[str, Any] | None = None,
+    has_other_boot_growth_overrides: bool = False,
+) -> PolicyResult:
+    """Evaluate a parsed OpenTofu plan JSON object in-process."""
+    try:
+        envelopes = resource_envelopes(plan)
+    except (ValueError, RecursionError) as error:
+        return PolicyResult(
+            False,
+            failures=(f"malformed plan; owner intervention required to verify identity tracking: {error}",),
+        )
+    # Ownership invariants precede EVERY controller mode, allowlist and import/no-op shortcut.
+    ownership_failures = oidc_ownership_failures(envelopes) + proxmox_access_ownership_failures(
+        envelopes, plan_root, mode
+    )
+    if ownership_failures:
+        return PolicyResult(False, failures=tuple(sorted(set(ownership_failures))))
+    return _evaluate_plan_envelopes(
+        plan,
+        envelopes,
+        mode=mode,
+        plan_root=plan_root,
+        saved_plan_sha256=saved_plan_sha256,
+        allow_entries=allow_entries,
+        import_only_entries=import_only_entries,
+        deletion_approval=deletion_approval,
+        identity_approval=identity_approval,
+        boot_growth_approval=boot_growth_approval,
+        has_other_boot_growth_overrides=has_other_boot_growth_overrides,
+    )
+
+
+def inspect_plan_text(plan_text: str, args: argparse.Namespace, *, repo_root: Path = REPO_ROOT) -> PolicyResult:
+    """Thin IO adapter: parse plan JSON and private approval files, then evaluate."""
+    try:
+        plan = json.loads(plan_text, object_pairs_hook=reject_duplicate_keys)
+        envelopes = resource_envelopes(plan)
+    except (ValueError, RecursionError) as error:
+        return PolicyResult(
+            False,
+            failures=(f"malformed plan; owner intervention required to verify identity tracking: {error}",),
+        )
+    ownership_failures = oidc_ownership_failures(envelopes) + proxmox_access_ownership_failures(
+        envelopes, args.plan_root, args.mode
+    )
+    if ownership_failures:
+        return PolicyResult(False, failures=tuple(sorted(set(ownership_failures))))
+    identity_approval = None
+    if args.approve_identity_file is not None:
+        try:
+            identity_approval = load_private_approval(
+                args.approve_identity_file,
+                label="identity approval",
+                digest=args.saved_plan_sha256,
+                expected_keys=IDENTITY_APPROVAL_KEYS,
+                repo_root=repo_root,
+            )
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return PolicyResult(False, failures=(f"invalid identity approval: {error}",))
+    boot_growth_approval = None
+    if args.approve_vm_boot_growth_file is not None:
+        if args.plan_root != "proxmox" or args.mode != "normal" or any((
+            args.allow_change_file, args.approve_deletion_file, args.approve_identity_file,
+        )):
+            return PolicyResult(False, failures=("invalid boot growth approval: boot growth requires the standalone Proxmox approval",))
+        try:
+            boot_growth_approval = load_private_approval(
+                args.approve_vm_boot_growth_file,
+                label="boot growth approval",
+                digest=args.saved_plan_sha256,
+                expected_keys=BOOT_GROWTH_APPROVAL_KEYS,
+                repo_root=repo_root,
+            )
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return PolicyResult(False, failures=(f"invalid boot growth approval: {error}",))
+    deletion_approval = None
+    if args.approve_deletion_file is not None:
+        try:
+            deletion_approval = load_private_approval(
+                args.approve_deletion_file,
+                label="deletion approval",
+                digest=args.saved_plan_sha256,
+                expected_keys=DELETION_APPROVAL_KEYS,
+                repo_root=repo_root,
+            )
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return PolicyResult(False, failures=(f"invalid deletion approval: {error}",))
+    allow: set[str] = set()
+    import_only: set[str] = set()
+    if args.allow_change_file is not None:
+        allow, import_only = parse_allow_entries(args.allow_change_file.read_text())
+    return _evaluate_plan_envelopes(
+        plan,
+        envelopes,
+        mode=args.mode,
+        plan_root=args.plan_root,
+        saved_plan_sha256=args.saved_plan_sha256,
+        allow_entries=allow,
+        import_only_entries=import_only,
+        deletion_approval=deletion_approval,
+        identity_approval=identity_approval,
+        boot_growth_approval=boot_growth_approval,
+    )
+
+
+def emit_result(result: PolicyResult) -> int:
+    if not result.ok:
+        for failure in result.failures:
             print(f"DENY: {failure}", file=sys.stderr)
         return 1
-    print(f"plan policy passed: mode={args.mode} actions={observed_actions}")
+    print(result.message)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    return emit_result(inspect_plan_text(args.plan_json.read_text(), args))
 
 
 if __name__ == "__main__":
