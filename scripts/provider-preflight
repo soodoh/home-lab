@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""Unified private provider-session validation and OpenTofu plan-input preflight.
+
+Enforces one set of private-session, SOPS-key, and exclusive-write invariants
+across local credential handoff, Authentik, Omada, and Servarr preflight.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import time
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+AUTHENTIK_URL = "https://auth.diloreto.com"
+SESSION_MAX_AGE_SECONDS = 3600
+PEM_PRIVATE_KEY_RE = re.compile(r"^-----BEGIN (?:RSA |EC )?PRIVATE KEY-----")
+SERVARR_KEYS = ("SONARR", "RADARR", "PROWLARR")
+
+CREDENTIAL_NAMES = (
+    "AUTHENTIK_PLAN_TOKEN",
+    "AUTHENTIK_APPLY_TOKEN",
+    "TAILSCALE_PLAN_ID",
+    "TAILSCALE_PLAN_SECRET",
+    "TAILSCALE_APPLY_ID",
+    "TAILSCALE_APPLY_SECRET",
+    "OMADA_PLAN_USERNAME",
+    "OMADA_PLAN_PASSWORD",
+    "OMADA_APPLY_USERNAME",
+    "OMADA_APPLY_PASSWORD",
+)
+DISTINCT_CREDENTIAL_PAIRS = (
+    ("AUTHENTIK_PLAN_TOKEN", "AUTHENTIK_APPLY_TOKEN"),
+    ("TAILSCALE_PLAN_ID", "TAILSCALE_APPLY_ID"),
+    ("TAILSCALE_PLAN_SECRET", "TAILSCALE_APPLY_SECRET"),
+    ("OMADA_PLAN_USERNAME", "OMADA_APPLY_USERNAME"),
+    ("OMADA_PLAN_PASSWORD", "OMADA_APPLY_PASSWORD"),
+)
+
+
+def _load_script_module(name: str, path: Path) -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def require_private_session(
+    path: Path,
+    *,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+) -> Path:
+    """Require an absolute, owned, fresh, mode-0700 directory outside Git."""
+    if not path.is_absolute() or path.is_symlink():
+        raise ValueError("provider session must be an absolute, non-symlink path")
+    info = path.stat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+    ):
+        raise ValueError("provider session must be an owned mode-0700 directory")
+    current_time = time.time() if now is None else now
+    if not 0 <= current_time - info.st_mtime <= SESSION_MAX_AGE_SECONDS:
+        raise ValueError("provider session directory is not current")
+    if path.resolve().is_relative_to(repo_root.resolve()):
+        raise ValueError("provider session must remain outside Git")
+    return path
+
+
+def require_sops_age_key(path_value: str | None) -> Path:
+    """Require SOPS_AGE_KEY_FILE to be a regular, owned, mode-0600 file."""
+    if not path_value:
+        raise ValueError("SOPS_AGE_KEY_FILE is required")
+    path = Path(path_value)
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("SOPS age identity must be a regular file")
+    metadata = path.stat()
+    if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise ValueError("SOPS age identity must be owned by the controller user with mode 0600")
+    return path
+
+
+def require_unused_target(
+    path_value: str | None,
+    *,
+    label: str,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+) -> Path:
+    """Require an unused absolute path inside a valid private session directory."""
+    if not path_value:
+        raise ValueError(f"{label} is required")
+    target = Path(path_value)
+    if not target.is_absolute() or target.exists() or target.is_symlink():
+        raise ValueError(f"{label} must be an unused absolute path")
+    require_private_session(target.parent, repo_root=repo_root, now=now)
+    return target
+
+
+def write_private_json_exclusive(target: Path, payload: dict[str, Any]) -> None:
+    """Write a JSON document exclusively with mode 0600."""
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    target.chmod(0o600)
+
+
+def decrypt_sops_json(
+    path: Path,
+    age_key_file: Path,
+    *,
+    env: dict[str, str] | None = None,
+    sops_bin: str = "sops",
+) -> dict[str, Any]:
+    """Decrypt a SOPS file to parsed JSON without writing plaintext to disk."""
+    run_env = dict(os.environ if env is None else env)
+    run_env["SOPS_AGE_KEY_FILE"] = str(age_key_file)
+    result = subprocess.run(
+        [sops_bin, "--decrypt", "--output-type", "json", str(path)],
+        env=run_env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+def load_omada_domain(repo_root: Path = REPO_ROOT) -> dict[str, str]:
+    """Load the reviewed Omada endpoint, connect host, site, and network once."""
+    domain_file = repo_root / "infrastructure" / "tofu" / "omada" / "domain.auto.tfvars.json"
+    raw = json.loads(domain_file.read_text(encoding="utf-8")).get("omada_domain", {})
+    endpoint = raw.get("endpoint")
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise ValueError("Omada domain input lacks an HTTPS endpoint")
+    host = urlparse(endpoint).hostname
+    if not host:
+        raise ValueError("Omada domain endpoint lacks a hostname")
+    result = {"endpoint": endpoint, "host": host}
+    for key in ("site_name", "network_name"):
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip() or "\n" in value:
+            raise ValueError(f"invalid tracked Omada selector: {key}")
+        result[key] = value
+    return result
+
+
+def validate_authentik_client_secrets(data: Any, desired: dict[str, Any]) -> None:
+    if not isinstance(data, dict) or data.get("schemaVersion") != 2:
+        raise ValueError("invalid Authentik client-secrets schema version")
+    oauth = data.get("oauthProviders")
+    if not isinstance(oauth, dict) or sorted(oauth) != sorted(desired["oauthProviders"]):
+        raise ValueError("Authentik client-secrets OAuth provider keys do not match desired.json")
+    for key, entry in oauth.items():
+        if not isinstance(entry, dict) or set(entry) != {"client_secret"}:
+            raise ValueError(f"invalid OAuth client-secret shape for {key}")
+        secret = entry["client_secret"]
+        if not isinstance(secret, str):
+            raise ValueError(f"invalid OAuth client_secret type for {key}")
+        trimmed = secret.strip()
+        if not trimmed or trimmed == "REPLACE-DURING-BOOTSTRAP":
+            raise ValueError(f"missing or placeholder OAuth client_secret for {key}")
+    ldap = data.get("ldap")
+    if not isinstance(ldap, dict) or set(ldap) != {"bind_password", "certificate_private_key"}:
+        raise ValueError("invalid Authentik LDAP credential shape")
+    bind_password = ldap["bind_password"]
+    private_key = ldap["certificate_private_key"]
+    if not isinstance(bind_password, str) or len(bind_password.strip()) < 48:
+        raise ValueError("Authentik LDAP bind_password must be at least 48 non-whitespace characters")
+    if not isinstance(private_key, str) or not PEM_PRIVATE_KEY_RE.search(private_key):
+        raise ValueError("Authentik LDAP certificate_private_key must be a PEM private key")
+
+
+def validate_authentik_signing_keys(data: Any, desired: dict[str, Any]) -> None:
+    if not isinstance(data, dict) or data.get("schemaVersion") != 1:
+        raise ValueError("invalid Authentik signing-keys schema version")
+    certificates = data.get("certificates")
+    if not isinstance(certificates, dict) or sorted(certificates) != sorted(desired["signingCertificates"]):
+        raise ValueError("Authentik signing-keys certificate keys do not match desired.json")
+    for key, entry in certificates.items():
+        if not isinstance(entry, dict) or set(entry) != {"private_key"}:
+            raise ValueError(f"invalid signing key shape for {key}")
+        private_key = entry["private_key"]
+        if not isinstance(private_key, str) or not PEM_PRIVATE_KEY_RE.search(private_key):
+            raise ValueError(f"signing key for {key} must be a PEM private key")
+
+
+def build_servarr_inputs(production: dict[str, Any], clients: dict[str, Any], servarr: dict[str, Any]) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        f"{name.lower()}_api_key": production[f"{name}_API_KEY"] for name in SERVARR_KEYS
+    }
+    values.update(
+        {
+            "qbittorrent_username": clients["qbittorrent_username"],
+            "qbittorrent_password": clients["qbittorrent_password"],
+            "sabnzbd_api_key": clients["sabnzbd_api_key"],
+            "root_folders": servarr["root_folders"],
+            "indexer_secrets": servarr["indexers"],
+        }
+    )
+    if not all(values.values()):
+        raise ValueError("required provider input is empty")
+    return values
+
+
+def prepare_credentials(
+    env: dict[str, str],
+    *,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+) -> str:
+    session_value = env.get("HOME_LAB_PROVIDER_SESSION_DIR")
+    if not session_value:
+        raise ValueError("HOME_LAB_PROVIDER_SESSION_DIR must be the current run private temporary directory")
+    session = require_private_session(Path(session_value), repo_root=repo_root, now=now)
+    omada_url = load_omada_domain(repo_root)["endpoint"]
+    for name in CREDENTIAL_NAMES:
+        value = env.get(name, "")
+        if not value or "\n" in value or "\r" in value:
+            raise ValueError(f"missing or invalid provider environment variable: {name}")
+    for plan_name, apply_name in DISTINCT_CREDENTIAL_PAIRS:
+        if env[plan_name] == env[apply_name]:
+            raise ValueError(f"provider plan and apply identities must be distinct: {plan_name}, {apply_name}")
+    values = {
+        "plan": {
+            "AUTHENTIK_URL": AUTHENTIK_URL,
+            "AUTHENTIK_TOKEN": env["AUTHENTIK_PLAN_TOKEN"],
+            "TF_VAR_authentik_url": AUTHENTIK_URL,
+            "TF_VAR_authentik_token": env["AUTHENTIK_PLAN_TOKEN"],
+            "TF_VAR_authentik_enable_management": "true",
+            "TAILSCALE_OAUTH_CLIENT_ID": env["TAILSCALE_PLAN_ID"],
+            "TAILSCALE_OAUTH_CLIENT_SECRET": env["TAILSCALE_PLAN_SECRET"],
+            "TAILSCALE_TAILNET": "-",
+            "TF_VAR_tailscale_enable_management": "true",
+            "OMADA_URL": omada_url,
+            "OMADA_USERNAME": env["OMADA_PLAN_USERNAME"],
+            "OMADA_PASSWORD": env["OMADA_PLAN_PASSWORD"],
+            "TF_VAR_omada_enable_management": "true",
+        },
+        "apply": {
+            "AUTHENTIK_URL": AUTHENTIK_URL,
+            "AUTHENTIK_TOKEN": env["AUTHENTIK_APPLY_TOKEN"],
+            "TF_VAR_authentik_url": AUTHENTIK_URL,
+            "TF_VAR_authentik_token": env["AUTHENTIK_APPLY_TOKEN"],
+            "TF_VAR_authentik_enable_management": "true",
+            "TAILSCALE_OAUTH_CLIENT_ID": env["TAILSCALE_APPLY_ID"],
+            "TAILSCALE_OAUTH_CLIENT_SECRET": env["TAILSCALE_APPLY_SECRET"],
+            "TAILSCALE_TAILNET": "-",
+            "TF_VAR_tailscale_enable_management": "true",
+            "OMADA_URL": omada_url,
+            "OMADA_USERNAME": env["OMADA_APPLY_USERNAME"],
+            "OMADA_PASSWORD": env["OMADA_APPLY_PASSWORD"],
+            "TF_VAR_omada_enable_management": "true",
+        },
+    }
+    targets = [session / f"{capability}-credentials.json" for capability in values]
+    if any(target.exists() or target.is_symlink() for target in targets):
+        raise ValueError("provider session target already exists")
+    written: list[Path] = []
+    try:
+        for capability, additions in values.items():
+            target = session / f"{capability}-credentials.json"
+            write_private_json_exclusive(target, additions)
+            written.append(target)
+    except Exception:
+        for target in written:
+            target.unlink(missing_ok=True)
+        raise
+    return "local_provider_credentials=session_configured"
+
+
+def _default_authentik_readability(
+    url: str,
+    token: str,
+    desired: dict[str, Any],
+    repo_root: Path,
+) -> None:
+    checker = _load_script_module(
+        "check_authentik_secret_readability",
+        repo_root / "scripts" / "check-authentik-secret-readability.py",
+    )
+    checker.check(
+        url,
+        token,
+        (),
+        tuple(
+            (stage["pk"], stage["network_binding"], stage["geoip_binding"])
+            for stage in desired["userLoginStages"].values()
+        ),
+        desired["oauthProviders"],
+        desired["signingCertificates"],
+    )
+
+
+def prepare_authentik(
+    env: dict[str, str],
+    *,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+    sops_decryptor: Callable[[Path, Path], dict[str, Any]] | None = None,
+    readability_checker: Callable[[str, str, dict[str, Any], Path], None] | None = None,
+) -> str | None:
+    if env.get("TF_VAR_authentik_enable_management", "false") != "true":
+        return None
+    url = env.get("AUTHENTIK_URL", "")
+    token = env.get("AUTHENTIK_TOKEN", "")
+    if not url or not token:
+        raise ValueError("AUTHENTIK_URL and AUTHENTIK_TOKEN are required when Authentik management is enabled")
+    if url != AUTHENTIK_URL:
+        raise ValueError("AUTHENTIK_URL must match the reviewed Authentik endpoint")
+    age_key = require_sops_age_key(env.get("SOPS_AGE_KEY_FILE"))
+    client_target = require_unused_target(
+        env.get("TF_VAR_authentik_client_secrets_path"),
+        label="TF_VAR_authentik_client_secrets_path",
+        repo_root=repo_root,
+        now=now,
+    )
+    signing_target = require_unused_target(
+        env.get("TF_VAR_authentik_signing_keys_path"),
+        label="TF_VAR_authentik_signing_keys_path",
+        repo_root=repo_root,
+        now=now,
+    )
+    if client_target.resolve() == signing_target.resolve():
+        raise ValueError("Authentik client-secrets and signing-keys targets must be distinct")
+
+    desired = json.loads(
+        (repo_root / "infrastructure" / "tofu" / "authentik" / "desired.json").read_text(encoding="utf-8")
+    )
+    decrypt = (
+        (lambda p, k: decrypt_sops_json(p, k, env=env))
+        if sops_decryptor is None
+        else sops_decryptor
+    )
+    clients = decrypt(repo_root / "infrastructure" / "tofu" / "authentik" / "client-secrets.sops.json", age_key)
+    validate_authentik_client_secrets(clients, desired)
+    signers = decrypt(repo_root / "infrastructure" / "tofu" / "authentik" / "signing-keys.sops.json", age_key)
+    validate_authentik_signing_keys(signers, desired)
+
+    # Masked OAuth secrets or an unreadable signing key would propose false
+    # updates even when the SOPS values are already live. Refuse before writing.
+    check_readability = _default_authentik_readability if readability_checker is None else readability_checker
+    check_readability(url, token, desired, repo_root)
+
+    write_private_json_exclusive(client_target, clients)
+    try:
+        write_private_json_exclusive(signing_target, signers)
+    except Exception:
+        client_target.unlink(missing_ok=True)
+        raise
+    return None
+
+
+def _default_omada_export(
+    url: str,
+    connect_host: str,
+    username: str,
+    password: str,
+    site_name: str,
+    network_name: str,
+    repo_root: Path,
+) -> dict[str, Any]:
+    exporter = _load_script_module(
+        "export_omada_state",
+        repo_root / "scripts" / "export-omada-state.py",
+    )
+    client = exporter.Omada(url, connect_host, username, password)
+    return exporter.build_export(client, site_name, network_name)
+
+
+def prepare_omada(
+    env: dict[str, str],
+    *,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+    exporter: Callable[[str, str, str, str, str, str, Path], dict[str, Any]] | None = None,
+) -> str | None:
+    if env.get("TF_VAR_omada_enable_management", "false") != "true":
+        return None
+    domain = load_omada_domain(repo_root)
+    url = env.get("OMADA_URL", "")
+    username = env.get("OMADA_USERNAME", "")
+    password = env.get("OMADA_PASSWORD", "")
+    if not url or not username or not password:
+        raise ValueError("OMADA_URL, OMADA_USERNAME, and OMADA_PASSWORD are required when Omada management is enabled")
+    if url != domain["endpoint"]:
+        raise ValueError("OMADA_URL must match the reviewed Omada endpoint")
+    target = require_unused_target(
+        env.get("TF_VAR_omada_export_path"),
+        label="TF_VAR_omada_export_path",
+        repo_root=repo_root,
+        now=now,
+    )
+    run_export = _default_omada_export if exporter is None else exporter
+    export = run_export(
+        url,
+        domain["host"],
+        username,
+        password,
+        domain["site_name"],
+        domain["network_name"],
+        repo_root,
+    )
+    write_private_json_exclusive(target, export)
+    return (
+        "omada_export=created "
+        f"reservations={len(export['reservations'])} "
+        f"port_forwards={len(export['port_forwards'])} "
+        f"wireless_networks={len(export['wireless_networks'])}"
+    )
+
+
+def prepare_servarr(
+    env: dict[str, str],
+    *,
+    repo_root: Path = REPO_ROOT,
+    now: float | None = None,
+    sops_decryptor: Callable[[Path, Path], dict[str, Any]] | None = None,
+) -> str:
+    session_value = env.get("HOME_LAB_PROVIDER_SESSION_DIR")
+    if not session_value:
+        raise ValueError("HOME_LAB_PROVIDER_SESSION_DIR is required")
+    session = require_private_session(Path(session_value), repo_root=repo_root, now=now)
+    age_key = require_sops_age_key(env.get("SOPS_AGE_KEY_FILE"))
+    target = session / "servarr.auto.tfvars.json"
+    if target.exists() or target.is_symlink():
+        raise ValueError("provider session input already exists")
+    decrypt = (
+        (lambda p, k: decrypt_sops_json(p, k, env=env))
+        if sops_decryptor is None
+        else sops_decryptor
+    )
+    values = build_servarr_inputs(
+        decrypt(repo_root / "secrets" / "production.sops.yaml", age_key),
+        decrypt(repo_root / "secrets" / "download-clients.sops.yaml", age_key),
+        decrypt(repo_root / "secrets" / "servarr.sops.yaml", age_key),
+    )
+    write_private_json_exclusive(target, values)
+    return "servarr_provider_input=prepared"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Validate private provider sessions and prepare OpenTofu plan inputs.",
+    )
+    parser.add_argument(
+        "provider",
+        choices=("credentials", "authentik", "omada", "servarr"),
+        help="Preflight operation to run in the active private provider session",
+    )
+    args = parser.parse_args(argv)
+    old_umask = os.umask(0o077)
+    env = dict(os.environ)
+    try:
+        if args.provider == "credentials":
+            message = prepare_credentials(env)
+        elif args.provider == "authentik":
+            message = prepare_authentik(env)
+        elif args.provider == "omada":
+            message = prepare_omada(env)
+        else:
+            message = prepare_servarr(env)
+        if message:
+            print(message)
+        return 0
+    except SystemExit as exc:
+        if isinstance(exc.code, str) and exc.code:
+            print(exc.code, file=sys.stderr)
+        return exc.code if isinstance(exc.code, int) else 1
+    except (
+        KeyError,
+        OSError,
+        ValueError,
+        subprocess.CalledProcessError,
+        json.JSONDecodeError,
+        http.client.HTTPException,
+    ) as exc:
+        if args.provider == "servarr":
+            print("servarr_provider_input=refused", file=sys.stderr)
+        elif isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+            print(str(exc), file=sys.stderr)
+        else:
+            print(f"provider_preflight={args.provider} status=refused", file=sys.stderr)
+        return 1
+    finally:
+        os.umask(old_umask)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

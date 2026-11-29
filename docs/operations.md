@@ -40,7 +40,7 @@ python3 scripts/check-compose-with-sops.py
 ```
 
 For non-AWS providers, create a **new private session directory** and destroy it
-at the end of this run. `scripts/configure-local-provider-credentials` refuses
+at the end of this run. `scripts/provider-preflight credentials` refuses
 reused or durable targets. Do not carry its credential files between sessions:
 
 ```sh
@@ -49,7 +49,7 @@ provider_session=$(mktemp -d "${TMPDIR:-/tmp}/home-lab-provider.XXXXXXXX")
 chmod 0700 "$provider_session"
 trap 'rm -rf "$provider_session"' EXIT
 export HOME_LAB_PROVIDER_SESSION_DIR=$provider_session
-scripts/configure-local-provider-credentials
+scripts/provider-preflight credentials
 unset AUTHENTIK_PLAN_TOKEN AUTHENTIK_APPLY_TOKEN \
   TAILSCALE_PLAN_ID TAILSCALE_PLAN_SECRET TAILSCALE_APPLY_ID TAILSCALE_APPLY_SECRET \
   OMADA_PLAN_USERNAME OMADA_PLAN_PASSWORD OMADA_APPLY_USERNAME OMADA_APPLY_PASSWORD
@@ -234,7 +234,7 @@ TOFU_PLAN_CHDIR="$root" scripts/inspect-tofu-plan "$work/plan" "${policy_args[@]
 
 Use only a currently reviewed allowlist, never a standing migration waiver.
 An ordinary allowlist does **not** authorize deletion. For Omada, compare a
-fresh private export made with `scripts/prepare-omada-plan-input` against every
+fresh private export made with `scripts/provider-preflight omada` against every
 identity in the reviewed `desired.json`. Supply `TF_VAR_omada_export_path` as an
 unused path in the private session directory. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
 groups and gateway; its settings are not desired state. See the
@@ -387,7 +387,7 @@ ACLs when their objects disappear; those are not active grants or tracked state.
 Plan only after the owner has admitted the Git permissions profile. An Authentik
 view-only identity does not receive OAuth secrets, so a secret plan would otherwise
 propose false updates even if the encrypted value is already live. Protect the
-plan token as a mutating credential. `scripts/prepare-authentik-plan-input` checks all existing managed
+plan token as a mutating credential. `scripts/provider-preflight authentik` checks all existing managed
 OAuth secret reads and every owned signing-certificate private-key read without
 printing their values; it refuses a masked or inaccessible identity. It also
 checks live login-stage binding values that the pinned provider cannot read back.
@@ -621,7 +621,7 @@ require live qualification on the first separately approved activation.
 ### Download-client credential rotation and Arr provider ownership
 
 For the Servarr root, use the [documented one-key Arr provider exception](security.md#opentofu-state-and-plans): there is no separate read-only Arr API key. In a fresh private provider session, run
-`python3 scripts/prepare-servarr-variables.py` after supplying a protected
+`scripts/provider-preflight servarr` after supplying a protected
 `SOPS_AGE_KEY_FILE`, then pass `-var-file="$HOME_LAB_PROVIDER_SESSION_DIR/servarr.auto.tfvars.json"`
 to a saved Servarr plan. Protect the generated mode-0600 file, saved plan and
 remote state; never print their contents. Do not initialize a new state key

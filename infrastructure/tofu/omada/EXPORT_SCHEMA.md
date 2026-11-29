@@ -142,7 +142,7 @@ The required shape is shown with synthetic values:
 }
 ```
 
-[`scripts/prepare-omada-plan-input`](../../../scripts/prepare-omada-plan-input)
+[`scripts/provider-preflight omada`](../../../scripts/provider-preflight)
 creates this observation afresh. Keep the export unchanged at its saved-plan
 path until apply and verification finish: OpenTofu evaluates `file()` during
 saved-plan application, including refresh-only application. Destroy disposable
