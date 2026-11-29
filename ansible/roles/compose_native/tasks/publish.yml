@@ -81,6 +81,9 @@
   ansible.builtin.include_role:
     name: bookorbit
     tasks_from: prepare
+  vars:
+    bookorbit_expected_media_root: "{{ compose_native_production_secrets.MEDIA_PATH }}"
+    bookorbit_prepare_read_only: "{{ compose_native_automated | bool or compose_native_change_class != 'data' }}"
   when: "'bookorbit' in compose_native_new_services.stdout_lines"
 
 - name: Pull missing digest-pinned images after provisioning reviewed manual configuration
