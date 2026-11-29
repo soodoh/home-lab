@@ -165,47 +165,39 @@ class EnvironmentTests(unittest.TestCase):
                 "uchiyomi-x": {"client_id": "synthetic-uchiyomi-x"},
             }
         }
-        servarr = {"indexers": {"8": {"mamId": "synthetic-mam-token"}}}
-        return production, dotenv, oidc_secrets, oidc_desired, servarr
+        return production, dotenv, oidc_secrets, oidc_desired
 
     def test_projects_cross_authority_secrets_and_validates_invariants(self):
-        production, dotenv, oidc_secrets, oidc_desired, servarr = self._valid_fixture()
+        production, dotenv, oidc_secrets, oidc_desired = self._valid_fixture()
 
         result = module.project_credentials(
-            BINDINGS, production, dotenv, oidc_secrets, oidc_desired, servarr,
+            BINDINGS, production, dotenv, oidc_secrets, oidc_desired,
         )
         self.assertEqual(result["production_secrets"]["VAULTWARDEN_SSO_CLIENT_SECRET"], "s" * 64)
-        self.assertEqual(result["production_secrets"]["MAM_INITIAL_ID"], "synthetic-mam-token")
         self.assertIn("VAULTWARDEN_SSO_CLIENT_ID=synthetic-vw\n", result["environment"])
 
-        # Reject IPv6 WireGuard address, duplicate MAM key, and prefixed MAM token without echoing values.
+        # Reject IPv6 WireGuard address without echoing values.
         bad_wg = {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}
         with self.assertRaises(ValueError) as raised:
-            module.project_credentials(BINDINGS, bad_wg, dotenv, oidc_secrets, oidc_desired, servarr)
+            module.project_credentials(BINDINGS, bad_wg, dotenv, oidc_secrets, oidc_desired)
         self.assertNotIn("2a07", str(raised.exception))
-
-        with self.assertRaises(ValueError):
-            module.project_credentials(
-                BINDINGS, production, dotenv, oidc_secrets, oidc_desired,
-                {"indexers": {"8": {"mamId": "mam_id=secret"}}},
-            )
 
         for bad_cidr in ("10.2.0.2/255.255.255.255", "10.2.0.2/0.0.0.255", "10.2.0.2/33", "10.2.0.2/08"):
             with self.subTest(bad_cidr=bad_cidr):
                 with self.assertRaises(module.CredentialError) as raised:
                     module.project_credentials(
                         BINDINGS, {**production, "WIREGUARD_ADDRESSES": bad_cidr},
-                        dotenv, oidc_secrets, oidc_desired, servarr,
+                        dotenv, oidc_secrets, oidc_desired,
                     )
                 self.assertEqual(str(raised.exception), "invalid_wireguard_addresses")
 
         # Derived target keys must always refuse duplicate production definitions even without explicit forbidden list.
         custom_bindings = copy.deepcopy(BINDINGS)
-        custom_bindings["authorities"]["derived_files"]["MAM_INITIAL_ID"].pop("forbidden_production_keys")
+        custom_bindings["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = ["VAULTWARDEN_SSO_CLIENT_ID"]
         with self.assertRaises(module.CredentialError) as raised:
             module.project_credentials(
-                custom_bindings, {**production, "MAM_INITIAL_ID": "dup"},
-                dotenv, oidc_secrets, oidc_desired, servarr,
+                custom_bindings, {**production, "VAULTWARDEN_SSO_CLIENT_SECRET": "dup"},
+                dotenv, oidc_secrets, oidc_desired,
             )
         self.assertEqual(str(raised.exception), "duplicate_derived_authority")
 
@@ -214,7 +206,7 @@ class EnvironmentTests(unittest.TestCase):
         unvalidated_bindings["authorities"]["oidc"]["providers"] = ["uchiyomi", "uchiyomi-x"]
         with self.assertRaises(module.CredentialError) as raised:
             module.project_credentials(
-                unvalidated_bindings, production, dotenv, oidc_secrets, oidc_desired, servarr,
+                unvalidated_bindings, production, dotenv, oidc_secrets, oidc_desired,
             )
         self.assertEqual(str(raised.exception), "unvalidated_oidc_provider")
 
@@ -223,7 +215,7 @@ class EnvironmentTests(unittest.TestCase):
         env_only_unvalidated["authorities"]["derived_files"].pop("VAULTWARDEN_SSO_CLIENT_SECRET")
         with self.assertRaises(module.CredentialError) as raised:
             module.project_credentials(
-                env_only_unvalidated, production, dotenv, oidc_secrets, oidc_desired, servarr,
+                env_only_unvalidated, production, dotenv, oidc_secrets, oidc_desired,
             )
         self.assertEqual(str(raised.exception), "unvalidated_oidc_provider")
 
@@ -236,18 +228,17 @@ class EnvironmentTests(unittest.TestCase):
                     module.project_credentials(
                         bad_schema_bindings, production, dotenv,
                         {**oidc_secrets, "schemaVersion": 1 if bad_schema is True else bad_schema},
-                        oidc_desired, servarr,
+                        oidc_desired,
                     )
                 self.assertEqual(str(raised.exception), "invalid_oidc_schema_version")
 
         # Non-mapping inputs (e.g. empty YAML -> None, list, scalar) fail closed as CredentialError, never AttributeError.
         for bad_value in (None, [], "synthetic-secret"):
             for args in (
-                (bad_value, production, dotenv, oidc_secrets, oidc_desired, servarr),
-                (BINDINGS, bad_value, dotenv, oidc_secrets, oidc_desired, servarr),
-                (BINDINGS, production, dotenv, bad_value, oidc_desired, servarr),
-                (BINDINGS, production, dotenv, oidc_secrets, bad_value, servarr),
-                (BINDINGS, production, dotenv, oidc_secrets, oidc_desired, bad_value),
+                (bad_value, production, dotenv, oidc_secrets, oidc_desired),
+                (BINDINGS, bad_value, dotenv, oidc_secrets, oidc_desired),
+                (BINDINGS, production, dotenv, bad_value, oidc_desired),
+                (BINDINGS, production, dotenv, oidc_secrets, bad_value),
             ):
                 with self.assertRaises(module.CredentialError) as raised:
                     module.project_credentials(*args)
@@ -263,45 +254,45 @@ class EnvironmentTests(unittest.TestCase):
         bad_forbidden = copy.deepcopy(BINDINGS)
         bad_forbidden["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = "VAULTWARDEN_SSO_CLIENT_SECRET"
         with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_forbidden, production, dotenv, oidc_secrets, oidc_desired, servarr)
+            module.project_credentials(bad_forbidden, production, dotenv, oidc_secrets, oidc_desired)
         self.assertEqual(str(raised.exception), "invalid_oidc_binding")
 
         bad_derived_forbidden = copy.deepcopy(BINDINGS)
-        bad_derived_forbidden["authorities"]["derived_files"]["MAM_INITIAL_ID"]["forbidden_production_keys"] = "MAM_ID"
+        bad_derived_forbidden["authorities"]["derived_files"]["VAULTWARDEN_SSO_CLIENT_SECRET"]["forbidden_production_keys"] = "OTHER_KEY"
         with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_derived_forbidden, {**production, "MAM_ID": "dup"}, dotenv, oidc_secrets, oidc_desired, servarr)
+            module.project_credentials(bad_derived_forbidden, {**production, "OTHER_KEY": "dup"}, dotenv, oidc_secrets, oidc_desired)
         self.assertEqual(str(raised.exception), "invalid_credential_input")
 
         # Derived OIDC files must reference validated client_secret, never arbitrary fields.
         bad_oidc_field = copy.deepcopy(BINDINGS)
         bad_oidc_field["authorities"]["derived_files"]["VAULTWARDEN_SSO_CLIENT_SECRET"]["field"] = "other_field"
         with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_oidc_field, production, dotenv, oidc_secrets, oidc_desired, servarr)
+            module.project_credentials(bad_oidc_field, production, dotenv, oidc_secrets, oidc_desired)
         self.assertEqual(str(raised.exception), "invalid_derived_secret")
 
         # Missing nested keys fail closed as CredentialError, never raw KeyError.
         missing_provider = copy.deepcopy(oidc_secrets)
         missing_provider["oauthProviders"].pop("47")
         with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(BINDINGS, production, dotenv, missing_provider, oidc_desired, servarr)
+            module.project_credentials(BINDINGS, production, dotenv, missing_provider, oidc_desired)
         self.assertEqual(str(raised.exception), "invalid_oidc_client_secret")
 
     def test_ansible_filter_plugin_projects_and_sanitizes_failures(self):
         plugin, filter_error = _load_filter_plugin()
         project = plugin.FilterModule().filters()["compose_project_credentials"]
-        production, dotenv, oidc_secrets, oidc_desired, servarr = self._valid_fixture()
+        production, dotenv, oidc_secrets, oidc_desired = self._valid_fixture()
 
-        projected = project(BINDINGS, production, dotenv, oidc_secrets, oidc_desired, servarr)
-        self.assertEqual(projected["production_secrets"]["MAM_INITIAL_ID"], "synthetic-mam-token")
+        projected = project(BINDINGS, production, dotenv, oidc_secrets, oidc_desired)
+        self.assertEqual(projected["production_secrets"]["VAULTWARDEN_SSO_CLIENT_SECRET"], "s" * 64)
         self.assertIn("VAULTWARDEN_SSO_CLIENT_ID=synthetic-vw\n", projected["environment"])
 
         with self.assertRaises(filter_error) as raised:
-            project(BINDINGS, None, dotenv, oidc_secrets, oidc_desired, servarr)
+            project(BINDINGS, None, dotenv, oidc_secrets, oidc_desired)
         self.assertEqual(str(raised.exception), "compose_credentials=refused reason=invalid_credential_input")
 
         with self.assertRaises(filter_error) as raised:
             project(BINDINGS, {**production, "WIREGUARD_ADDRESSES": "2a07:b944::2:2/128"},
-                    dotenv, oidc_secrets, oidc_desired, servarr)
+                    dotenv, oidc_secrets, oidc_desired)
         self.assertEqual(str(raised.exception), "compose_credentials=refused reason=invalid_wireguard_addresses")
         self.assertNotIn("2a07", str(raised.exception))
 

@@ -21,28 +21,12 @@ resource "prowlarr_indexer" "iptorrents" {
   ]
 }
 
-resource "prowlarr_indexer" "myanonamouse" {
-  name            = "MyAnonamouse"
-  implementation  = "MyAnonamouse"
-  config_contract = "MyAnonamouseSettings"
-  protocol        = "torrent"
-  app_profile_id  = 1
-  enable          = true
-  priority        = 3
-  redirect        = false
-  tags            = [5]
-  fields = [
-    { name = "baseUrl", text_value = var.indexer_secrets["8"].baseUrl },
-    { name = "mamId", text_value = var.indexer_secrets["8"].mamId },
-    { name = "searchLanguages", set_value = [] },
-    { name = "searchType", number_value = 0 },
-    { name = "searchInDescription", bool_value = false },
-    { name = "searchInSeries", bool_value = false },
-    { name = "searchInFilenames", bool_value = false },
-    { name = "useFreeleechWedge", bool_value = false },
-    { name = "baseSettings.limitsUnit", number_value = 0 },
-    { name = "torrentBaseSettings.preferMagnetUrl", bool_value = false },
-  ]
+removed {
+  from = prowlarr_indexer.myanonamouse
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "prowlarr_indexer" "nyaa" {
@@ -92,10 +76,6 @@ resource "prowlarr_indexer" "nzbgeek" {
 import {
   to = prowlarr_indexer.iptorrents
   id = "5"
-}
-import {
-  to = prowlarr_indexer.myanonamouse
-  id = "8"
 }
 import {
   to = prowlarr_indexer.nyaa

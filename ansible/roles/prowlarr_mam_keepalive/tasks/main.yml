@@ -1,0 +1,116 @@
+---
+- name: Validate native Prowlarr MAM keepalive policy
+  ansible.builtin.assert:
+    that:
+      - prowlarr_mam_keepalive_helper_path == '/usr/local/libexec/home-lab-prowlarr-mam-keepalive'
+      - prowlarr_mam_keepalive_service == 'home-lab-prowlarr-mam-keepalive.service'
+      - prowlarr_mam_keepalive_timer == 'home-lab-prowlarr-mam-keepalive.timer'
+      - prowlarr_mam_keepalive_url is match('^https://[A-Za-z0-9.-]+$')
+      - prowlarr_mam_keepalive_api_key_file == '/etc/docker-compose/credentials/prowlarr-api-key'
+      - prowlarr_mam_keepalive_calendar is match('^[A-Za-z0-9*,.:/ -]+$')
+      - prowlarr_mam_keepalive_randomized_delay is match('^[0-9]+[smhd]$')
+    fail_msg: Native Prowlarr MAM keepalive policy is incomplete or unsafe.
+
+- name: Install native Prowlarr MAM keepalive helper
+  ansible.builtin.copy:
+    src: prowlarr-mam-keepalive.py
+    dest: "{{ prowlarr_mam_keepalive_helper_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install native Prowlarr MAM keepalive service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ prowlarr_mam_keepalive_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Keep Prowlarr MyAnonamouse session cookie refreshed
+      After=network-online.target docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=2min
+      DynamicUser=true
+      LoadCredential=prowlarr_api_key:{{ prowlarr_mam_keepalive_api_key_file }}
+      Environment=PROWLARR_URL={{ prowlarr_mam_keepalive_url }}
+      ExecStart={{ prowlarr_mam_keepalive_helper_path }}
+      UMask=0077
+      NoNewPrivileges=true
+      PrivateTmp=true
+      PrivateDevices=true
+      ProtectSystem=strict
+      ProtectHome=true
+      CapabilityBoundingSet=
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+  become: true
+  register: prowlarr_mam_keepalive_service_definition
+
+- name: Install native Prowlarr MAM keepalive timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ prowlarr_mam_keepalive_timer }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Schedule periodic Prowlarr MyAnonamouse session refresh
+
+      [Timer]
+      OnCalendar={{ prowlarr_mam_keepalive_calendar }}
+      RandomizedDelaySec={{ prowlarr_mam_keepalive_randomized_delay }}
+      Persistent=true
+      Unit={{ prowlarr_mam_keepalive_service }}
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  register: prowlarr_mam_keepalive_timer_definition
+
+- name: Inspect native Prowlarr MAM keepalive timer state
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/systemctl
+      - show
+      - --property=LoadState
+      - --property=ActiveState
+      - --property=UnitFileState
+      - "{{ prowlarr_mam_keepalive_timer }}"
+  become: true
+  register: prowlarr_mam_keepalive_timer_state
+  changed_when: false
+  check_mode: false
+
+- name: Report native Prowlarr MAM keepalive activation drift in check mode
+  ansible.builtin.debug:
+    msg: The native Prowlarr MAM keepalive timer will be reloaded, enabled, and started.
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - >-
+      prowlarr_mam_keepalive_service_definition.changed or
+      prowlarr_mam_keepalive_timer_definition.changed or
+      prowlarr_mam_keepalive_timer_state.stdout_lines | sort !=
+      ['ActiveState=active', 'LoadState=loaded', 'UnitFileState=enabled']
+
+- name: Reload systemd after native Prowlarr MAM keepalive definition changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  become: true
+  when:
+    - not ansible_check_mode
+    - >-
+      prowlarr_mam_keepalive_service_definition.changed or
+      prowlarr_mam_keepalive_timer_definition.changed
+
+- name: Enable and start the native Prowlarr MAM keepalive timer
+  ansible.builtin.systemd_service:
+    name: "{{ prowlarr_mam_keepalive_timer }}"
+    enabled: true
+    state: started
+  become: true
+  when: not ansible_check_mode

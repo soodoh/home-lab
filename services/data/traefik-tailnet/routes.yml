@@ -43,6 +43,14 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    mousehole:
+      rule: "Host(`mousehole.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     # Provider access is limited to native API paths; UI routes remain public/Authentik-owned.
     sonarr-api:
       rule: "Host(`sonarr.ts.diloreto.com`) && (Path(`/api/v3`) || PathPrefix(`/api/v3/`))"

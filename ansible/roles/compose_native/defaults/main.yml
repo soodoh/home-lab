@@ -11,6 +11,7 @@ compose_native_source_archive_path: /var/lib/docker-compose/source.tar
 compose_native_source_candidate_path: /var/lib/docker-compose/source-candidate.tar
 compose_native_artifact_identity_path: /var/lib/docker-compose/current-artifact.sha256
 compose_native_runtime_env_path: /etc/docker-compose/production.env
+compose_native_credentials_dir: /etc/docker-compose/credentials
 compose_native_apply_lock_path: /var/lib/iac-ansible-production.lock
 compose_native_post_change_capture_cutoff_path: /var/lib/home-lab-restic/require-post-change-capture
 compose_native_expected_service_count: 0
@@ -25,7 +26,6 @@ compose_native_apply_operation: compose-native-deploy
 compose_native_sops_file: "{{ compose_native_controller_root }}/secrets/production.sops.yaml"
 compose_native_authentik_sops_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 compose_native_authentik_desired_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/desired.json"
-compose_native_servarr_sops_file: "{{ compose_native_controller_root }}/secrets/servarr.sops.yaml"
 compose_native_cli_proxy_sops_file: "{{ compose_native_controller_root }}/secrets/cli-proxy-api.sops.yaml"
 compose_native_cli_proxy_config_path: /etc/docker-compose/credentials/cli-proxy-api-config.yaml
 compose_native_sops_binary: sops
@@ -39,6 +39,7 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/bookorbit-media/books, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/bookorbit-postgres, kind: directory, uid: 999, gid: 999, mode: '0700'}
   - {path: /srv/home-lab-state/shelfmark-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
+  - {path: /srv/home-lab-state/mousehole-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/mindwtr-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi/data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
@@ -65,7 +66,6 @@ compose_native_source_paths:
   - services
   - secrets/production.sops.yaml
   - secrets/download-clients.sops.yaml
-  - secrets/servarr.sops.yaml
   - secrets/cli-proxy-api.sops.yaml
   - infrastructure/tofu/authentik/client-secrets.sops.json
   - infrastructure/tofu/authentik/desired.json

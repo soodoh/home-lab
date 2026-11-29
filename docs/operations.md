@@ -673,48 +673,43 @@ A country filter does not guarantee that a replacement exit belongs to the
 ASN permitted by the MAM session.
 
 The port-forward hook validates the assigned port, waits boundedly for
-qBittorrent, updates its native listening port and verifies API readback before
-calling the MAM dynamic-seedbox endpoint. Any port-update or verification failure
-stops the hook without a MAM request. Test this behavior with
-`python3 scripts/test-gluetun-hooks.py`; session/cooldown behavior remains covered
-by `python3 scripts/test-mam-seedbox.py`. Cooldown workers send classified retry
-outcomes directly to the container's stdout/stderr, not the foreground hook's
-short-lived output pipes. Check `docker logs gluetun` for retry completion; a
-scheduled-retry message alone does not prove the MAM update succeeded.
+qBittorrent, updates its native listening port and verifies API readback.
+Test this behavior with `python3 scripts/test-gluetun-hooks.py`.
 
 After a transport or server change, independently test the VPN **outbound** IP
-and assigned port from outside the VPN, verify the MAM hook outcome and check
-MAM after the next permitted tracker announce/recheck. A NAT-PMP allocation or
-a successful MAM session update is not proof of connectability. If the provider
-forwards on a different IP, do not hardcode that address or assume MAM accepts
-an announce-IP override. Changing the VPN transport is a candidate remedy that
-requires the same live verification. Never repeatedly rotate exits or bypass
-MAM's IP-change cooldown to obtain a passing check.
+and assigned port from outside the VPN, verify Mousehole's dynamic seedbox
+status at `https://mousehole.ts.diloreto.com` and check MAM after the next
+permitted tracker announce/recheck. A NAT-PMP allocation or a successful MAM
+session update is not proof of connectability. If the provider forwards on a
+different IP, do not hardcode that address or assume MAM accepts an announce-IP
+override. Changing the VPN transport is a candidate remedy that requires the
+same live verification. Never repeatedly rotate exits or bypass MAM's IP-change
+cooldown to obtain a passing check.
 
-### MAM session bootstrap and rotation
+### MAM sessions (Mousehole and Prowlarr)
 
-`secrets/servarr.sops.yaml` owns the initial MAM session ID at
-`indexers["8"].mamId` for both consumers. Create a replacement session under
-MAM Preferences → Security for the current VPN exit IP/ASN, permitting dynamic
-seedbox IP updates, then edit only this field with SOPS. Store the raw ID, not
-`mam_id=...`. Never put it in shell history or print decrypted content.
+Mousehole (`https://mousehole.ts.diloreto.com`, tailnet-only behind Authentik
+`App Operators` SSO) and Prowlarr each own a **separate** UI-managed MAM session
+persisted in Restic-backed state (`/srv/home-lab-state/mousehole-data` and
+`/srv/home-lab-state/prowlarr-data`). Neither session is stored in SOPS or
+converged by OpenTofu/Ansible.
 
-After reviewed committed source and fresh host/Compose/backup admission, prepare
-a private Servarr saved plan using this SOPS revision. Review the complete plan,
-including the enabled MAM indexer. Separately approve Compose convergence to
-install Gluetun's protected bootstrap file, and separately approve the reviewed
-Servarr apply to update Prowlarr. These are sequential, not atomic. Verify the MAM
-hook succeeds without printing cookies, run Prowlarr's native indexer test, and
-require a fresh no-op Servarr plan before declaring rotation complete.
-
-Gluetun bootstraps a missing jar or changed initial ID on its next port-forward
-hook, atomically publishing only a successful response with a session cookie.
-Unchanged initial IDs preserve refreshed cookies across restarts. An explicit
-session rejection permits one retry with the initial ID; network errors and
-cooldowns do not. Persistent rejection requires replacing the SOPS ID, not
-clearing the jar or retrying an expired credential indefinitely. Prowlarr retains
-its native cookie refresh behavior; no runtime cookie synchronization or SOPS
-write-back is performed. Bootstrap delivery is not proof of live MAM validity.
+- **Mousehole:** Create an ASN-locked session in MAM Preferences → Security with
+  **Allow session to set dynamic seedbox IP** enabled, and paste it into
+  Mousehole's UI. Mousehole periodically polls MAM's dynamic seedbox API to
+  register VPN IP changes and keep its own cookie refreshed. Mousehole must
+  share `service:gluetun` to observe and register the VPN exit IP; containers on
+  Gluetun's networks are an accepted lateral trust boundary while
+  `MOUSEHOLE_INSECURE_ALLOW_NO_AUTH=true` is used behind Authentik SSO (native
+  `MOUSEHOLE_AUTH_PASSWORD_FILE` can be enabled if double authentication is
+  later desired).
+- **Prowlarr:** Create a separate ASN-locked session in MAM Preferences →
+  Security (dynamic seedbox permission not required) and paste it into
+  Prowlarr's MyAnonamouse indexer UI. The `home-lab-prowlarr-mam-keepalive.timer`
+  systemd timer runs confined under `DynamicUser=true` and systemd
+  `LoadCredential=` and refreshes Prowlarr's cached cookie twice weekly via a
+  lightweight empty-query Prowlarr search (never `/test`, which clears cached
+  cookies). Test its behavior with `python3 scripts/test-prowlarr-mam-keepalive.py`.
 
 ### Independently owned AWS identities
 

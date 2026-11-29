@@ -67,7 +67,7 @@ test('private Compose ingress publishes only tailnet TCP on a bridge', () => {
 });
 
 test('the private router allowlist has no catch-all backend or public routes', () => {
-  const expected = { omada: 'omada', llm: 'cli-proxy-api', proxmox: 'proxmox', zwave: 'authentik' };
+  const expected = { omada: 'omada', llm: 'cli-proxy-api', proxmox: 'proxmox', zwave: 'authentik', mousehole: 'authentik' };
   const apiRoutes = { 'sonarr-api': 'v3', 'radarr-api': 'v3', 'prowlarr-api': 'v1' };
   assert.deepEqual(Object.keys(routes.routers).sort(), [...Object.keys(expected), ...Object.keys(apiRoutes), 'uchiyomi-x'].sort());
   for (const [name, service] of Object.entries(expected)) {

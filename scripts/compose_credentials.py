@@ -18,7 +18,6 @@ CLIENT_SECRET = re.compile(r"^[A-Za-z0-9_-]{48,}$")
 WIREGUARD_KEY = re.compile(r"^[A-Za-z0-9+/]{43}=$")
 AWS_ACCESS_KEY = re.compile(r"^[A-Z0-9]+$")
 AWS_SECRET_KEY = re.compile(r"^[A-Za-z0-9/+=]+$")
-ASCII_TOKEN = re.compile(r"^[!-~]+$")
 
 
 class CredentialError(ValueError):
@@ -222,7 +221,6 @@ def _project_derived_files(
     production_secrets: dict[str, Any],
     validated_oidc_providers: set[str],
     secret_oauth: dict[str, Any],
-    servarr_secrets: dict[str, Any],
 ) -> dict[str, Any]:
     projected = dict(production_secrets)
     derived_files = _require_mapping(_require_key(authorities, "derived_files"))
@@ -248,19 +246,6 @@ def _project_derived_files(
                 _require_key(secret_oauth[provider_id], field, "invalid_derived_secret"),
                 "invalid_derived_secret",
             )
-        elif authority == "servarr":
-            indexers = _require_mapping(_require_key(servarr_secrets, "indexers", "invalid_derived_secret"), "invalid_derived_secret")
-            indexer_key = _require_string(_require_key(spec, "indexer", "invalid_derived_secret"), "invalid_derived_secret")
-            field = _require_string(_require_key(spec, "field", "invalid_derived_secret"), "invalid_derived_secret")
-            indexer = _require_mapping(_require_key(indexers, indexer_key, "invalid_derived_secret"), "invalid_derived_secret")
-            value = _require_string(_require_key(indexer, field, "invalid_derived_secret"), "invalid_derived_secret")
-            if ASCII_TOKEN.fullmatch(value) is None or any(ch in value for ch in "\r\n\x00"):
-                raise CredentialError("invalid_servarr_secret")
-            prefix = spec.get("forbidden_prefix")
-            if prefix is not None:
-                prefix = _require_string(prefix, "invalid_credential_input")
-                if prefix and value.startswith(prefix):
-                    raise CredentialError("invalid_servarr_secret_prefix")
         else:
             raise CredentialError("unknown_credential_authority")
         projected[target_key] = value
@@ -291,14 +276,12 @@ def project_credentials(
     production_dotenv: str,
     oidc_secrets: dict[str, Any],
     oidc_desired: dict[str, Any],
-    servarr_secrets: dict[str, Any],
 ) -> dict[str, Any]:
     """Validate all cross-authority bindings and project runtime secrets + env."""
     bindings = _require_mapping(bindings)
     production_secrets = _require_mapping(production_secrets)
     oidc_secrets = _require_mapping(oidc_secrets)
     oidc_desired = _require_mapping(oidc_desired)
-    servarr_secrets = _require_mapping(servarr_secrets)
 
     authorities = _require_mapping(_require_key(bindings, "authorities"))
     validated_oidc_providers, secret_oauth = _validate_oidc(
@@ -312,7 +295,7 @@ def project_credentials(
     _validate_aws(authorities, production_secrets)
     _validate_wireguard(authorities, production_secrets)
     projected = _project_derived_files(
-        authorities, production_secrets, validated_oidc_providers, secret_oauth, servarr_secrets,
+        authorities, production_secrets, validated_oidc_providers, secret_oauth,
     )
     _validate_raw_files(bindings, projected)
     environment = render_environment(production_dotenv, bindings, oidc_desired)

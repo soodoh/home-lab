@@ -70,7 +70,7 @@
           loop:
             - {path: "{{ compose_native_deployment_root }}", mode: "0755"}
             - {path: /etc/docker-compose, mode: "0700"}
-            - {path: /etc/docker-compose/credentials, mode: "0700"}
+            - {path: "{{ compose_native_credentials_dir }}", mode: "0700"}
             - {path: /var/lib/docker-compose, mode: "0711"}
 
         - name: Transfer the committed source archive
@@ -180,7 +180,6 @@
         compose_native_projected_credentials: {}
         compose_native_projected_environment: ''
         compose_native_oidc_secrets: {}
-        compose_native_servarr_secrets: {}
         compose_native_cli_proxy_secrets: {}
         compose_native_raw_credentials: {}
         compose_native_structured_credentials: {}
