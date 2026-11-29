@@ -2,15 +2,19 @@
 """Offline OIDC plan-policy fixtures; no provider, backend or credentials used."""
 
 from copy import deepcopy
+import importlib.util
 import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("inspect_plan", ROOT / "inspect-plan.py")
+assert SPEC and SPEC.loader
+POLICY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(POLICY)
 OIDC_TYPE = "aws_iam_openid_connect_provider"
 
 
@@ -101,16 +105,18 @@ class OidcSourceTests(unittest.TestCase):
 
 class OidcPlanTests(unittest.TestCase):
     def inspect(self, plan, allowed=True, mode="normal"):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "plan.json").write_text(json.dumps(plan))
-            # Deliberately allow every address: OIDC must not be overridable here.
-            (path / "allow.txt").write_text("\n".join(addresses(plan)) + "\n")
-            command = [sys.executable, "-B", "-E", "-s", "-S",
-                       str(ROOT / "inspect-plan.py"), str(path / "plan.json"), "--mode", mode]
-            if allowed:
-                command += ["--allow-change-file", str(path / "allow.txt")]
-            return subprocess.run(command, capture_output=True, text=True, timeout=10)
+        # Deliberately allow every address: OIDC must not be overridable here.
+        result = POLICY.evaluate_plan(
+            plan,
+            mode=mode,
+            allow_entries=set(addresses(plan)) if allowed else set(),
+        )
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=0 if result.ok else 1,
+            stdout=result.message + "\n" if result.ok else "",
+            stderr="\n".join(f"DENY: {f}" for f in result.failures) + ("\n" if result.failures else ""),
+        )
 
     def assert_denied(self, plan, **kwargs):
         result = self.inspect(plan, **kwargs)

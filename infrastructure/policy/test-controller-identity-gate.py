@@ -2,6 +2,7 @@
 """Synthetic plan-admission tests, not IAM evaluation or live provider validation."""
 
 from copy import deepcopy
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,10 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("inspect_plan", ROOT / "inspect-plan.py")
+assert SPEC and SPEC.loader
+POLICY = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(POLICY)
 MODES = ("normal", "vm-start-prerequisite")
 TYPES = ("aws_iam_role", "aws_iam_policy", "aws_iam_role_policy_attachment",
          "aws_iam_user", "aws_iam_user_policy", "aws_iam_access_key", "aws_iam_group",
@@ -38,25 +43,44 @@ class ControllerIdentityGateTests(unittest.TestCase):
         if mode == "vm-start-prerequisite" and isinstance(plan, dict) and isinstance(plan.get("resource_changes", []), list):
             vm = json.loads((ROOT / "fixtures/vm-start-prerequisite.json").read_text())
             plan.setdefault("resource_changes", []).extend(vm["resource_changes"])
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "plan.json").write_text(json.dumps(plan) if raw is None else raw)
+
+        def addresses(value):
+            if isinstance(value, dict):
+                if isinstance(value.get("address"), str):
+                    yield value["address"]
+                for child in value.values():
+                    yield from addresses(child)
+            elif isinstance(value, list):
+                for child in value:
+                    yield from addresses(child)
+
+        if raw is not None:
+            args = POLICY.build_parser(require_plan_json=False).parse_args(["--mode", mode])
+            result = POLICY.inspect_plan_text(raw, args)
+        else:
             # Broad allowlist is intentionally not an identity authority boundary.
-            def addresses(value):
-                if isinstance(value, dict):
-                    if isinstance(value.get("address"), str):
-                        yield value["address"]
-                    for child in value.values():
-                        yield from addresses(child)
-                elif isinstance(value, list):
-                    for child in value:
-                        yield from addresses(child)
-            (path / "allow.txt").write_text("\n".join(addresses(plan)) + "\n")
-            args = [sys.executable, "-B", "-E", "-s", "-S", str(ROOT / "inspect-plan.py"),
-                    str(path / "plan.json"), "--mode", mode]
-            if allow:
-                args += ["--allow-change-file", str(path / "allow.txt")]
-            return subprocess.run(args, text=True, capture_output=True, timeout=10)
+            result = POLICY.evaluate_plan(
+                plan,
+                mode=mode,
+                allow_entries=set(addresses(plan)) if allow else set(),
+            )
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=0 if result.ok else 1,
+            stdout=result.message + "\n" if result.ok else "",
+            stderr="\n".join(f"DENY: {f}" for f in result.failures) + ("\n" if result.failures else ""),
+        )
+
+    def test_cli_stdlib_only_smoke(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            path.write_text(json.dumps({"resource_changes": [resource("aws_iam_role", ["update"])]}))
+            result = subprocess.run(
+                [sys.executable, "-B", "-E", "-s", "-S", str(ROOT / "inspect-plan.py"), str(path)],
+                text=True, capture_output=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("owner intervention required", result.stderr)
 
     def check(self, plan, denied=True, diagnostic="owner intervention required", allow=True):
         for mode in MODES:

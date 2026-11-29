@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Behavior tests for independent access ownership and native snippet adoption."""
 from copy import deepcopy
+import importlib.util
 import json
-import os
 from pathlib import Path
 import subprocess
-import sys
-import tempfile
 import unittest
 
 POLICY = Path(__file__).with_name("inspect-plan.py")
+SPEC = importlib.util.spec_from_file_location("inspect_plan", POLICY)
+assert SPEC and SPEC.loader
+INSPECTOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(INSPECTOR)
 DIGEST = "a" * 64
 ACCESS_TYPES = (
     "proxmox_acl", "proxmox_virtual_environment_acl",
@@ -28,20 +30,30 @@ def resource(kind, actions=None):
 
 class ProxmoxOwnershipTests(unittest.TestCase):
     def inspect(self, plan, root="proxmox", mode="normal", allow=None, approval=None):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "plan.json").write_text(json.dumps(plan))
-            args = [sys.executable, str(POLICY), str(path / "plan.json"),
-                    "--plan-root", root, "--mode", mode]
-            if allow is not None:
-                (path / "allow").write_text("\n".join(allow) + "\n")
-                args += ["--allow-change-file", str(path / "allow")]
-            if approval is not None:
-                (path / "approval.json").write_text(json.dumps(approval))
-                os.chmod(path / "approval.json", 0o600)
-                args += ["--approve-deletion-file", str(path / "approval.json"),
-                         "--saved-plan-sha256", DIGEST]
-            return subprocess.run(args, capture_output=True, text=True, check=False)
+        allow_entries, import_only = INSPECTOR.parse_allow_entries("\n".join(allow or ()))
+        result = INSPECTOR.evaluate_plan(
+            plan,
+            mode=mode,
+            plan_root=root,
+            saved_plan_sha256=DIGEST if approval is not None else None,
+            allow_entries=allow_entries,
+            import_only_entries=import_only,
+            deletion_approval=approval,
+        )
+        return subprocess.CompletedProcess(
+            args=[],
+            returncode=0 if result.ok else 1,
+            stdout=result.message + "\n" if result.ok else "",
+            stderr="\n".join(f"DENY: {f}" for f in result.failures) + ("\n" if result.failures else ""),
+        )
+
+    def test_resolve_plan_root_maps_only_policy_significant_roots(self):
+        tofu = POLICY.parents[1] / "tofu"
+        self.assertEqual(INSPECTOR.resolve_plan_root(tofu / "proxmox"), "proxmox")
+        self.assertEqual(INSPECTOR.resolve_plan_root(tofu / "proxmox-access"), "proxmox-access")
+        self.assertEqual(INSPECTOR.resolve_plan_root(tofu / "aws-foundation"), "aws-foundation")
+        self.assertEqual(INSPECTOR.resolve_plan_root(tofu / "authentik"), "unknown")
+        self.assertEqual(INSPECTOR.resolve_plan_root(None), "unknown")
 
     def test_access_ownership_cannot_be_allowlisted_into_normal_automation(self):
         for kind in ACCESS_TYPES:

@@ -1,48 +1,74 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+"""Inspect a saved OpenTofu plan without writing or printing plan JSON."""
 
-if (($# < 1)); then
-  echo "usage: $0 <saved-plan> [policy arguments...]" >&2
-  exit 64
-fi
+from __future__ import annotations
 
-repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-plan=$1
-plan="$(cd "$(dirname "$plan")" && pwd)/$(basename "$plan")"
-shift
-tofu_chdir=${TOFU_PLAN_CHDIR:-}
-umask 077
-json=$(mktemp)
-chmod 0600 "$json"
-trap 'rm -f "$json"' EXIT
-
-if [[ -n $tofu_chdir ]]; then
-  tofu -chdir="$tofu_chdir" show -json "$plan" >"$json"
-else
-  tofu show -json "$plan" >"$json"
-fi
-# The approval is bound to these exact saved-plan bytes, not an address that can
-# be reused for a future, different plan. Do not print the plan or its JSON.
-plan_sha256=$(python3 - "$plan" <<'PY'
 import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
 import sys
 
-checksum = hashlib.sha256()
-with open(sys.argv[1], "rb") as plan:
-    for chunk in iter(lambda: plan.read(1024 * 1024), b""):
-        checksum.update(chunk)
-print(checksum.hexdigest())
-PY
-)
-printf 'saved_plan_sha256=%s\n' "$plan_sha256"
-plan_root=unknown
-if [[ -n $tofu_chdir ]]; then
-  canonical_root=$(cd "$tofu_chdir" && pwd -P)
-  for candidate in aws-foundation proxmox proxmox-access; do
-    if [[ $canonical_root == "$repo_root/infrastructure/tofu/$candidate" ]]; then
-      plan_root=$candidate
-    fi
-  done
-fi
-python3 "$repo_root/infrastructure/policy/inspect-plan.py" "$json" "$@" \
-  --saved-plan-sha256="$plan_sha256" --plan-root="$plan_root"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+POLICY_PATH = REPO_ROOT / "infrastructure" / "policy" / "inspect-plan.py"
+
+
+def _load_policy():
+    spec = importlib.util.spec_from_file_location("inspect_plan", POLICY_PATH)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def sha256_file(path: Path) -> str:
+    checksum = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
+    if not raw_args:
+        print(f"usage: {sys.argv[0]} <saved-plan> [policy arguments...]", file=sys.stderr)
+        return 64
+
+    plan_path = Path(raw_args[0]).resolve()
+    policy = _load_policy()
+    tofu_chdir = os.environ.get("TOFU_PLAN_CHDIR") or None
+
+    command = ["tofu"]
+    if tofu_chdir:
+        command.append(f"-chdir={tofu_chdir}")
+    command += ["show", "-json", str(plan_path)]
+    completed = subprocess.run(command, text=True, capture_output=True, check=False)
+    if completed.returncode != 0:
+        if completed.stderr:
+            sys.stderr.write(completed.stderr)
+        return completed.returncode
+
+    try:
+        plan_sha256 = sha256_file(plan_path)
+    except OSError as error:
+        print(f"DENY: unable to read saved plan: {error}", file=sys.stderr)
+        return 1
+    # The approval is bound to these exact saved-plan bytes, not an address that can
+    # be reused for a future, different plan. Do not print the plan or its JSON.
+    print(f"saved_plan_sha256={plan_sha256}")
+
+    parser = policy.build_parser(require_plan_json=False)
+    args = parser.parse_args(
+        [
+            *raw_args[1:],
+            f"--saved-plan-sha256={plan_sha256}",
+            f"--plan-root={policy.resolve_plan_root(tofu_chdir, repo_root=REPO_ROOT)}",
+        ]
+    )
+    return policy.emit_result(policy.inspect_plan_text(completed.stdout, args, repo_root=REPO_ROOT))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
