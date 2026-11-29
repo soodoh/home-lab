@@ -57,6 +57,7 @@
         "jellyfin",
         "seerr",
         "gluetun",
+        "mousehole",
         "flaresolverr",
         "prowlarr",
         "recyclarr",
@@ -68,6 +69,7 @@
       ],
       "paths": [
         "/srv/home-lab-state/gluetun-data",
+        "/srv/home-lab-state/mousehole-data",
         "/srv/home-lab-state/jellyfin-data/config",
         "/srv/home-lab-state/seerr-data",
         "/srv/home-lab-state/prowlarr-data",

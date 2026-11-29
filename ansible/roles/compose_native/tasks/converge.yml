@@ -62,6 +62,37 @@
 - name: Verify the complete deployed model and required health before accepting source
   ansible.builtin.include_tasks: observe.yml
 
+- name: Inspect the managed credential directory before pruning retired files
+  ansible.builtin.stat:
+    path: "{{ compose_native_credentials_dir }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  become: true
+  register: compose_native_credentials_dir_stat
+
+- name: List existing regular files in the managed credential directory
+  ansible.builtin.find:
+    paths: "{{ compose_native_credentials_dir }}"
+    file_type: file
+    hidden: true
+    recurse: false
+  become: true
+  register: compose_native_existing_credential_files
+  no_log: true
+  when: compose_native_credentials_dir_stat.stat.isdir | default(false)
+
+- name: Remove retired credential files no longer declared in services/credentials.json
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (compose_native_existing_credential_files.files | default([]) | map(attribute='path') | list)
+       | difference(compose_native_credentials.files | map(attribute='path') | list) }}
+  become: true
+  no_log: true
+  when: compose_native_credentials_dir_stat.stat.isdir | default(false)
+
 - name: Publish the converged Compose artifact identity
   ansible.builtin.copy:
     content: "{{ compose_native_source_archives.results[1].stat.checksum }}\n"

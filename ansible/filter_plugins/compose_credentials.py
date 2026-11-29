@@ -26,7 +26,6 @@ def compose_project_credentials(
     production_dotenv: str,
     oidc_secrets: dict[str, Any],
     oidc_desired: dict[str, Any],
-    servarr_secrets: dict[str, Any],
 ) -> dict[str, Any]:
     """Validate and project Compose credential bindings in controller memory."""
     try:
@@ -36,7 +35,6 @@ def compose_project_credentials(
             production_dotenv,
             oidc_secrets,
             oidc_desired,
-            servarr_secrets,
         )
     except (_MODULE.CredentialError, AttributeError, KeyError, TypeError, ValueError) as error:
         reason = str(error) if isinstance(error, _MODULE.CredentialError) else "invalid_credential_input"

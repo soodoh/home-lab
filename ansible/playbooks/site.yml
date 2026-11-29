@@ -209,6 +209,10 @@
           ansible.builtin.import_role:
             name: docker_maintenance
 
+        - name: Converge Prowlarr MyAnonamouse session keepalive
+          ansible.builtin.import_role:
+            name: prowlarr_mam_keepalive
+
         - name: Reconcile the complete committed Compose project
           ansible.builtin.import_role:
             name: compose_native

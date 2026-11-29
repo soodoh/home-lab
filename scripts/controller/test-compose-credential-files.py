@@ -107,10 +107,12 @@ class ComposeDelivery(unittest.TestCase):
                                  "/run/secrets/" + secret_prefix + name)
                 self.assertNotIn("WIREGUARD_" + name.upper(), vpn["environment"])
         gluetun = services["gluetun"]
-        self.assertEqual(gluetun["environment"]["MAM_ID_FILE"], "/run/secrets/mam_initial_id")
         self.assertNotIn("MAM_ID", gluetun["environment"])
-        self.assertEqual([name for name, service in services.items()
-                          if any(s["source"] == "mam_initial_id" for s in service.get("secrets", []))], ["gluetun"])
+        self.assertNotIn("MAM_ID_FILE", gluetun["environment"])
+        mousehole = services["mousehole"]
+        self.assertEqual(mousehole["network_mode"], "service:gluetun")
+        self.assertEqual(mousehole["environment"]["MOUSEHOLE_ALLOWED_HOSTS"], "mousehole.ts.diloreto.com,gluetun:5010")
+        self.assertEqual(mousehole["environment"]["MOUSEHOLE_ALLOWED_ORIGINS"], "https://mousehole.ts.diloreto.com")
 
     def test_recyclarr_uses_read_only_configuration_and_writable_native_state(self):
         service = self.model["services"]["recyclarr"]
@@ -261,7 +263,7 @@ class NativeFileRendering(unittest.TestCase):
             for item in credentials["files"]:
                 item.update(path=str(work / Path(item["path"]).name), owner=uid, group=gid)
             production = {key: "synthetic-" + key for key in credentials["environment_keys"]}
-            production.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in credentials["files"] if "key" in item and item["key"] not in {"VAULTWARDEN_SSO_CLIENT_SECRET", "MAM_INITIAL_ID"}})
+            production.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in credentials["files"] if "key" in item and item["key"] != "VAULTWARDEN_SSO_CLIENT_SECRET"})
             for prefix in ("WIREGUARD", "WIREGUARD_COMICS", "WIREGUARD_SHELFMARK"):
                 production[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
                 production[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
@@ -293,8 +295,7 @@ class NativeFileRendering(unittest.TestCase):
                 "tasks": [
                     {"name": "Provide only synthetic authority input", "ansible.builtin.set_fact": {
                         "compose_native_production_secrets": "{{ test_source_values }}",
-                        "compose_native_production_dotenv": "{{ test_source_dotenv }}",
-                        "compose_native_servarr_secrets": "{{ test_servarr_values }}"}, "no_log": True},
+                        "compose_native_production_dotenv": "{{ test_source_dotenv }}"}, "no_log": True},
                     {"name": "Run native file tasks", "ansible.builtin.include_tasks": str(tasks_path)},
                 ],
             }]
@@ -302,10 +303,9 @@ class NativeFileRendering(unittest.TestCase):
             playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
             variable_path = work / "input.json"
 
-            def render(values, mam_id="synthetic-mam-id", expected_status=0):
+            def render(values, expected_status=0):
                 variable_path.write_text(json.dumps({
                     "test_source_values": values,
-                    "test_servarr_values": {"indexers": {"8": {"mamId": mam_id}}},
                     "test_source_dotenv": "".join(key + "=" + json.dumps(value) + "\n" for key, value in values.items()),
                 }))
                 environment = os.environ.copy()
@@ -323,8 +323,7 @@ class NativeFileRendering(unittest.TestCase):
                 path = Path(item["path"])
                 self.assertEqual(path.stat().st_mode & 0o777, int(item["mode"], 8))
                 if "key" in item:
-                    expected = {"VAULTWARDEN_SSO_CLIENT_SECRET": "s" * 64,
-                                "MAM_INITIAL_ID": "synthetic-mam-id"}.get(item["key"], production.get(item["key"]))
+                    expected = {"VAULTWARDEN_SSO_CLIENT_SECRET": "s" * 64}.get(item["key"], production.get(item["key"]))
                     self.assertEqual(path.read_bytes(), expected.encode())
             self.assertEqual((work / "uchiyomi-oidc.env").read_text(),
                              "OIDC_CLIENT_ID=synthetic-uchiyomi\nOIDC_CLIENT_SECRET=" + "u" * 64 + "\n")
@@ -353,18 +352,6 @@ class NativeFileRendering(unittest.TestCase):
             self.assertIn("credential_files_changed=True", third)
             self.assertEqual(raw_path.read_text(), "synthetic-replacement")
             self.assertNotEqual(raw_path.stat().st_ino, inode)
-            mam_path = work / "mam-initial-id"
-            inode = mam_path.stat().st_ino
-            rotated = render(production, mam_id="replacement-mam-id")
-            self.assertIn("credential_files_changed=True", rotated)
-            self.assertEqual(mam_path.read_text(), "replacement-mam-id")
-            self.assertNotEqual(mam_path.stat().st_ino, inode)
-            for invalid in ["", "bad\nid", "bad\tid", "mam_id=wrong-format"]:
-                render(production, mam_id=invalid, expected_status=2)
-                self.assertEqual(mam_path.read_text(), "replacement-mam-id")
-            for duplicate in ["MAM_ID", "MAM_INITIAL_ID"]:
-                render({**production, duplicate: "duplicate-id"}, expected_status=2)
-                self.assertEqual(mam_path.read_text(), "replacement-mam-id")
             for key, invalid in [
                 ("WIREGUARD_ADDRESSES", "10.2.0.2/32,2a07:b944::2:2/128"),
                 ("WIREGUARD_ADDRESSES", "2a07:b944::2:2/128"),
@@ -382,12 +369,70 @@ class NativeFileRendering(unittest.TestCase):
             # Unsafe existing file metadata must be refused before any rewriting.
             raw_path.chmod(0o644)
             variable_path.write_text(json.dumps({"test_source_values": production,
-                "test_servarr_values": {"indexers": {"8": {"mamId": "replacement-mam-id"}}},
                 "test_source_dotenv": "".join(k + "=" + json.dumps(v) + "\n" for k, v in production.items())}))
             refused = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path), "-e", "@" + str(variable_path)],
                 cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"}, capture_output=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(raw_path.stat().st_mode & 0o777, 0o644)
+
+    def test_converge_prunes_only_retired_regular_credential_files(self):
+        with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:
+            work = Path(directory)
+            cred_dir = work / "credentials"
+            cred_dir.mkdir(mode=0o700)
+            declared = cred_dir / "prowlarr-api-key"
+            declared.write_text("synthetic-declared", encoding="utf-8")
+            retired = cred_dir / "mam-initial-id"
+            retired.write_text("synthetic-retired", encoding="utf-8")
+            retired_hidden = cred_dir / ".stale-secret"
+            retired_hidden.write_text("synthetic-hidden", encoding="utf-8")
+            external = work / "external-target"
+            external.write_text("keep-me", encoding="utf-8")
+            link = cred_dir / "unexpected-link"
+            link.symlink_to(external)
+            subdir = cred_dir / "unexpected-dir"
+            subdir.mkdir(mode=0o700)
+
+            converge_tasks = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/converge.yml").read_text())
+            prune_names = {
+                "Inspect the managed credential directory before pruning retired files",
+                "List existing regular files in the managed credential directory",
+                "Remove retired credential files no longer declared in services/credentials.json",
+            }
+            prune_tasks = [copy.deepcopy(task) for task in converge_tasks if task.get("name") in prune_names]
+            self.assertEqual(len(prune_tasks), 3)
+            for task in prune_tasks:
+                task["become"] = False
+
+            playbook_path = work / "prune-playbook.yml"
+            playbook = [{
+                "name": "Exercise retired credential pruning",
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_credentials_dir": str(cred_dir),
+                    "compose_native_credentials": {"files": [{"path": str(declared)}]},
+                },
+                "tasks": prune_tasks,
+            }]
+            playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
+            result = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
+                cwd=ROOT,
+                env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(work / "ansible"), "ANSIBLE_NOCOLOR": "1"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(declared.is_file())
+            self.assertEqual(declared.read_text(encoding="utf-8"), "synthetic-declared")
+            self.assertFalse(retired.exists())
+            self.assertFalse(retired_hidden.exists())
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(external.read_text(encoding="utf-8"), "keep-me")
+            self.assertTrue(subdir.is_dir())
 
 
 class NativeMindwtrReader(unittest.TestCase):

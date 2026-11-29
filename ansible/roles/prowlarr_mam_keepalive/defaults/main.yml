@@ -1,0 +1,8 @@
+---
+prowlarr_mam_keepalive_helper_path: /usr/local/libexec/home-lab-prowlarr-mam-keepalive
+prowlarr_mam_keepalive_service: home-lab-prowlarr-mam-keepalive.service
+prowlarr_mam_keepalive_timer: home-lab-prowlarr-mam-keepalive.timer
+prowlarr_mam_keepalive_calendar: Mon,Thu *-*-* 03:30:00
+prowlarr_mam_keepalive_randomized_delay: 15m
+prowlarr_mam_keepalive_url: https://prowlarr.ts.diloreto.com
+prowlarr_mam_keepalive_api_key_file: /etc/docker-compose/credentials/prowlarr-api-key

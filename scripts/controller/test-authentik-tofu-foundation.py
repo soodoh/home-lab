@@ -98,7 +98,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         self.assertEqual(group["parents"], [])
         self.assertEqual(group["roles"], [])
         self.assertEqual({binding["application_slug"] for binding in DESIRED["applicationPolicyBindings"].values()
-                          if binding["group"] == group["pk"]}, {"ddns-updater","frigate","hass-oidc","karaoke-eternal","mindwtr","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
+                          if binding["group"] == group["pk"]}, {"ddns-updater","frigate","hass-oidc","karaoke-eternal","mindwtr","mousehole","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
         owned_ids = {value["pk"] for value in DESIRED["groups"].values() if value["pk"]}
         for binding in DESIRED["applicationPolicyBindings"].values():
             self.assertIsNone(binding["user"])
@@ -184,6 +184,21 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         self.assertEqual(
             [binding["group"] for binding in DESIRED["applicationPolicyBindings"].values()
              if binding["application_slug"] == "zwave"],
+            [DESIRED["groups"]["app-operators"]["pk"]],
+        )
+
+    def test_mousehole_uses_private_tailnet_proxy_with_operator_access(self) -> None:
+        app = DESIRED["applications"]["mousehole"]
+        provider = DESIRED["proxyProviders"]["mousehole"]
+        self.assertEqual(app["provider_id"], "mousehole")
+        self.assertEqual(app["meta_launch_url"], "https://mousehole.ts.diloreto.com")
+        self.assertEqual(provider["external_host"], app["meta_launch_url"])
+        self.assertEqual(provider["mode"], "proxy")
+        self.assertEqual(provider["internal_host"], "http://gluetun:5010")
+        self.assertIn("mousehole", DESIRED["outposts"]["authentik-embedded"]["provider_refs"])
+        self.assertEqual(
+            [binding["group"] for binding in DESIRED["applicationPolicyBindings"].values()
+             if binding["application_slug"] == "mousehole"],
             [DESIRED["groups"]["app-operators"]["pk"]],
         )
 

@@ -7,7 +7,7 @@
       {{ compose_native_implementation_root }}/scripts/compose-mounts.py
       --project {{ compose_native_project_name }}
       --source-root {{ compose_native_current_dir }}
-      --credentials-root /etc/docker-compose/credentials
+      --credentials-root {{ compose_native_credentials_dir | quote }}
     executable: /usr/bin/python3
   become: true
   changed_when: false
@@ -113,7 +113,7 @@
       {{ compose_native_implementation_root }}/scripts/compose-mounts.py
       --project {{ compose_native_project_name }}
       --source-root {{ compose_native_current_dir }}
-      --credentials-root /etc/docker-compose/credentials
+      --credentials-root {{ compose_native_credentials_dir | quote }}
     executable: /usr/bin/python3
   become: true
   changed_when: false

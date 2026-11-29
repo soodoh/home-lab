@@ -47,12 +47,7 @@ cat >/usr/local/bin/sleep <<'EOF'
 #!/bin/sh
 printf 'wait\n' >>/fixture/waits
 EOF
-cat >/scripts/mam_seedbox.sh <<'EOF'
-#!/bin/sh
-printf 'mam\n' >>/fixture/events
-exit "$(cat /fixture/mam-exit 2>/dev/null || printf 0)"
-EOF
-chmod +x /usr/local/bin/wget /usr/local/bin/sleep /scripts/mam_seedbox.sh
+chmod +x /usr/local/bin/wget /usr/local/bin/sleep
 """
 
 
@@ -90,23 +85,23 @@ class GluetunHooks(unittest.TestCase):
     def events(self):
         return self.shell("cat /fixture/events 2>/dev/null || true").splitlines()
 
-    def test_mam_runs_only_after_verified_port_update(self):
+    def test_port_update_and_readback_succeed(self):
         self.hook()
-        self.assertEqual(self.events(), ["update", "readback", "mam"])
+        self.assertEqual(self.events(), ["update", "readback"])
         self.assertIn('"listen_port": 49251', self.shell("cat /fixture/posts"))
 
-    def test_port_change_is_verified_before_each_mam_update(self):
+    def test_port_change_is_verified_on_each_hook(self):
         self.hook()
         self.shell("printf 54091 >/tmp/gluetun/forwarded_port; "
                    "printf '{\"listen_port\":54091}' >/fixture/preferences")
         self.hook()
-        self.assertEqual(self.events(), ["update", "readback", "mam"] * 2)
+        self.assertEqual(self.events(), ["update", "readback"] * 2)
         self.assertIn('"listen_port": 54091', self.shell("tail -1 /fixture/posts"))
 
-    def test_wait_for_client_startup_then_verify_before_mam(self):
+    def test_wait_for_client_startup_then_verify(self):
         self.shell("printf 2 >/fixture/startup-failures")
         self.hook()
-        self.assertEqual(self.events(), ["update", "readback", "mam"])
+        self.assertEqual(self.events(), ["update", "readback"])
         self.assertEqual(self.shell("cat /fixture/waits").splitlines(), ["wait", "wait"])
 
     def test_preferences_are_not_logged_on_failed_verification(self):
@@ -115,21 +110,20 @@ class GluetunHooks(unittest.TestCase):
         output = self.hook(expected_success=False)
         self.assertNotIn("synthetic-secret", output)
 
-    def test_api_write_failure_prevents_mam_request(self):
+    def test_api_write_failure_fails_hook(self):
         self.shell("touch /fixture/post-error")
         self.hook(expected_success=False)
         self.assertEqual(self.events(), ["update"])
 
-    def test_api_read_failure_prevents_mam_request(self):
+    def test_api_read_failure_fails_hook(self):
         self.shell("touch /fixture/read-error")
         self.hook(expected_success=False)
         self.assertEqual(self.events(), ["update", "readback"])
 
-    def test_ignored_api_update_prevents_mam_request(self):
+    def test_ignored_api_update_fails_hook(self):
         self.shell("printf '{\"listen_port\":6881}' >/fixture/preferences")
         output = self.hook(expected_success=False)
         self.assertNotIn("Successfully", output)
-        self.assertNotIn("mam", self.events())
 
     def test_readback_requires_exact_numeric_port(self):
         for response in ('{"listen_port":492510}', '{"listen_port":"49251"}', '{}'):
@@ -137,14 +131,13 @@ class GluetunHooks(unittest.TestCase):
                 self.docker("exec", self.container, "sh", "-c",
                             "printf '%s' \"$1\" >/fixture/preferences", "fixture", response)
                 self.hook(expected_success=False)
-        self.assertNotIn("mam", self.events())
 
     def test_readback_accepts_json_whitespace(self):
         self.shell("printf '{ \"listen_port\" : 49251 , \"upnp\" : false }' >/fixture/preferences")
         self.hook()
-        self.assertEqual(self.events(), ["update", "readback", "mam"])
+        self.assertEqual(self.events(), ["update", "readback"])
 
-    def test_missing_or_invalid_forwarded_port_prevents_mam_request(self):
+    def test_missing_or_invalid_forwarded_port_fails_before_api_call(self):
         for port in ("", "0", "65536", "0123", "bad", "123,456", "123;false"):
             with self.subTest(port=port):
                 self.docker("exec", self.container, "sh", "-c",
@@ -154,16 +147,11 @@ class GluetunHooks(unittest.TestCase):
         self.shell("rm /tmp/gluetun/forwarded_port")
         self.hook(expected_success=False)
 
-    def test_startup_wait_is_bounded_and_prevents_mam_request(self):
+    def test_startup_wait_is_bounded(self):
         self.shell("touch /fixture/unavailable")
         self.hook(expected_success=False)
         self.assertEqual(self.events(), [])
         self.assertEqual(len(self.shell("cat /fixture/waits").splitlines()), 59)
-
-    def test_mam_failure_is_propagated(self):
-        self.shell("printf 1 >/fixture/mam-exit")
-        self.hook(expected_success=False)
-        self.assertEqual(self.events(), ["update", "readback", "mam"])
 
 
 if __name__ == "__main__":
