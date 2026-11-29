@@ -11,7 +11,7 @@
 
     - name: Select the plan or apply capability before read-only module overrides
       ansible.builtin.set_fact:
-        omada_mail_capability: "{{ 'plan' if (ansible_check_mode or omada_mail_observe_only | bool) else 'apply' }}"
+        omada_mail_capability: "{{ 'plan' if (ansible_check_mode or omada_mail_observe_only | bool or omada_mail_preflight_only | bool) else 'apply' }}"
 
     - name: Inspect the selected credential file without reading it
       ansible.builtin.stat:

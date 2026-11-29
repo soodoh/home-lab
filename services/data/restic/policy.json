@@ -110,7 +110,6 @@
         "omada": "/srv/home-lab-state/omada-data/data",
         "frigate": "/srv/home-lab-state/frigate-data",
         "shelfmark": "/srv/home-lab-state/shelfmark-data",
-        "mousehole": "/srv/home-lab-state/mousehole-data",
         "uchiyomi": "/srv/home-lab-state/uchiyomi",
         "uchiyomi-engine": "/srv/home-lab-state/uchiyomi-engine",
         "uchiyomi-x": "/srv/home-lab-state/uchiyomi-x"
