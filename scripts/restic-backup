@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import os
 import pwd
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,7 @@ SUBCOMMANDS = {"preflight", "daily-local", "daily-nfs", "daily-proton", "diagnos
 # Leave headroom for the replica unit's authoritative five-minute stop budget.
 COPY_STOP_GRACE_SECONDS = 240
 SNAPSHOT_ID = re.compile(r"^[0-9a-f]{64}$")
-SNAPSHOT_EVIDENCE_SHA256 = 'adda400082d8dee921feb1221b7de4e013e83610f1aab43d0578453081fc4dda'
+SNAPSHOT_EVIDENCE_SHA256 = '30c1d3947cc924c95220fc13927a6957ed72930465df8b3a1b6ed503aa1831f5'
 # Single-threaded process deadline applied only to runner subprocesses via run()
 # (currently capture restart); adapter probes manage their own timeouts.
 _COMMAND_DEADLINE: float | None = None
@@ -83,9 +84,9 @@ def require_regular(
         metadata = path.lstat()
     except OSError as error:
         raise WorkflowError("protected_file_missing") from error
-    if path.is_symlink() or not path.is_file() or metadata.st_nlink != 1:
+    if path.is_symlink() or not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
         raise WorkflowError("protected_file_type")
-    if metadata.st_mode & 0o777 not in modes:
+    if stat.S_IMODE(metadata.st_mode) not in modes:
         raise WorkflowError("protected_file_mode")
     if owners is not None and metadata.st_uid not in owners:
         raise WorkflowError("protected_file_owner")
@@ -291,8 +292,7 @@ def restic_result(
         command.append('--no-lock')
     environment = repository_environment(policy, name, source)
     if name == 'proton' and os.geteuid() == 0 and not testing():
-        command = ['/usr/sbin/runuser', '--user', 'restic-proton', '--', '/usr/bin/env',
-                   *[f'{k}={v}' for k, v in environment.items()], *command]
+        command = snapshot_evidence().build_proton_runuser_argv(command, environment)
         environment = {}
     options = {'graceful_interrupt': True} if source is not None else {}
     return run([*command, *arguments], environment=environment, timeout=timeout, **options)
@@ -302,14 +302,11 @@ def verify_repository(policy: dict[str, Any], name: str) -> dict[str, Any]:
     result = restic_result(policy, name, ["cat", "config"])
     require_success(result, f"repository_open_{name}")
     try:
-        config = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise WorkflowError(f"repository_id_{name}") from error
-    if not isinstance(config, dict) or config.get("id") != policy["repositories"][name]["id"]:
-        raise WorkflowError(f"repository_id_{name}")
-    if not isinstance(config.get("chunker_polynomial"), str):
-        raise WorkflowError(f"repository_chunker_{name}")
-    return config
+        return snapshot_evidence().verify_repository_config(
+            result.stdout, policy["repositories"][name]["id"], require_chunker=True,
+        )
+    except ValueError as error:
+        raise WorkflowError(f"{error}_{name}") from error
 
 
 def preflight(policy: dict[str, Any], names: list[str]) -> None:
@@ -442,10 +439,13 @@ def copy_snapshot(policy, source, destination, snapshot):
     # the complete reconciliation, including inventory and retries, to 12h.
     require_success(restic_result(policy, destination, ['copy', snapshot['id']], source=source,
                                   timeout=12 * 3600), 'copy_' + destination)
-    matches = [row for row in inventory(policy, destination) if same_capture(snapshot, row)]
-    if len(matches) != 1:
+    try:
+        matched = snapshot_evidence().find_unique_copy(snapshot, inventory(policy, destination))
+    except ValueError as error:
+        raise WorkflowError('snapshot_mapping') from error
+    if matched is None:
         raise WorkflowError('snapshot_mapping')
-    return matches[0]['id']
+    return matched['id']
 
 
 @cache
@@ -538,10 +538,10 @@ def local_capture(policy: dict[str, Any]):
 def inventory(policy, name):
     result = restic_result(policy, name, ['snapshots', '--json'])
     require_success(result, 'snapshot_inventory')
-    rows = json.loads(result.stdout)
-    if not isinstance(rows, list) or any(not isinstance(r, dict) or not SNAPSHOT_ID.fullmatch(r.get('id', '')) for r in rows):
-        raise WorkflowError('snapshot_inventory')
-    return rows
+    try:
+        return snapshot_evidence().parse_snapshots(result.stdout)
+    except ValueError as error:
+        raise WorkflowError('snapshot_inventory') from error
 
 
 def replication_sources(records):

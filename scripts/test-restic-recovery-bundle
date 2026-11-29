@@ -2,6 +2,7 @@
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/restic-bundle-fixture.XXXXXX")
+work=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$work")
 trap 'rm -rf "$work"' EXIT
 mkdir -m 0700 "$work/out"
 

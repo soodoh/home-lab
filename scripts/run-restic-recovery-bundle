@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -29,10 +30,17 @@ EXPECTED_MODES = {
     "private/proton-username": 0o600,
     "private/restic-password": 0o600,
 }
-OPTIONAL_MODES = {'private/proton-totp-seed': 0o600, 'bin/prepare-restic-files.py': 0o755}
+OPTIONAL_MODES = {
+    'private/proton-totp-seed': 0o600,
+    'bin/prepare-restic-files.py': 0o755,
+    'bin/restic_snapshot_evidence.py': 0o644,
+}
 ALLOWED_BASE = set(EXPECTED_MODES)
-ALLOWED_SETS = {frozenset(ALLOWED_BASE | extra) for extra in (
-    set(), {'private/proton-totp-seed'}, {'bin/prepare-restic-files.py'}, set(OPTIONAL_MODES))}
+ALLOWED_SETS = {
+    frozenset(ALLOWED_BASE | set(extra))
+    for count in range(len(OPTIONAL_MODES) + 1)
+    for extra in itertools.combinations(OPTIONAL_MODES, count)
+}
 
 
 def digest(value: bytes) -> str:

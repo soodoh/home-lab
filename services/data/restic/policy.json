@@ -67,7 +67,7 @@
   },
   "runner": {
     "path": "/usr/local/libexec/home-lab/restic-backup",
-    "sha256": "f809815112db0b256cb1ce12111f909b8a110646a0c2b7a8f6cf86a160a4771e",
+    "sha256": "a54b6f36bf7ed99053b2bfcf2c564da061a7bb298d8d5003c68745b64866e750",
     "policy_path": "/etc/home-lab/restic-policy.json",
     "files_from_path": "/etc/home-lab/restic/files-from",
     "exclude_file_path": "/etc/home-lab/restic/excludes",
