@@ -7,7 +7,7 @@ borgmatic_backup_enabled: true
 borgmatic_backup_daily_calendar: "*-*-* 05:00:00"
 borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
-borgmatic_backup_proton_transfers: 6
+borgmatic_backup_proton_transfers: 2
 # Keep unlimited timeout during initial seed; lower back to 12h afterward.
 borgmatic_backup_proton_sync_timeout: infinity
 
