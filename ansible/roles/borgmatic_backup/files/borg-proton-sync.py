@@ -207,7 +207,7 @@ def main() -> None:
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")
     parser.add_argument("--transfers", type=int, default=6)
-    parser.add_argument("--max-transfer", default="10G")
+    parser.add_argument("--max-transfer", default="12G")
     parser.add_argument("--max-batches", type=int, default=100)
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)

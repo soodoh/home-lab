@@ -340,7 +340,7 @@ if sys.argv[1] == "sync" and count == 1:
             self.assertIn("--transfers", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "6")
             self.assertIn("--max-transfer", call["argv"])
-            self.assertEqual(call["argv"][call["argv"].index("--max-transfer") + 1], "10G")
+            self.assertEqual(call["argv"][call["argv"].index("--max-transfer") + 1], "12G")
             self.assertIn("--cutoff-mode", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--cutoff-mode") + 1], "SOFT")
             self.assertEqual(call["calls"], 2)
