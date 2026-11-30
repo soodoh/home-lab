@@ -123,7 +123,7 @@ assert.deepEqual(grouped.minor.map((release) => release.version), ['5.3.0']);
 assert.deepEqual(grouped.major.map((release) => release.version), ['6.0.0']);
 
 // Exercise real native extraction, not only invented dependency metadata.
-const [globalConfig, githubActions, pip, npm, bun, regex, matching, terraform, galaxy, nvm] = await Promise.all([
+const [globalConfig, githubActions, pip, npm, bun, regex, matching, terraform, galaxy, nvm, mise] = await Promise.all([
   native('config/global.js'),
   native('modules/manager/github-actions/extract.js'),
   native('modules/manager/pip_requirements/extract.js'),
@@ -134,6 +134,7 @@ const [globalConfig, githubActions, pip, npm, bun, regex, matching, terraform, g
   native('modules/manager/terraform/extract.js'),
   native('modules/manager/ansible-galaxy/extract.js'),
   native('modules/manager/nvm/extract.js'),
+  native('modules/manager/mise/extract.js'),
 ]);
 globalConfig.GlobalConfig.set({ localDir: fileURLToPath(new URL('../', import.meta.url)) });
 const readRepository = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -225,16 +226,16 @@ for (const file of ['.github/actions/setup-controller/action.yml']) {
 }
 const runtimeInputs = actionDeps.filter((dep) => dep.depType === 'uses-with');
 assert(runtimeInputs.some((dep) => dep.depName === 'python'));
-assert(runtimeInputs.some((dep) => dep.depName === 'opentofu'));
+assert(runtimeInputs.some((dep) => dep.depName === 'jdx/mise'));
 // The host compatibility version file is independently maintained, not a movable CI runtime input.
-assert.deepEqual([...new Set(runtimeInputs.filter(dep => !dep.skipReason).map(dep => dep.depName))].sort(), ['opentofu', 'python']);
-for (const name of ['opentofu', 'python']) {
+assert.deepEqual([...new Set(runtimeInputs.filter(dep => !dep.skipReason).map(dep => dep.depName))].sort(), ['jdx/mise', 'python']);
+for (const name of ['jdx/mise', 'python']) {
   assert.equal(new Set(runtimeInputs.filter(dep => !dep.skipReason && dep.depName === name).map(dep => dep.currentValue)).size, 1);
 }
 for (const dep of actionDeps.filter((dep) => dep.depType !== 'action')) {
   for (const type of ['minor', 'patch', 'digest', 'major', 'pin', 'rollback']) {
     const admitted = dep.depType === 'uses-with' && !dep.skipReason
-      && ['python', 'opentofu'].includes(dep.depName) && ['minor', 'patch'].includes(type);
+      && ['python', 'jdx/mise'].includes(dep.depName) && ['minor', 'patch'].includes(type);
     await verifyPolicy(dep, 'github-actions', workflowFile, type, admitted);
   }
 }
@@ -252,12 +253,23 @@ assert(validator, 'the annotated Renovate validator must be extracted');
 for (const type of ['minor', 'patch']) await verifyPolicy(validator, 'custom.regex', workflowFile, type, true);
 await verifyPolicy(validator, 'custom.regex', workflowFile, 'major', false);
 
-for (const name of ['open-policy-agent/conftest', 'gruntwork-io/terragrunt']) {
-  const tool = customDependencies(workflowFile).find((dep) => dep.depName === name);
-  assert(tool, `${name} must be extracted from ${workflowFile}`);
-  assert.match(tool.currentDigest, /^[a-f0-9]{64}$/);
-  for (const type of ['minor', 'patch', 'digest', 'major']) {
-    await verifyPolicy(tool, 'custom.regex', workflowFile, type, type !== 'major');
+const miseFile = 'mise.toml';
+const miseDeps = (await mise.extractPackageFile(readRepository(miseFile), miseFile, config)).deps;
+assert.deepEqual(miseDeps.map((dep) => dep.depName).sort(), [
+  'aqua:FiloSottile/age',
+  'aqua:getsops/sops',
+  'aqua:gruntwork-io/terragrunt',
+  'aqua:jqlang/jq',
+  'aqua:koalaman/shellcheck',
+  'aqua:open-policy-agent/conftest',
+  'aqua:opentofu/opentofu',
+]);
+for (const dep of miseDeps) {
+  for (const type of ['minor', 'patch', 'digest', 'lockFileMaintenance', 'major', 'rollback']) {
+    const updated = await verifyPolicy(dep, 'mise', miseFile, type, ['minor', 'patch', 'digest', 'lockFileMaintenance'].includes(type));
+    if (dep.depName === 'aqua:opentofu/opentofu') {
+      assert.equal(updated.datasource, 'github-releases');
+    }
   }
 }
 
@@ -325,6 +337,8 @@ for (const [dep, manager, file] of [
   [{ depName: 'requests', currentValue: '2.34.2', datasource: 'pypi' }, 'pip_requirements', 'other/requirements.txt'],
   [{ depName: 'new-validator', currentValue: '1.0.0', datasource: 'pypi' }, 'pip_requirements', 'controller/requirements-ci.txt'],
   [{ depName: 'js-yaml', currentValue: '^5.0.0', depType: 'dependencies', datasource: 'npm' }, 'npm', 'package.json'],
+  [{ depName: 'aqua:unknown/tool', currentValue: '1.0.0', datasource: 'github-tags' }, 'mise', 'mise.toml'],
+  [{ depName: 'aqua:opentofu/opentofu', currentValue: '1.13.10', datasource: 'github-releases' }, 'mise', 'other/mise.toml'],
 ]) {
   for (const type of ['minor', 'patch', 'digest', 'major']) await verifyPolicy(dep, manager, file, type, false);
 }

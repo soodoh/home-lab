@@ -13,8 +13,11 @@ of completed cutovers. See [architecture](architecture.md),
 Follow the [workspace lifecycle](../AGENTS.md) for disposable controller artifacts
 and retained recovery material.
 
-Use a clean checkout with OpenTofu, Ansible, Docker Compose, Python, SOPS and the
-pinned JavaScript tooling. Establish authenticated Tailscale access and separate
+Use a clean checkout and run `mise install --locked` (using the tracked
+`mise.toml` and dual-platform `mise.lock`) to install the pinned `tofu`,
+`terragrunt`, `conftest`, `sops`, `age`, `jq`, and `shellcheck` binaries
+alongside Ansible, Docker Compose, Python and the pinned JavaScript tooling.
+Establish authenticated Tailscale access and separate
 plan/apply credentials from protected storage. A local mode-0600 gitignored
 `.env` based on [`.env.example`](../.env.example) is an option, but it holds
 persistent plaintext credentials: protect it independently and never commit it.
