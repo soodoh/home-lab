@@ -284,7 +284,7 @@ def main() -> None:
     parser.add_argument("--remote-root", default="proton-backup:Backups")
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")
-    parser.add_argument("--transfers", type=int, default=6)
+    parser.add_argument("--transfers", type=int, default=2)
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)
     parser.add_argument("--timeout-seconds", type=int, default=0)

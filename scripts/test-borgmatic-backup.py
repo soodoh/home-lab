@@ -332,7 +332,7 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertEqual(call["argv"][2], "proton-backup:Backups/home-lab-borg")
             self.assertIn("--max-delete", call["argv"])
             self.assertIn("--transfers", call["argv"])
-            self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "6")
+            self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "2")
             self.assertNotIn("--max-transfer", call["argv"])
             self.assertIn("--stats-one-line", call["argv"])
             self.assertIn("--backup-dir", call["argv"])
