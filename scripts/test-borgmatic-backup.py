@@ -349,6 +349,47 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertEqual(check_call["argv"][0], "check")
             self.assertIn("--one-way", check_call["argv"])
 
+            # Stall watchdog kills a hung rclone process and succeeds on retry
+            attempts_file = tmp / "stall-attempts"
+            hanging_rclone = tmp / "hanging-rclone"
+            hanging_rclone.write_text(
+                f"""#!{sys.executable}
+import sys, time
+from pathlib import Path
+p = Path({str(attempts_file)!r})
+n = int(p.read_text()) + 1 if p.exists() else 1
+p.write_text(str(n))
+if n == 1:
+    time.sleep(30)
+sys.exit(0)
+""",
+                encoding="utf-8",
+            )
+            hanging_rclone.chmod(0o755)
+            stall_cmd = [
+                sys.executable,
+                str(SYNC_SCRIPT),
+                "--rclone-bin",
+                str(hanging_rclone),
+                "--rclone-config",
+                str(rclone_conf),
+                "--source-repo",
+                str(source_repo),
+                "--last-success-path",
+                str(last_success),
+                "--last-sync-path",
+                str(last_sync),
+                "--stall-timeout-seconds",
+                "1",
+                "--stall-poll-seconds",
+                "0.2",
+                "sync",
+            ]
+            stalled = subprocess.run(stall_cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(stalled.returncode, 0, stalled.stderr)
+            self.assertIn("borg_proton_sync=stall_detected", stalled.stderr)
+            self.assertEqual(int(attempts_file.read_text()), 2)
+
 
 class BorgmaticObserveBehaviorTest(unittest.TestCase):
     def test_observe_strict_routine_and_proton_thresholds(self) -> None:
