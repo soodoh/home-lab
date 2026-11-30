@@ -8,8 +8,10 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import time
 from typing import Any
 
 
@@ -76,22 +78,111 @@ def _rclone_env(rclone_config: Path) -> dict[str, str]:
     }
 
 
-def _run_rclone(argv: list[str], env: dict[str, str], timeout: int) -> None:
+def _proc_io_bytes(pid: int) -> tuple[int, int] | None:
+    """Read (read_bytes, wchar) from Linux /proc/<pid>/io; None if unavailable."""
+    io_path = Path(f"/proc/{pid}/io")
+    if not io_path.is_file():
+        return None
+    read_bytes = 0
+    wchar = 0
     try:
-        result = subprocess.run(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=None,
-            text=True,
-            timeout=None if timeout <= 0 else timeout,
-            check=False,
-            env=env,
+        for line in io_path.read_text(encoding="utf-8").splitlines():
+            key, _, raw = line.partition(":")
+            if key == "read_bytes":
+                read_bytes = int(raw.strip())
+            elif key == "wchar":
+                wchar = int(raw.strip())
+    except (OSError, ValueError):
+        return None
+    return (read_bytes, wchar)
+
+
+def _terminate_process(proc: subprocess.Popen[Any]) -> None:
+    try:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=15)
+    except OSError:
+        pass
+
+
+def _run_rclone(
+    argv: list[str],
+    env: dict[str, str],
+    timeout: int,
+    *,
+    stall_timeout: int = 300,
+    poll_interval: float = 15.0,
+    max_stalls: int = 10,
+) -> None:
+    deadline = None if timeout <= 0 else time.monotonic() + timeout
+    consecutive_stalls = 0
+    attempt = 0
+
+    while True:
+        attempt += 1
+        try:
+            proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=None,
+                env=env,
+            )
+        except OSError as error:
+            raise SyncError("rclone_execution_failed") from error
+
+        start_io = _proc_io_bytes(proc.pid)
+        last_io = start_io
+        last_progress = time.monotonic()
+        stalled = False
+
+        while True:
+            rc = proc.poll()
+            if rc is not None:
+                break
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                _terminate_process(proc)
+                raise SyncError("rclone_timeout")
+            if stall_timeout > 0:
+                current_io = _proc_io_bytes(proc.pid)
+                if current_io is not None and last_io is not None:
+                    if (current_io[0] - last_io[0] >= 65536) or (current_io[1] - last_io[1] >= 65536):
+                        last_io = current_io
+                        last_progress = now
+                if now - last_progress >= stall_timeout:
+                    stalled = True
+                    _terminate_process(proc)
+                    break
+            sleep_for = poll_interval
+            if deadline is not None:
+                sleep_for = min(sleep_for, max(0.1, deadline - time.monotonic()))
+            if stall_timeout > 0:
+                sleep_for = min(sleep_for, max(0.1, stall_timeout - (time.monotonic() - last_progress)))
+            time.sleep(sleep_for)
+
+        if not stalled:
+            if rc == 0:
+                return
+            raise SyncError(f"rclone_failed:{rc}")
+
+        made_meaningful_progress = (
+            start_io is not None
+            and last_io is not None
+            and (last_io[0] - start_io[0] >= 100 * 1024 * 1024 or last_io[1] - start_io[1] >= 100 * 1024 * 1024)
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise SyncError("rclone_execution_failed") from error
-    if result.returncode != 0:
-        raise SyncError(f"rclone_failed:{result.returncode}")
+        consecutive_stalls = 1 if made_meaningful_progress else consecutive_stalls + 1
+        print(
+            f"borg_proton_sync=stall_detected attempt={attempt} consecutive={consecutive_stalls} restarting_rclone=true",
+            file=sys.stderr,
+            flush=True,
+        )
+        if consecutive_stalls > max_stalls:
+            raise SyncError("rclone_stalled_repeatedly")
+        time.sleep(min(10.0, poll_interval))
 
 
 def run_sync(args: argparse.Namespace) -> None:
@@ -130,8 +221,17 @@ def run_sync(args: argparse.Namespace) -> None:
         "--stats",
         "2m",
         "--stats-one-line",
+        "--stats-log-level",
+        "NOTICE",
     ]
-    _run_rclone(argv, env, timeout=args.timeout_seconds)
+    _run_rclone(
+        argv,
+        env,
+        timeout=args.timeout_seconds,
+        stall_timeout=args.stall_timeout_seconds,
+        poll_interval=args.stall_poll_seconds,
+        max_stalls=args.max_stalls,
+    )
 
     _atomic_json(
         args.last_sync_path,
@@ -168,7 +268,7 @@ def run_check(args: argparse.Namespace) -> None:
         "--low-level-retries",
         "10",
     ]
-    _run_rclone(argv, env, timeout=args.timeout_seconds)
+    _run_rclone(argv, env, timeout=args.timeout_seconds, stall_timeout=0)
     print("borg_proton_sync=ok mode=check")
 
 
@@ -186,6 +286,9 @@ def main() -> None:
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)
     parser.add_argument("--timeout-seconds", type=int, default=0)
+    parser.add_argument("--stall-timeout-seconds", type=int, default=300)
+    parser.add_argument("--stall-poll-seconds", type=float, default=15.0)
+    parser.add_argument("--max-stalls", type=int, default=10)
 
     subparsers = parser.add_subparsers(dest="command", required=True)
     sync_parser = subparsers.add_parser("sync")
