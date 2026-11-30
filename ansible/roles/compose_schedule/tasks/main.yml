@@ -5,7 +5,7 @@
 
 - name: Require existing native backup scheduling before attaching deployment
   ansible.builtin.command:
-    argv: [systemctl, show, --property=LoadState, --property=ActiveState, home-lab-restic-daily.timer]
+    argv: [systemctl, show, --property=LoadState, --property=ActiveState, home-lab-borgmatic-daily.timer]
   changed_when: false
   check_mode: false
   register: compose_schedule_backup_timer
@@ -203,17 +203,17 @@
 
 - name: Select the scheduled or backup-only workflow through the shared timer renderer
   ansible.builtin.include_role:
-    name: restic_backup
+    name: borgmatic_backup
     tasks_from: daily-timer
   vars:
-    restic_backup_daily_timer_target: "{{ 'home-lab-morning.target' if compose_schedule_enabled else 'home-lab-restic-daily.target' }}"
+    borgmatic_backup_daily_timer_target: "{{ 'home-lab-morning.target' if compose_schedule_enabled else 'home-lab-borgmatic-daily.service' }}"
 
 - name: Apply definition reloads without starting a backup or deployment
   ansible.builtin.meta: flush_handlers
 
 - name: Verify the effective native daily timer destination
   ansible.builtin.command:
-    argv: [systemctl, show, --property=Unit, home-lab-restic-daily.timer]
+    argv: [systemctl, show, --property=Unit, home-lab-borgmatic-daily.timer]
   changed_when: false
   check_mode: false
   register: compose_schedule_effective_timer
@@ -223,6 +223,6 @@
     that:
       - >-
         compose_schedule_effective_timer.stdout ==
-        'Unit=' ~ ('home-lab-morning.target' if compose_schedule_enabled else 'home-lab-restic-daily.target')
+        'Unit=' ~ ('home-lab-morning.target' if compose_schedule_enabled else 'home-lab-borgmatic-daily.service')
     fail_msg: The daily timer destination differs from the reviewed scheduling configuration.
   when: not ansible_check_mode

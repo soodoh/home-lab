@@ -124,25 +124,23 @@ class ComposeDelivery(unittest.TestCase):
             self.assertEqual(Path(mount["source"]), ROOT / "services/data/recyclarr" / directory)
             # Committed configuration is recovered from the captured source
             # archive, rather than a second copy of the active checkout.
-            policy = json.loads((ROOT / "services/data/restic/policy.json").read_text())
-            self.assertIn("/var/lib/docker-compose/source.tar", policy["capture"]["live_files"])
+            borgmatic_cfg = (ROOT / "ansible/roles/borgmatic_backup/templates/config.yaml.j2").read_text()
+            self.assertIn("  - /var/lib/docker-compose/source.tar", borgmatic_cfg)
             source_paths = yaml.safe_load((ROOT / "ansible/roles/compose_native/defaults/main.yml").read_text())["compose_native_source_paths"]
             self.assertTrue(any(Path(mount["source"]).relative_to(ROOT).is_relative_to(path) for path in source_paths))
-            self.assertIn("/var/lib/docker-compose/source.tar",
-                          json.loads((ROOT / "recovery/groups.json").read_text())["common_paths"])
         self.assertNotIn("entrypoint", service)
         self.assertEqual(service["secrets"][0]["target"], "/config/secrets.yml")
 
     def test_uchiyomi_uses_its_own_backed_up_state_and_keeps_vpn_egress(self):
-        policy = json.loads((ROOT / 'services/data/restic/policy.json').read_text())
-        books = json.loads((ROOT / 'recovery/groups.json').read_text())['groups']['books']
-        state_online = policy['capture']['state_snapshot']['online_paths']
-        zfs_online = policy['capture']['zfs']['online_paths']
+        borgmatic_cfg = (ROOT / 'ansible/roles/borgmatic_backup/templates/config.yaml.j2').read_text()
         uchiyomi_services = {'uchiyomi', 'uchiyomi-engine'}
-        uchiyomi_paths = [state_online['uchiyomi'], state_online['uchiyomi-engine'], zfs_online['uchiyomi']]
-        self.assertTrue(uchiyomi_services <= set(books['services']))
-        self.assertTrue(uchiyomi_services.isdisjoint(policy['stop_groups']['applications']))
-        self.assertTrue(set(uchiyomi_paths) <= set(books['paths']))
+        uchiyomi_paths = [
+            '/srv/home-lab-state/uchiyomi',
+            '/srv/home-lab-state/uchiyomi-engine',
+            '/mnt/storage/media/uchiyomi/downloads',
+        ]
+        for path in uchiyomi_paths:
+            self.assertIn(f'  - {path}', borgmatic_cfg)
         for name in uchiyomi_services:
             service = self.model['services'][name]
             self.assertEqual(service['network_mode'], 'service:gluetun-comics')
@@ -197,21 +195,12 @@ class ComposeDelivery(unittest.TestCase):
         for name, service in services.items():
             sources = {entry['source'] for entry in service.get('secrets', [])}
             self.assertEqual('uchiyomi_x_oidc' in sources, name == 'uchiyomi-x')
-        policy = json.loads((ROOT / 'services/data/restic/policy.json').read_text())
-        state_online = policy['capture']['state_snapshot']['online_paths']
-        groups = json.loads((ROOT / 'recovery/groups.json').read_text())['groups']
-        self.assertTrue(set(x_names[:2]).isdisjoint(policy['stop_groups']['applications']))
-        self.assertEqual([state_online['uchiyomi-x']], groups['comics-x']['paths'])
-        self.assertEqual(set(groups['comics-x']['services']), set(x_names))
-        self.assertTrue(set(groups['comics-x']['paths']).isdisjoint(groups['books']['paths']))
+        borgmatic_cfg = (ROOT / 'ansible/roles/borgmatic_backup/templates/config.yaml.j2').read_text()
+        self.assertIn('  - /srv/home-lab-state/uchiyomi-x', borgmatic_cfg)
 
-    def test_backup_and_every_recovery_group_include_the_credential_directory(self):
-        policy = json.loads((ROOT / "services/data/restic/policy.json").read_text())
-        self.assertEqual((ROOT / "services/data/restic/files-from").read_text().splitlines(),
-                         [policy["capture"]["stage"]])
-        common = json.loads((ROOT / "recovery/groups.json").read_text())["common_paths"]
-        self.assertIn("/etc/docker-compose/credentials", policy["capture"]["live_files"])
-        self.assertIn("/etc/docker-compose/credentials", common)
+    def test_backup_includes_the_credential_directory(self):
+        borgmatic_cfg = (ROOT / "ansible/roles/borgmatic_backup/templates/config.yaml.j2").read_text()
+        self.assertIn("  - /etc/docker-compose/credentials", borgmatic_cfg)
         for item in BINDINGS["files"]:
             self.assertTrue(item["path"].startswith("/etc/docker-compose/credentials/"))
 

@@ -31,8 +31,8 @@ roll back configuration, **not application data**.
    identities and the existing hosts must be established before Ansible can
    converge them. See [deployment access](docs/deployment-access.md).
 2. Recover the SOPS age identity, separate plan/apply provider credentials,
-   backend access, Restic passwords, Proton/rclone credentials and any recovery
-   bundle identity from **independent protected storage**. The tracked SOPS
+   backend access, Borg repository passphrase/repokeys, and Proton/rclone
+   credentials from **independent protected storage**. The tracked SOPS
    ciphertext is not a substitute for the age identity. Follow
    [security](docs/security.md) and [controller preparation](docs/operations.md#prepare-a-disposable-controller);
    never commit a populated `.env`, print decrypted secrets, or reuse a
@@ -41,16 +41,14 @@ roll back configuration, **not application data**.
    and independently owner-controlled AWS permissions boundaries, existing
    Proxmox/Docker hosts, mounts and external storage, active Compose project,
    backup repositories and host locks/journals. The site playbook assumes an
-   existing healthy deployment; it does not initialize Restic repositories,
+   existing healthy deployment; it does not initialize Borg repositories,
    provision the hosts or resolve an interrupted operation for you. Do not
    create replacement state or repositories just because one is temporarily
    unavailable. Use [operations](docs/operations.md) for fresh observation,
    review and approved convergence.
-4. Independently verify a current complete backup chain and a private test
-   restore before depending on backups. The backup observer checks existing
-   snapshots; installing the timers is not a first backup. External Nextcloud
-   user data at `/mnt/storage/media/nextcloud/data` is **not** in the managed
-   Restic recovery group and needs its own protected backup and restore plan.
+4. Independently verify a current Borgmatic backup and a private test restore
+   before depending on backups. The backup observer checks existing archives and
+   Proton mirror freshness; installing the timers is not a first backup.
    See [recovery](recovery/README.md).
 
 ## Disaster recovery and restore
@@ -62,12 +60,10 @@ roll back configuration, **not application data**.
 - **Lost application data / host:** Preserve any surviving disks, remote state,
   repository copies and nonterminal host locks, journals and before-images.
   Determine the affected recovery groups and external-storage dependencies.
-  Follow [recovery](recovery/README.md): observe the live repositories, select
-  and verify a current snapshot chain, then use `scripts/restore-critical-backup`
-  to stage it into a new private root-owned directory. If recovering on a
-  disposable VM from an encrypted bundle, use the bundle procedure there.
-  Inspect database integrity and representative content privately. Recover
-  external Nextcloud data separately.
+  Follow [recovery](recovery/README.md): observe the live Borg repositories and
+  Proton mirror, then stage a restore with `borgmatic extract` (or `rclone copy`
+  + `borg extract` from Proton Drive) into a new private root-owned directory.
+  Inspect database integrity and representative content privately.
 - **Production activation is not automated or qualified.** Do not copy the
   staged files into production or start services from the staging procedure.
   Before activation, obtain an approved scope-specific plan for writer

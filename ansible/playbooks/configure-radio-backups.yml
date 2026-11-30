@@ -66,7 +66,7 @@
         quiet: true
     - name: Inspect any unresolved radio configuration before-image before mutation
       ansible.builtin.stat:
-        path: /var/lib/home-lab-restic/radio-settings-before.json
+        path: /var/lib/borgmatic/radio-settings-before.json
         follow: false
         get_checksum: false
         get_mime: false
@@ -130,7 +130,7 @@
         - name: Preserve the exact stopped settings before mutation
           ansible.builtin.copy:
             content: "{{ radio_stopped.content | b64decode }}"
-            dest: /var/lib/home-lab-restic/radio-settings-before.json
+            dest: /var/lib/borgmatic/radio-settings-before.json
             owner: root
             group: root
             mode: '0600'
@@ -192,7 +192,7 @@
           no_log: true
         - name: Remove the before-image only after verified native settings and running-state recovery
           ansible.builtin.file:
-            path: /var/lib/home-lab-restic/radio-settings-before.json
+            path: /var/lib/borgmatic/radio-settings-before.json
             state: absent
           become: true
   post_tasks:

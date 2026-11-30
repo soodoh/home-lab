@@ -1,6 +1,6 @@
 [Unit]
 Description=Home Lab scheduled backup then routine Compose convergence
-Wants=home-lab-restic-daily-local.service
+Wants=home-lab-borgmatic-daily.service
 Requires=home-lab-compose-routine.service
-After=home-lab-restic-daily-local.service home-lab-compose-routine.service
+After=home-lab-borgmatic-daily.service home-lab-compose-routine.service
 StopWhenUnneeded=yes

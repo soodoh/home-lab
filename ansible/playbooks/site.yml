@@ -181,9 +181,9 @@
           become: true
           when: not ansible_check_mode
 
-        - name: Converge pinned backup tools, identity, runtime, and systemd definitions
+        - name: Converge Borgmatic packages, config, helpers, and systemd timers
           ansible.builtin.import_role:
-            name: restic_backup
+            name: borgmatic_backup
 
         - name: Converge Wolf protocol-port admission and spawned image pins
           ansible.builtin.import_role:

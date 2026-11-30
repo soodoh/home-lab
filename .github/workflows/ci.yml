@@ -63,9 +63,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes age jq rsync shellcheck udev
 
-      - name: Test required CI admission behavior
-        run: python scripts/test-ci.py
-
       - name: Enforce disposable-controller boundaries
         run: python scripts/check-source-boundaries.py
 
@@ -94,11 +91,7 @@ jobs:
       - name: Validate backup and recovery behavior
         run: |
           python scripts/test-borgmatic-backup.py
-          python scripts/test-restic-runtime.py
-          python scripts/test-zfs-backup-snapshot.py
-          python scripts/test-state-backup-snapshot.py
           python scripts/test-proxmox-reboot.py
-          python scripts/test-restic-observer.py
           python scripts/test-wolf-security.py
           python scripts/test-wolf-start.py
           python scripts/test-compose-mounts.py
@@ -107,7 +100,6 @@ jobs:
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
           python scripts/test-servarr-variables.py
-          scripts/test-recovery-tools
 
       - name: Run native source validators
         env:
@@ -231,7 +223,7 @@ jobs:
           python scripts/test-compose-upgrade-admission.py
           python scripts/test-compose-source-selection.py
           python scripts/test-compose-image-pull.py
-          python scripts/test-restic-observer.py
+          python scripts/test-borgmatic-backup.py
 
       - name: Test native scheduled execution and production ownership in disposable Linux
         run: |
@@ -283,35 +275,13 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
-      - name: Install native recovery system tools
+      - name: Install native Borgmatic recovery tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age bzip2 curl jq mariadb-client rsync util-linux
+          sudo apt-get install --yes borgbackup borgmatic sqlite3
 
-      - name: Admit the pinned public Restic tool
-        id: tool
-        uses: ./.github/actions/setup-restic
-
-      - name: Admit the pinned public rclone tool
-        id: rclone-tool
-        uses: ./.github/actions/setup-rclone
-
-      - name: Test native full capture and selective recovery
-        env:
-          RESTIC: ${{ steps.tool.outputs.restic }}
-        run: |
-          umask 077
-          work=$(mktemp -d)
-          trap 'sudo rm -rf -- "$work"' EXIT
-          sudo env TMPDIR="$work" RESTIC_NATIVE_TEST_DISPOSABLE=true scripts/test-restic-native-restore "$RESTIC"
-          RESTIC="$RESTIC" TMPDIR="$work" python scripts/test-simple-backups.py
-          sudo env TMPDIR="$work" HOME_LAB_READONLY_WAL_TEST_DISPOSABLE=true \
-            python3 scripts/test-simple-backups.py Files.test_online_capture_from_readonly_wal_mount_finishes_and_preserves_committed_data
-          BACKUP_CONTAINER_TESTS=true TMPDIR="$work" python scripts/test-backup-container-lifecycle.py
-          RESTIC="$RESTIC" RCLONE="${{ steps.rclone-tool.outputs.rclone }}" TMPDIR="$work" \
-            python scripts/test-restic-runtime.py Runtime.test_native_copy_stop_removes_destination_lock_without_unlock
-          sudo env TMPDIR="$work" RESTIC="$RESTIC" RCLONE="${{ steps.rclone-tool.outputs.rclone }}" \
-            RESTIC_CHUNKER_TEST_DISPOSABLE=true python3 scripts/test-restic-chunker.py
+      - name: Test native Borgmatic backup, check, and restore
+        run: python scripts/test-borgmatic-native-restore
 
   application-integration:
     runs-on: ubuntu-latest

@@ -95,6 +95,9 @@ def _run_rclone(argv: list[str], env: dict[str, str], timeout: int) -> None:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SyncError("rclone_execution_failed") from error
     if result.returncode != 0:
+        tail = [line.strip() for line in (result.stderr or "").splitlines() if line.strip()][-5:]
+        for line in tail:
+            print(f"borg_proton_sync=rclone_stderr {line}", file=sys.stderr)
         raise SyncError(f"rclone_failed:{result.returncode}")
 
 

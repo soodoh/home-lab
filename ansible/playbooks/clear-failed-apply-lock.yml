@@ -85,7 +85,7 @@
           - --exclusive
           - --nonblock
           - --
-          - "{{ restic_systemd.lock_path }}"
+          - "{{ borgmatic_backup_lock_path | default('/run/lock/home-lab-backup.lock') }}"
           - /usr/bin/bash
           - -c
           - >-

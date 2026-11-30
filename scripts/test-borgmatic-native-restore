@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Native Borgmatic + BorgBackup + SQLite backup/check/extract behavior test.
+
+Runs on disposable Linux (CI native-recovery lane) against temporary synthetic
+repositories and never touches host state or live backup destinations.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+OBSERVE_SCRIPT = ROOT / "ansible/roles/borgmatic_backup/files/borgmatic-observe.py"
+
+
+def run(argv: list[str], *, env: dict[str, str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        argv,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            f"Command failed ({result.returncode}): {' '.join(argv)}\n"
+            f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+        )
+    return result
+
+
+def main() -> None:
+    for tool in ("borg", "borgmatic", "sqlite3"):
+        if not shutil.which(tool):
+            raise SystemExit(f"Required native tool missing: {tool}")
+
+    with tempfile.TemporaryDirectory(prefix="borgmatic-native-test-") as raw:
+        work = Path(raw)
+        os.chmod(work, 0o700)
+
+        passphrase = work / "passphrase"
+        passphrase.write_text("synthetic-borgmatic-native-ci-passphrase\n", encoding="utf-8")
+        passphrase.chmod(0o400)
+
+        source = work / "source"
+        (source / "included").mkdir(parents=True)
+        (source / "included/config.txt").write_text("important-config\n", encoding="utf-8")
+        (source / "excluded").mkdir(parents=True)
+        (source / "excluded/cache.bin").write_bytes(b"transient-cache")
+
+        db_path = source / "app.sqlite3"
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+            conn.execute("INSERT INTO items (name) VALUES ('verified-row')")
+            conn.commit()
+
+        games_repo = work / "repos/games"
+        nfs_repo = work / "repos/nfs"
+        games_repo.mkdir(parents=True)
+        nfs_repo.mkdir(parents=True)
+
+        state_dir = work / "state"
+        runtime_dir = work / "run"
+        cache_dir = work / "cache"
+        for d in (state_dir, runtime_dir, cache_dir):
+            d.mkdir(mode=0o700)
+
+        config_path = work / "config.yaml"
+        config_path.write_text(
+            f"""---
+source_directories:
+  - {source}
+repositories:
+  - path: {games_repo}
+    label: games
+  - path: {nfs_repo}
+    label: nfs
+encryption_passcommand: cat {passphrase}
+compression: auto,zstd,3
+archive_name_format: "home-lab-{{now:%Y-%m-%dT%H:%M:%S}}"
+exclude_patterns:
+  - {source}/excluded
+  - {db_path}*
+sqlite_databases:
+  - name: synthetic_app
+    path: {db_path}
+keep_daily: 7
+keep_weekly: 5
+keep_monthly: 12
+checks:
+  - name: repository
+  - name: archives
+  - name: data
+""",
+            encoding="utf-8",
+        )
+        config_path.chmod(0o600)
+
+        env = {
+            **os.environ,
+            "BORG_BASE_DIR": str(cache_dir),
+            "STATE_DIRECTORY": str(state_dir),
+            "RUNTIME_DIRECTORY": str(runtime_dir),
+            "XDG_STATE_HOME": str(state_dir),
+            "XDG_RUNTIME_DIR": str(runtime_dir),
+        }
+
+        run(["borgmatic", "config", "validate", "--config", str(config_path)], env=env)
+        run(["borgmatic", "--config", str(config_path), "init", "--encryption", "repokey-blake2"], env=env)
+        run(["borgmatic", "--config", str(config_path), "create", "--stats"], env=env)
+        run(["borgmatic", "--config", str(config_path), "prune", "compact", "check"], env=env)
+
+        proton_sync = work / "last-sync.json"
+        proton_sync.write_text(
+            json.dumps({"status": "ok", "synced_at": datetime.now(timezone.utc).isoformat()}),
+            encoding="utf-8",
+        )
+        obs = run(
+            [
+                sys.executable,
+                str(OBSERVE_SCRIPT),
+                "--passphrase-path",
+                str(passphrase),
+                "--games-repo",
+                str(games_repo),
+                "--nfs-repo",
+                str(nfs_repo),
+                "--proton-last-sync-path",
+                str(proton_sync),
+                "--admission",
+                "strict",
+            ],
+            env=env,
+        )
+        report = json.loads(obs.stdout)
+        assert report["status"] == "ok", report
+
+        extract_dir = work / "extract"
+        extract_dir.mkdir(mode=0o700)
+        run(
+            [
+                "borgmatic",
+                "--config",
+                str(config_path),
+                "extract",
+                "--repository",
+                "games",
+                "--archive",
+                "latest",
+                "--destination",
+                str(extract_dir),
+            ],
+            env=env,
+        )
+
+        restored_cfg = extract_dir / str(source / "included/config.txt").lstrip("/")
+        assert restored_cfg.read_text(encoding="utf-8") == "important-config\n"
+        excluded_file = extract_dir / str(source / "excluded/cache.bin").lstrip("/")
+        assert not excluded_file.exists(), "Excluded cache file should not be archived"
+
+        dumps = list(extract_dir.rglob("synthetic_app"))
+        assert len(dumps) == 1, f"Expected 1 SQLite dump, found {dumps}"
+        restored_db = work / "restored.sqlite3"
+        with dumps[0].open("rb") as sql_in:
+            proc = subprocess.run(
+                ["sqlite3", str(restored_db)],
+                stdin=sql_in,
+                capture_output=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr.decode()
+        with sqlite3.connect(restored_db) as conn:
+            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            rows = conn.execute("SELECT name FROM items").fetchall()
+            assert rows == [("verified-row",)], rows
+
+        print("borgmatic_native_restore=verified")
+
+
+if __name__ == "__main__":
+    main()

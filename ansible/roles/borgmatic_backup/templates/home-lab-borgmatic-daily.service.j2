@@ -21,6 +21,7 @@ Environment="BORGMATIC_EXPORTS_DIR={{ borgmatic_backup_exports_dir }}"
 # Run create separately so Nextcloud maintenance mode exits before prune/compact/check.
 ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 create --stats
 ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 prune compact check
+ExecStartPost=/usr/bin/chmod -R g+rX,o= {{ borgmatic_backup_games_repository_path }}
 ExecStartPost={{ borgmatic_backup_libexec_dir }}/borgmatic-hooks record-success
 TimeoutStartSec=6h
 KillSignal=SIGINT

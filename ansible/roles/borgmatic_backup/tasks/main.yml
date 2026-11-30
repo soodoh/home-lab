@@ -15,6 +15,46 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Ensure unprivileged Proton mirror group exists
+  ansible.builtin.group:
+    name: "{{ borgmatic_backup_proton_group }}"
+    gid: "{{ borgmatic_backup_proton_gid }}"
+    system: true
+    state: present
+
+- name: Ensure unprivileged Proton mirror user exists
+  ansible.builtin.user:
+    name: "{{ borgmatic_backup_proton_user }}"
+    uid: "{{ borgmatic_backup_proton_uid }}"
+    group: "{{ borgmatic_backup_proton_group }}"
+    home: /var/lib/restic-proton
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+    state: present
+
+- name: Inspect installed rclone binary checksum
+  ansible.builtin.stat:
+    path: "{{ borgmatic_backup_proton_rclone_bin }}"
+    checksum_algorithm: sha256
+    follow: false
+  register: borgmatic_backup_rclone_stat
+  when: rclone_binary_sha256 is defined
+
+- name: Require pinned rclone binary checksum when already installed
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_rclone_stat.stat.exists
+      - borgmatic_backup_rclone_stat.stat.isreg
+      - not borgmatic_backup_rclone_stat.stat.islnk
+      - borgmatic_backup_rclone_stat.stat.checksum == rclone_binary_sha256
+    fail_msg: >-
+      Installed {{ borgmatic_backup_proton_rclone_bin }} does not match pinned rclone_binary_sha256.
+    quiet: true
+  when:
+    - rclone_binary_sha256 is defined
+    - not ansible_check_mode
+
 - name: Ensure pinned MongoDB image is present locally for offline Omada mongodump
   community.docker.docker_image:
     name: "{{ borgmatic_backup_omada_mongodump_image }}"
@@ -194,12 +234,14 @@
     mode: "0644"
   loop:
     - home-lab-borgmatic-daily.service
-    - home-lab-borgmatic-daily.timer
     - home-lab-borg-proton-sync.service
     - home-lab-borg-proton-sync.timer
     - home-lab-borg-proton-check.service
     - home-lab-borg-proton-check.timer
   notify: Reload systemd daemon for Borgmatic units
+
+- name: Render the Borgmatic daily timer via the shared daily-timer interface
+  ansible.builtin.import_tasks: daily-timer.yml
 
 - name: Flush systemd daemon reload before enabling timers
   ansible.builtin.meta: flush_handlers
