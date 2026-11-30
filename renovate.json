@@ -115,7 +115,7 @@
       "description": "Group non-major CI-only Python validators without admitting shared deployment dependencies",
       "matchManagers": ["pip_requirements"],
       "matchFileNames": ["controller/requirements-ci.txt", "controller/requirements-fixtures.txt"],
-      "matchPackageNames": ["ansible-lint", "yamllint", "jsonschema", "requests"],
+      "matchPackageNames": ["ansible-lint", "yamllint", "requests"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",
@@ -163,7 +163,7 @@
       "description": "Automerge non-major shared Ansible source pins; installation on managed hosts remains separately approved",
       "matchManagers": ["pip_requirements"],
       "matchFileNames": ["controller/requirements.txt"],
-      "matchPackageNames": ["ansible-core"],
+      "matchPackageNames": ["ansible-core", "jsonschema"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",
@@ -210,6 +210,7 @@
         "aqua:FiloSottile/age",
         "aqua:getsops/sops",
         "aqua:gruntwork-io/terragrunt",
+        "aqua:hairyhenderson/gomplate",
         "aqua:jqlang/jq",
         "aqua:koalaman/shellcheck",
         "aqua:open-policy-agent/conftest",
@@ -264,11 +265,11 @@
       "labels": ["tooling-routine"]
     },
     {
-      "description": "Admit the natively tested SOPS release/checksum pair; host installation remains manual",
+      "description": "Admit the natively tested SOPS and gomplate release/checksum pairs; host installation remains manual",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["github-release-attachments"],
       "matchFileNames": ["ansible/roles/compose_schedule/defaults/main.yml"],
-      "matchPackageNames": ["getsops/sops"],
+      "matchPackageNames": ["getsops/sops", "hairyhenderson/gomplate"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",
@@ -319,6 +320,17 @@
         "# renovate: datasource=github-release-attachments depName=getsops/sops\\s+compose_schedule_sops_version: (?<currentValue>v[0-9.]+)\\s+compose_schedule_sops_sha256: (?<currentDigest>[a-f0-9]{64})"
       ],
       "depNameTemplate": "getsops/sops",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Update the gomplate release tag and Linux amd64 asset checksum together",
+      "managerFilePatterns": ["/^ansible/roles/compose_schedule/defaults/main\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=github-release-attachments depName=hairyhenderson/gomplate\\s+compose_schedule_gomplate_version: (?<currentValue>v[0-9.]+)\\s+compose_schedule_gomplate_sha256: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "hairyhenderson/gomplate",
       "datasourceTemplate": "github-release-attachments",
       "versioningTemplate": "semver"
     },

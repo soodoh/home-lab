@@ -15,7 +15,7 @@
     get_mime: false
   become: true
   loop:
-    - {key: cli_proxy, path: services/data/cli-proxy-api/config.yaml.j2}
+    - {key: cli_proxy, path: services/cli-proxy-api.yml}
     - {key: traefik, path: services/data/traefik/traefik.yml}
   loop_control:
     label: "{{ item.key }}"

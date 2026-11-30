@@ -9,6 +9,7 @@ __pycache__/
 # local env files
 .env
 *.env
+!services/config.env
 
 # local worktrees
 .worktrees/

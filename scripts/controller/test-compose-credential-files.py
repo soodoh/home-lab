@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import tarfile
@@ -51,16 +52,31 @@ class ComposeDelivery(unittest.TestCase):
             for volume in service.get("volumes", []):
                 self.assertNotEqual(volume.get("source"), "/etc/docker-compose/credentials")
 
-    def test_only_declared_interpolation_inputs_and_openfit_credentials_remain(self):
+    def test_only_declared_non_secret_interpolation_inputs_remain(self):
         serialized = json.dumps(self.model)
         referenced = set(re.findall(r"(?<!\$)\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)", serialized))
-        self.assertEqual(referenced, set(BINDINGS["environment_keys"]) | {"VAULTWARDEN_SSO_CLIENT_ID"})
+        config_env_keys = set(
+            re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=", (ROOT / "services/config.env").read_text())
+        )
+        expected = config_env_keys | set(BINDINGS["sops_environment_keys"]) | {"VAULTWARDEN_SSO_CLIENT_ID"}
+        self.assertEqual(referenced, expected)
+        self.assertFalse(config_env_keys & set(BINDINGS["sops_environment_keys"]))
         raw_keys = {item["key"] for item in BINDINGS["files"] if "key" in item}
         self.assertFalse(referenced & raw_keys)
-        for secret in ("TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID", "TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY", "ZWAVE_SECRET"):
+        for secret in (
+            "TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID",
+            "TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY",
+            "ZWAVE_SECRET",
+            "OPENFIT_SECRET",
+            "OPENFIT_ADMIN_USER",
+            "OPENFIT_ADMIN_PASSWORD",
+        ):
             self.assertNotIn(secret, referenced)
-        self.assertEqual(self.model["services"]["openfit"]["environment"]["BETTER_AUTH_SECRET"], "$OPENFIT_SECRET")
-        self.assertEqual(self.model["services"]["openfit"]["environment"]["ADMIN_PASSWORD"], "$OPENFIT_ADMIN_PASSWORD")
+        openfit = self.model["services"]["openfit"]
+        for key in ("BETTER_AUTH_SECRET", "ADMIN_USER", "ADMIN_PASSWORD"):
+            self.assertNotIn(key, openfit["environment"])
+        self.assertEqual(openfit["secrets"][0]["source"], "openfit_env")
+        self.assertEqual(openfit["secrets"][0]["target"], "/app/.env")
 
     def test_native_reader_configuration_and_least_privilege_grants(self):
         services = self.model["services"]
@@ -251,73 +267,79 @@ class NativeFileRendering(unittest.TestCase):
             credentials = copy.deepcopy(BINDINGS)
             for item in credentials["files"]:
                 item.update(path=str(work / Path(item["path"]).name), owner=uid, group=gid)
-            production = {key: "synthetic-" + key for key in credentials["environment_keys"]}
-            production.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in credentials["files"] if "key" in item and item["key"] != "VAULTWARDEN_SSO_CLIENT_SECRET"})
+            production = {key: f"synthetic-{key}@example.invalid" for key in credentials["sops_environment_keys"]}
+            production.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in credentials["files"] if "key" in item})
             for prefix in ("WIREGUARD", "WIREGUARD_COMICS", "WIREGUARD_SHELFMARK"):
                 production[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
                 production[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
             production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
             production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
-            tasks = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/credentials.yml").read_text())[1:]
-            # Mock only the authority lookup and sandbox privileged environment-file ownership.
-            tasks[-1]["ansible.builtin.copy"].update(owner=uid, group=gid)
+            production["OPENFIT_SECRET"] = "synthetic-$openfit-secret"
+            production["OPENFIT_ADMIN_USER"] = "openfit-admin@example.invalid"
+            production["OPENFIT_ADMIN_PASSWORD"] = 'synthetic-$pw-"quoted"'
+            oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
+                "47": {"client_secret": "s" * 64}, "uchiyomi": {"client_secret": "u" * 64},
+                "uchiyomi-x": {"client_secret": "x" * 64}}}
+            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
+
+            tasks = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/credentials.yml").read_text())
+            # Sandbox privileged ownership on production.env copy for non-root execution.
+            for t in tasks[1]["block"]:
+                if t.get("name") == "Install Compose interpolation environment file":
+                    t["ansible.builtin.copy"].update(owner=uid, group=gid)
             tasks.append({"name": "Expose only the recreation decision", "ansible.builtin.debug": {"msg": "credential_files_changed={{ compose_native_credentials_changed }}"}})
             tasks_path = work / "tasks.yml"
             tasks_path.write_text(yaml.safe_dump(tasks, sort_keys=False))
+            inputs_dir = work / "inputs"
+            inputs_dir.mkdir(mode=0o700)
             environment_path = work / "production.env"
             playbook = [{
                 "name": "Exercise native credential rendering", "hosts": "localhost", "gather_facts": False,
                 "vars": {
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_controller_python": sys.executable,
                     "compose_native_controller_root": str(ROOT),
+                    "compose_native_implementation_root": str(ROOT),
                     "compose_native_credentials": credentials,
-                    "compose_native_oidc_secrets": {"schemaVersion": 2, "oauthProviders": {
-                        "47": {"client_secret": "s" * 64}, "uchiyomi": {"client_secret": "u" * 64},
-                        "uchiyomi-x": {"client_secret": "x" * 64}}},
-                    "compose_native_oidc_desired": {"oauthProviders": {
-                        "47": {"client_id": "synthetic-id"}, "uchiyomi": {"client_id": "synthetic-uchiyomi"},
-                        "uchiyomi-x": {"client_id": "synthetic-uchiyomi-x"}}},
-                    "compose_native_cli_proxy_secrets": {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"},
+                    "compose_native_credential_inputs_dir": str(inputs_dir),
+                    "compose_native_sops_binary": "sops",
+                    "compose_native_gomplate_binary": "gomplate",
                     "compose_native_runtime_env_path": str(environment_path),
                 },
                 "tasks": [
-                    {"name": "Provide only synthetic authority input", "ansible.builtin.set_fact": {
-                        "compose_native_production_secrets": "{{ test_source_values }}",
-                        "compose_native_production_dotenv": "{{ test_source_dotenv }}"}, "no_log": True},
                     {"name": "Run native file tasks", "ansible.builtin.include_tasks": str(tasks_path)},
                 ],
             }]
             playbook_path = work / "playbook.yml"
             playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
-            variable_path = work / "input.json"
 
             def render(values, expected_status=0):
-                variable_path.write_text(json.dumps({
-                    "test_source_values": values,
-                    "test_source_dotenv": "".join(key + "=" + json.dumps(value) + "\n" for key, value in values.items()),
-                }))
+                (inputs_dir / "production.json").write_text(json.dumps(values))
+                (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets))
+                (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
                 environment = os.environ.copy()
                 environment.update(ANSIBLE_CONFIG=str(ROOT / "ansible/ansible.cfg"), ANSIBLE_LOCAL_TEMP=str(work / "ansible"), ANSIBLE_NOCOLOR="1")
                 result = subprocess.run(
-                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path), "-e", "@" + str(variable_path)],
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
                     cwd=ROOT, env=environment, capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode, expected_status, "Synthetic native Ansible rendering failed: " + result.stdout + result.stderr)
                 return result.stdout
 
+            desired = json.loads((ROOT / "infrastructure/tofu/authentik/desired.json").read_text())
             first = render(production)
             self.assertIn("credential_files_changed=True", first)
             for item in credentials["files"]:
                 path = Path(item["path"])
                 self.assertEqual(path.stat().st_mode & 0o777, int(item["mode"], 8))
                 if "key" in item:
-                    expected = {"VAULTWARDEN_SSO_CLIENT_SECRET": "s" * 64}.get(item["key"], production.get(item["key"]))
-                    self.assertEqual(path.read_bytes(), expected.encode())
+                    self.assertEqual(path.read_bytes(), production[item["key"]].encode())
+            self.assertEqual((work / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
             self.assertEqual((work / "uchiyomi-oidc.env").read_text(),
-                             "OIDC_CLIENT_ID=synthetic-uchiyomi\nOIDC_CLIENT_SECRET=" + "u" * 64 + "\n")
+                             f"OIDC_CLIENT_ID={desired['oauthProviders']['uchiyomi']['client_id']}\nOIDC_CLIENT_SECRET={'u' * 64}\n")
             self.assertEqual((work / "uchiyomi-x-oidc.env").read_text(),
-                             "OIDC_CLIENT_ID=synthetic-uchiyomi-x\nOIDC_CLIENT_SECRET=" + "x" * 64 + "\n")
+                             f"OIDC_CLIENT_ID={desired['oauthProviders']['uchiyomi-x']['client_id']}\nOIDC_CLIENT_SECRET={'x' * 64}\n")
             aws = configparser.ConfigParser()
             aws.read(work / "traefik-tailnet-aws-credentials")
             self.assertEqual(aws["default"]["aws_access_key_id"], production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"])
@@ -328,8 +350,12 @@ class NativeFileRendering(unittest.TestCase):
             cli = yaml.safe_load((work / "cli-proxy-api-config.yaml").read_text())
             self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
             self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
-            kept = {line.split("=", 1)[0] for line in environment_path.read_text().splitlines()}
-            self.assertEqual(kept, set(BINDINGS["environment_keys"]) | {"VAULTWARDEN_SSO_CLIENT_ID"})
+            self.assertIn("BETTER_AUTH_SECRET='synthetic-\\$openfit-secret'", (work / "openfit.env").read_text())
+            config_env_keys = set(
+                re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=", (ROOT / "services/config.env").read_text())
+            )
+            kept = {line.split("=", 1)[0] for line in environment_path.read_text().splitlines() if line and not line.startswith("#")}
+            self.assertEqual(kept, config_env_keys | set(BINDINGS["sops_environment_keys"]) | {"VAULTWARDEN_SSO_CLIENT_ID"})
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             second = render(production)
             self.assertIn("credential_files_changed=False", second)
@@ -357,9 +383,7 @@ class NativeFileRendering(unittest.TestCase):
                 self.assertEqual(Path(credential["path"]).read_bytes(), before)
             # Unsafe existing file metadata must be refused before any rewriting.
             raw_path.chmod(0o644)
-            variable_path.write_text(json.dumps({"test_source_values": production,
-                "test_source_dotenv": "".join(k + "=" + json.dumps(v) + "\n" for k, v in production.items())}))
-            refused = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path), "-e", "@" + str(variable_path)],
+            refused = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
                 cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"}, capture_output=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(raw_path.stat().st_mode & 0o777, 0o644)

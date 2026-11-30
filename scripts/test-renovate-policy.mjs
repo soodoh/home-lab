@@ -156,7 +156,7 @@ async function verifyPolicy(dep, manager, packageFile, updateType, automatic) {
 }
 
 for (const [file, expected] of [
-  ['controller/requirements-ci.txt', ['ansible-lint', 'jsonschema', 'yamllint']],
+  ['controller/requirements-ci.txt', ['ansible-lint', 'yamllint']],
   ['controller/requirements-fixtures.txt', ['requests']],
 ]) {
   const ciPackages = pip.extractPackageFile(readRepository(file)).deps;
@@ -259,6 +259,7 @@ assert.deepEqual(miseDeps.map((dep) => dep.depName).sort(), [
   'aqua:FiloSottile/age',
   'aqua:getsops/sops',
   'aqua:gruntwork-io/terragrunt',
+  'aqua:hairyhenderson/gomplate',
   'aqua:jqlang/jq',
   'aqua:koalaman/shellcheck',
   'aqua:open-policy-agent/conftest',
@@ -291,10 +292,12 @@ for (const root of readdirSync(new URL('../infrastructure/tofu/', import.meta.ur
 }
 
 const sopsFile = 'ansible/roles/compose_schedule/defaults/main.yml';
-const sops = customDependencies(sopsFile);
-assert.equal(sops.length, 1);
-for (const type of ['minor', 'patch', 'digest', 'major']) {
-  await verifyPolicy(sops[0], 'custom.regex', sopsFile, type, type !== 'major');
+const scheduleTools = customDependencies(sopsFile);
+assert.deepEqual(scheduleTools.map((dep) => dep.depName).sort(), ['getsops/sops', 'hairyhenderson/gomplate']);
+for (const dep of scheduleTools) {
+  for (const type of ['minor', 'patch', 'digest', 'major']) {
+    await verifyPolicy(dep, 'custom.regex', sopsFile, type, type !== 'major');
+  }
 }
 const wolfFile = 'services/data/wolf/security.json';
 const spawnedImages = customDependencies(wolfFile);

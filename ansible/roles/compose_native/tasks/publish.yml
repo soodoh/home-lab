@@ -82,7 +82,9 @@
     name: bookorbit
     tasks_from: prepare
   vars:
-    bookorbit_expected_media_root: "{{ compose_native_production_secrets.MEDIA_PATH }}"
+    bookorbit_expected_media_root: >-
+      {{ (lookup('ansible.builtin.file', compose_native_controller_root ~ '/services/config.env')
+          | regex_search('(?m)^MEDIA_PATH=(.+)$', '\1') | first) }}
     bookorbit_prepare_read_only: "{{ compose_native_automated | bool or compose_native_change_class != 'data' }}"
   when: "'bookorbit' in compose_native_new_services.stdout_lines"
 
