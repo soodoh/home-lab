@@ -42,7 +42,7 @@ borgmatic_backup_proton_last_sync_path: /var/lib/borg-proton/last-sync.json
 borgmatic_backup_proton_remote_root: "proton-backup:Backups"
 borgmatic_backup_proton_repo_subdir: home-lab-borg
 borgmatic_backup_proton_trash_subdir: home-lab-borg-trash
-borgmatic_backup_proton_transfers: 6
+borgmatic_backup_proton_transfers: 2
 borgmatic_backup_proton_gomemlimit: 14GiB
 borgmatic_backup_proton_memory_high: 20G
 borgmatic_backup_proton_memory_max: 24G
