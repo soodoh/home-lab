@@ -2,7 +2,7 @@
 """Unified private provider-session validation and OpenTofu plan-input preflight.
 
 Enforces one set of private-session, SOPS-key, and exclusive-write invariants
-across local credential handoff, Authentik, Omada, and Servarr preflight.
+across local credential handoff, Authentik, and Omada preflight.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 AUTHENTIK_URL = "https://auth.diloreto.com"
 SESSION_MAX_AGE_SECONDS = 3600
 PEM_PRIVATE_KEY_RE = re.compile(r"^-----BEGIN (?:RSA |EC )?PRIVATE KEY-----")
-SERVARR_KEYS = ("SONARR", "RADARR", "PROWLARR")
 
 CREDENTIAL_NAMES = (
     "AUTHENTIK_PLAN_TOKEN",
@@ -201,23 +200,6 @@ def validate_authentik_signing_keys(data: Any, desired: dict[str, Any]) -> None:
         if not isinstance(private_key, str) or not PEM_PRIVATE_KEY_RE.search(private_key):
             raise ValueError(f"signing key for {key} must be a PEM private key")
 
-
-def build_servarr_inputs(production: dict[str, Any], clients: dict[str, Any], servarr: dict[str, Any]) -> dict[str, Any]:
-    values: dict[str, Any] = {
-        f"{name.lower()}_api_key": production[f"{name}_API_KEY"] for name in SERVARR_KEYS
-    }
-    values.update(
-        {
-            "qbittorrent_username": clients["qbittorrent_username"],
-            "qbittorrent_password": clients["qbittorrent_password"],
-            "sabnzbd_api_key": clients["sabnzbd_api_key"],
-            "root_folders": servarr["root_folders"],
-            "indexer_secrets": servarr["indexers"],
-        }
-    )
-    if not all(values.values()):
-        raise ValueError("required provider input is empty")
-    return values
 
 
 def prepare_credentials(
@@ -427,42 +409,13 @@ def prepare_omada(
     )
 
 
-def prepare_servarr(
-    env: dict[str, str],
-    *,
-    repo_root: Path = REPO_ROOT,
-    now: float | None = None,
-    sops_decryptor: Callable[[Path, Path], dict[str, Any]] | None = None,
-) -> str:
-    session_value = env.get("HOME_LAB_PROVIDER_SESSION_DIR")
-    if not session_value:
-        raise ValueError("HOME_LAB_PROVIDER_SESSION_DIR is required")
-    session = require_private_session(Path(session_value), repo_root=repo_root, now=now)
-    age_key = require_sops_age_key(env.get("SOPS_AGE_KEY_FILE"))
-    target = session / "servarr.auto.tfvars.json"
-    if target.exists() or target.is_symlink():
-        raise ValueError("provider session input already exists")
-    decrypt = (
-        (lambda p, k: decrypt_sops_json(p, k, env=env))
-        if sops_decryptor is None
-        else sops_decryptor
-    )
-    values = build_servarr_inputs(
-        decrypt(repo_root / "secrets" / "production.sops.yaml", age_key),
-        decrypt(repo_root / "secrets" / "download-clients.sops.yaml", age_key),
-        decrypt(repo_root / "secrets" / "servarr.sops.yaml", age_key),
-    )
-    write_private_json_exclusive(target, values)
-    return "servarr_provider_input=prepared"
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Validate private provider sessions and prepare OpenTofu plan inputs.",
     )
     parser.add_argument(
         "provider",
-        choices=("credentials", "authentik", "omada", "servarr"),
+        choices=("credentials", "authentik", "omada"),
         help="Preflight operation to run in the active private provider session",
     )
     args = parser.parse_args(argv)
@@ -473,10 +426,8 @@ def main(argv: list[str] | None = None) -> int:
             message = prepare_credentials(env)
         elif args.provider == "authentik":
             message = prepare_authentik(env)
-        elif args.provider == "omada":
-            message = prepare_omada(env)
         else:
-            message = prepare_servarr(env)
+            message = prepare_omada(env)
         if message:
             print(message)
         return 0
@@ -492,9 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         json.JSONDecodeError,
         http.client.HTTPException,
     ) as exc:
-        if args.provider == "servarr":
-            print("servarr_provider_input=refused", file=sys.stderr)
-        elif isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+        if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
             print(str(exc), file=sys.stderr)
         else:
             print(f"provider_preflight={args.provider} status=refused", file=sys.stderr)

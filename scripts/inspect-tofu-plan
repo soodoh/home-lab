@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Inspect a saved OpenTofu plan without writing or printing plan JSON."""
+"""Inspect a saved OpenTofu plan with Conftest without writing or printing plan JSON."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = REPO_ROOT / "infrastructure" / "policy" / "inspect-plan.py"
@@ -30,17 +30,30 @@ def sha256_file(path: Path) -> str:
     return checksum.hexdigest()
 
 
-def main(argv: list[str] | None = None) -> int:
-    raw_args = sys.argv[1:] if argv is None else argv
-    if not raw_args:
-        print(f"usage: {sys.argv[0]} <saved-plan> [policy arguments...]", file=sys.stderr)
-        return 64
+def _hook_policy_args(root_dir: Path, env: dict[str, str]) -> list[str]:
+    args: list[str] = []
+    explicit_allow = env.get("HOME_LAB_ALLOW_CHANGE_FILE", "").strip()
+    if explicit_allow:
+        args.extend(["--allow-change-file", explicit_allow])
+    elif env.get("HOME_LAB_DISABLE_DEFAULT_ALLOW", "").strip() != "true":
+        default_allow = REPO_ROOT / "infrastructure" / "policy" / "allow" / f"{root_dir.name}.txt"
+        if default_allow.is_file():
+            args.extend(["--allow-change-file", str(default_allow)])
+    if deletion := env.get("HOME_LAB_APPROVE_DELETION_FILE", "").strip():
+        args.extend(["--approve-deletion-file", deletion])
+    return args
 
-    plan_path = Path(raw_args[0]).resolve()
+
+def _inspect_saved_plan(
+    plan_path: Path,
+    tofu_chdir: str | None,
+    extra_args: list[str],
+    *,
+    policy_root_dir: str | None = None,
+) -> int:
     policy = _load_policy()
-    tofu_chdir = os.environ.get("TOFU_PLAN_CHDIR") or None
-
-    command = ["tofu"]
+    tofu_bin = os.environ.get("TOFU_BIN", "tofu")
+    command = [tofu_bin]
     if tofu_chdir:
         command.append(f"-chdir={tofu_chdir}")
     command += ["show", "-json", str(plan_path)]
@@ -59,15 +72,60 @@ def main(argv: list[str] | None = None) -> int:
     # be reused for a future, different plan. Do not print the plan or its JSON.
     print(f"saved_plan_sha256={plan_sha256}")
 
+    resolved_root = policy_root_dir if policy_root_dir is not None else tofu_chdir
     parser = policy.build_parser(require_plan_json=False)
     args = parser.parse_args(
         [
-            *raw_args[1:],
+            *extra_args,
             f"--saved-plan-sha256={plan_sha256}",
-            f"--plan-root={policy.resolve_plan_root(tofu_chdir, repo_root=REPO_ROOT)}",
+            f"--plan-root={policy.resolve_plan_root(resolved_root, repo_root=REPO_ROOT)}",
         ]
     )
     return policy.emit_result(policy.inspect_plan_text(completed.stdout, args, repo_root=REPO_ROOT))
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
+    if not raw_args:
+        print(f"usage: {sys.argv[0]} <saved-plan> [policy arguments...]", file=sys.stderr)
+        return 64
+
+    if raw_args[0] == "--hook":
+        if len(raw_args) < 2 or raw_args[1] not in ("plan", "apply"):
+            print(f"usage: {sys.argv[0]} --hook <plan|apply> [--root-dir <root>]", file=sys.stderr)
+            return 64
+        hook = raw_args[1]
+        policy_root_dir = os.environ.get("TOFU_PLAN_CHDIR") or None
+        if len(raw_args) == 4 and raw_args[2] == "--root-dir":
+            policy_root_dir = raw_args[3]
+        elif len(raw_args) != 2:
+            print(f"usage: {sys.argv[0]} --hook <plan|apply> [--root-dir <root>]", file=sys.stderr)
+            return 64
+        plan_file_env = os.environ.get("HOME_LAB_PLAN_FILE", "").strip()
+        if not plan_file_env:
+            if hook == "plan":
+                return 0
+            print(
+                "DENY: terragrunt apply requires HOME_LAB_PLAN_FILE pointing to an inspected saved plan",
+                file=sys.stderr,
+            )
+            return 1
+        plan_path = Path(plan_file_env).resolve()
+        if hook == "apply" and not plan_path.is_file():
+            print(
+                f"DENY: saved plan file does not exist: {plan_path}",
+                file=sys.stderr,
+            )
+            return 1
+        root_dir = Path(policy_root_dir).resolve() if policy_root_dir else Path.cwd().resolve()
+        extra_args = _hook_policy_args(root_dir, dict(os.environ))
+        # Terragrunt runs hooks inside the initialized cache directory where .terraform lives;
+        # omit -chdir so tofu show uses that working directory while policy_root_dir identifies the root.
+        return _inspect_saved_plan(plan_path, None, extra_args, policy_root_dir=str(root_dir))
+
+    plan_path = Path(raw_args[0]).resolve()
+    tofu_chdir = os.environ.get("TOFU_PLAN_CHDIR") or None
+    return _inspect_saved_plan(plan_path, tofu_chdir, raw_args[1:])
 
 
 if __name__ == "__main__":

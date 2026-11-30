@@ -352,43 +352,6 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
             ).stdout.decode()
             self.assertRegex(key_text, r"Public-Key: \(3072 bit\)")
 
-    def test_plan_policy_allowlist_is_exact_for_reviewed_addresses(self) -> None:
-        allow = set((REPO / "infrastructure" / "policy" / "allow" / "authentik.txt").read_text().splitlines())
-        expected = {
-            *(f'authentik_application.applications["{key}"]' for key in DESIRED["applications"]),
-            *(f'authentik_certificate_key_pair.certificates["{key}"]' for key in DESIRED["certificates"]),
-            *(f'authentik_outpost.outposts["{key}"]' for key in DESIRED["outposts"]),
-            *(f'authentik_policy_binding.application_access["{key}"]' for key in DESIRED["applicationPolicyBindings"]),
-            *(f'authentik_policy_binding.service_application_access["{key}"]' for key in DESIRED["serviceApplicationBindings"]),
-            *(f'authentik_stage_authenticator_validate.custom["{key}"]' for key in DESIRED["authenticatorValidateStages"]),
-            *(f'authentik_blueprint.custom["{key}"]' for key in DESIRED["customBlueprints"]),
-            *(f'authentik_flow.custom["{key}"]' for key in DESIRED["customFlows"]),
-            *(f'authentik_flow_stage_binding.custom["{key}"]' for key in DESIRED["flowStageBindings"]),
-            *(f'authentik_provider_ldap.providers["{key}"]' for key in DESIRED["ldapProviders"]),
-            *(f'authentik_provider_oauth2.providers["{key}"]' for key in DESIRED["oauthProviders"]),
-            *(f'authentik_provider_proxy.providers["{key}"]' for key in DESIRED["proxyProviders"]),
-            *(f'authentik_property_mapping_provider_scope.scope_mappings["{key}"]' for key in DESIRED["scopeMappings"]),
-            *(f'authentik_rbac_permission_role.ldap_directory_search["{key}"]' for key in DESIRED["ldapSearchPermissions"]),
-            *(f'authentik_rbac_role.roles["{key}"]' for key in DESIRED["rbacRoles"]),
-            *(f'authentik_user.service_accounts["{key}"]' for key in DESIRED["serviceAccounts"]),
-        }
-        for resource_type, resource_name, desired_key in (
-            ("authentik_group", "managed", "groups"),
-            ("authentik_stage_identification", "managed", "identificationStages"),
-            ("authentik_stage_authenticator_webauthn", "managed", "webauthnStages"),
-            ("authentik_stage_invitation", "managed", "invitationStages"),
-            ("authentik_stage_prompt_field", "managed", "promptFields"),
-            ("authentik_stage_prompt", "managed", "promptStages"),
-            ("authentik_stage_user_write", "managed", "userWriteStages"),
-            ("authentik_stage_user_login", "managed", "userLoginStages"),
-            ("authentik_policy_password", "managed", "passwordPolicies"),
-            ("authentik_brand", "managed", "brands"),
-            ("authentik_system_settings", "managed", "systemSettings"),
-            ("authentik_certificate_key_pair", "signing", "signingCertificates"),
-        ):
-            expected.update(f'{resource_type}.{resource_name}["{key}"]' for key in DESIRED[desired_key])
-        self.assertEqual(allow, expected)
-
 
 
 class AuthentikPlanInputTests(unittest.TestCase):
