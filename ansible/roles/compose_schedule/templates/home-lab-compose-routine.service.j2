@@ -1,7 +1,7 @@
 [Unit]
 Description=Converge CI-qualified routine Compose images after the scheduled backup chain
 Wants=network-online.target
-After=network-online.target home-lab-restic-daily.target home-lab-restic-daily-local.service
+After=network-online.target home-lab-borgmatic-daily.service
 
 [Service]
 Type=oneshot
@@ -24,8 +24,6 @@ ExecStart={{ compose_schedule_venv }}/bin/ansible-playbook {{ compose_schedule_c
 TimeoutStartSec=4h
 KillSignal=SIGINT
 NoNewPrivileges=true
-# Retain only the identity-switch capability required by the Proton observer.
-AmbientCapabilities=CAP_SETUID
 PrivateTmp=true
 ProtectHome=read-only
 ProtectKernelTunables=true

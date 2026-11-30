@@ -43,7 +43,7 @@
                selectattr('key', 'in', [
                  'ssh.service', 'tailscaled.service', 'docker.service',
                  'chrony.service', 'unattended-upgrades.service',
-                 'home-lab-restic-daily-local.service',
-                 'home-lab-restic-daily-proton.service',
+                 'home-lab-borgmatic-daily.service',
+                 'home-lab-borg-proton-sync.service',
                  'proxmox-firewall.service', 'pve-firewall.service'
                ]) | items2dict }}

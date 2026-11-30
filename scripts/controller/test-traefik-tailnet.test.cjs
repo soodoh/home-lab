@@ -10,7 +10,7 @@ const routes = readYaml('services/data/traefik-tailnet/routes.yml').http;
 const publicConfig = readYaml('services/data/traefik/traefik.yml');
 const publicRoutes = readYaml('services/data/traefik/routes.yml').http;
 const infra = readYaml('services/infra.yml');
-const recovery = JSON.parse(fs.readFileSync('recovery/groups.json', 'utf8')).groups.infrastructure;
+const borgmaticConfig = fs.readFileSync('ansible/roles/borgmatic_backup/templates/config.yaml.j2', 'utf8');
 const ingressIp = JSON.parse(fs.readFileSync('infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json', 'utf8')).tail_ingress_ipv4;
 
 test('private TLS is bound to the reviewed tailnet address with its own production DNS-01 store', () => {
@@ -62,8 +62,8 @@ test('private Compose ingress publishes only tailnet TCP on a bridge', () => {
     '${INTERNAL_HOST_IP:?Set INTERNAL_HOST_IP in .env}:18443:443/tcp',
     '${INTERNAL_HOST_IP:?Set INTERNAL_HOST_IP in .env}:18443:443/udp',
   ]);
-  assert.ok(recovery.services.includes('traefik-tailnet'));
-  assert.ok(!recovery.paths.includes('/srv/home-lab-state/traefik-tailnet-data'));
+  assert.ok(borgmaticConfig.includes('  - /srv/home-lab-state/traefik-tailnet-data/acme.json'));
+  assert.ok(!borgmaticConfig.includes('  - /srv/home-lab-state/traefik-tailnet-data\n'));
 });
 
 test('the private router allowlist has no catch-all backend or public routes', () => {
