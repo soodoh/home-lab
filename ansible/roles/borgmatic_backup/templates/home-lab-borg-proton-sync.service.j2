@@ -18,14 +18,15 @@ ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
   --remote-root {{ borgmatic_backup_proton_remote_root }} \
   --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
   --trash-subdir {{ borgmatic_backup_proton_trash_subdir }} \
-  --chunk-size {{ borgmatic_backup_proton_chunk_size }} \
   --transfers {{ borgmatic_backup_proton_transfers }} \
   --max-transfer {{ borgmatic_backup_proton_max_transfer }} \
   --max-delete {{ borgmatic_backup_proton_max_delete }} \
   --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
   --timeout-seconds 0 \
   sync
+Environment="GOMEMLIMIT={{ borgmatic_backup_proton_gomemlimit }}"
 TimeoutStartSec={{ borgmatic_backup_proton_sync_timeout }}
+MemoryHigh={{ borgmatic_backup_proton_memory_high }}
 MemoryMax={{ borgmatic_backup_proton_memory_max }}
 KillSignal=SIGINT
 NoNewPrivileges=true
