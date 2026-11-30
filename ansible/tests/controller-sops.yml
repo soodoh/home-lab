@@ -26,12 +26,24 @@
 
     - name: Exercise production download verification and native decryption without production keys
       block:
-        - name: Install the real candidate binary through the production checksum gate
+        - name: Install the real candidate SOPS binary through the production checksum gate
           ansible.builtin.include_role:
             name: compose_schedule
             tasks_from: sops
           vars:
             compose_schedule_bin: "{{ controller_sops_work.path }}"
+
+        - name: Install the real candidate gomplate binary through the production checksum gate
+          ansible.builtin.include_role:
+            name: compose_schedule
+            tasks_from: gomplate
+          vars:
+            compose_schedule_bin: "{{ controller_sops_work.path }}"
+
+        - name: Verify the candidate gomplate binary executes cleanly
+          ansible.builtin.command:
+            argv: ["{{ controller_sops_work.path }}/gomplate", --version]
+          changed_when: false
 
         - name: Generate independent disposable age identities
           ansible.builtin.command:

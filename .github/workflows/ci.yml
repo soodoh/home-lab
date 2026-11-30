@@ -170,7 +170,7 @@ jobs:
             ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
 
       - name: Compile retained Python helpers
-        run: python -m compileall -q scripts infrastructure ansible/roles ansible/filter_plugins
+        run: python -m compileall -q scripts infrastructure ansible/roles
 
       - name: Validate provider observation inputs
         env:
@@ -218,6 +218,15 @@ jobs:
 
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
+
+      - name: Set up pinned gomplate and SOPS with mise
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        with:
+          version: 2026.11.15
+          install_args: "--locked aqua:getsops/sops aqua:hairyhenderson/gomplate"
 
       - name: Install native controller system tools
         run: |

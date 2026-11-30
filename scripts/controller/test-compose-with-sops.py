@@ -1,315 +1,195 @@
 #!/usr/bin/env python3
-"""Behavior tests for the shared Compose credential projection module."""
+"""Behavior tests for scripts/render-compose-credentials.py (JSON Schema + gomplate)."""
 
-import copy
-import importlib.util
+from __future__ import annotations
+
+import configparser
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
-import types
+import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-import compose_credentials as module  # noqa: E402
-
-BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
+RENDERER = ROOT / "scripts/render-compose-credentials.py"
+BINDINGS = json.loads((ROOT / "services/credentials.json").read_text(encoding="utf-8"))
 
 
-def _load_filter_plugin():
-    injected = False
-    if "ansible.errors" not in sys.modules:
-        try:
-            import ansible.errors  # noqa: F401
-        except ModuleNotFoundError:
-            ansible_pkg = types.ModuleType("ansible")
-            errors_mod = types.ModuleType("ansible.errors")
+def _synthetic_inputs() -> tuple[dict, dict, dict]:
+    production: dict[str, str] = {
+        key: f"synthetic-{key}@example.invalid" for key in BINDINGS["sops_environment_keys"]
+    }
+    for item in BINDINGS["files"]:
+        if "key" in item:
+            production[item["key"]] = 'synthetic-$value-"quoted"-\\tail'
+    for prefix in ("WIREGUARD", "WIREGUARD_COMICS", "WIREGUARD_SHELFMARK"):
+        production[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
+        production[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
+    production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
+    production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=12345678"
+    production["OPENFIT_SECRET"] = "sec$HOME'quote\\slash"
+    production["OPENFIT_ADMIN_USER"] = "admin@example.invalid"
+    production["OPENFIT_ADMIN_PASSWORD"] = 'pw"with$dollar\\slash # hash'
+    oidc_secrets = {
+        "schemaVersion": 2,
+        "oauthProviders": {
+            "47": {"client_secret": "s" * 64},
+            "uchiyomi": {"client_secret": "u" * 64},
+            "uchiyomi-x": {"client_secret": "x" * 64},
+        },
+    }
+    cli_proxy = {
+        "API_KEY": 'synthetic-"api"',
+        "MANAGEMENT_KEY": "synthetic-$management",
+    }
+    return production, oidc_secrets, cli_proxy
 
-            class AnsibleFilterError(Exception):
-                pass
 
-            errors_mod.AnsibleFilterError = AnsibleFilterError
-            ansible_pkg.errors = errors_mod
-            sys.modules["ansible"] = ansible_pkg
-            sys.modules["ansible.errors"] = errors_mod
-            injected = True
-    try:
-        filter_path = ROOT / "ansible/filter_plugins/compose_credentials.py"
-        spec = importlib.util.spec_from_file_location("_test_compose_credentials_filter", filter_path)
-        assert spec is not None and spec.loader is not None
-        loaded = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(loaded)
-        return loaded, sys.modules["ansible.errors"].AnsibleFilterError
-    finally:
-        if injected:
-            sys.modules.pop("ansible.errors", None)
-            sys.modules.pop("ansible", None)
+def _write_inputs(directory: Path, production: dict, oidc_secrets: dict, cli_proxy: dict) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "production.json").write_text(json.dumps(production), encoding="utf-8")
+    (directory / "oidc_secrets.json").write_text(json.dumps(oidc_secrets), encoding="utf-8")
+    (directory / "cli_proxy.json").write_text(json.dumps(cli_proxy), encoding="utf-8")
+    return directory
 
 
-class EnvironmentTests(unittest.TestCase):
-    def _bindings(self, keys):
-        bindings = copy.deepcopy(BINDINGS)
-        bindings["environment_keys"] = keys
-        return bindings
-
-    def _desired(self, client_id):
-        return {"oauthProviders": {"47": {"client_id": client_id}}}
-
-    def test_keeps_native_serialization_and_drops_unselected_secrets(self):
-        line = 'BASE="synthetic\\nquoted\\\"\\$value"'
-        result = module.render_environment(
-            "# Native SOPS comment\n\n" + line + "\nAPI_KEY=synthetic-private\n",
-            self._bindings(["BASE"]),
-            self._desired("synthetic-id"),
-        )
-        self.assertEqual(result, line + "\nVAULTWARDEN_SSO_CLIENT_ID=synthetic-id\n")
-        self.assertNotIn("synthetic-private", result)
-        self.assertNotIn("SSO_CLIENT_SECRET", result)
-
-        # Invalid OIDC environment_client_id.env_key is rejected uniformly across entrypoints.
-        bad_env_key = self._bindings(["BASE"])
-        bad_env_key["authorities"]["oidc"]["environment_client_id"]["env_key"] = "BAD-KEY"
-        with self.assertRaises(module.CredentialError) as raised:
-            module.forbidden_environment_keys(bad_env_key)
-        self.assertEqual(str(raised.exception), "invalid_oidc_binding")
-        with self.assertRaises(module.CredentialError) as raised:
-            module.render_environment("BASE=synthetic\n", bad_env_key, self._desired("synthetic-id"))
-        self.assertEqual(str(raised.exception), "invalid_oidc_binding")
-
-    def test_rejects_duplicate_or_unsafe_inputs_without_echoing_values(self):
-        for source, client_id, keys in (
-            ("VAULTWARDEN_SSO_CLIENT_ID=old\n", "id", []),
-            ("VAULTWARDEN_SSO_CLIENT_SECRET=old\n", "id", []),
-            ("BASE=synthetic", "id", ["BASE"]),
-            ("BASE=synthetic\n", "unsafe=id", ["BASE"]),
-            ("BASE=synthetic\n", "id", ["MISSING"]),
-            ("BASE=one\nBASE=two\n", "id", ["BASE"]),
-            ("BASE=synthetic\n", "id", ["BASE", "BASE"]),
-            ("BASE=synthetic\n", "id", ["BASE\nOTHER"]),
-            ("BASE=synthetic\nvalue-continuation\n", "id", ["BASE"]),
-        ):
-            with self.subTest(client_id=client_id, keys=keys):
-                with self.assertRaises(ValueError) as raised:
-                    module.render_environment(source, self._bindings(keys), self._desired(client_id))
-                self.assertNotIn("synthetic", str(raised.exception))
-
-        # Unconditional env_key collision check even if forbidden_production_keys is emptied.
-        unrestricted_bindings = self._bindings(["BASE"])
-        unrestricted_bindings["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = []
-        with self.assertRaises(module.CredentialError) as raised:
-            module.render_environment(
-                "BASE=synthetic\nVAULTWARDEN_SSO_CLIENT_ID=synthetic-dup-value\n",
-                unrestricted_bindings,
-                self._desired("id"),
-            )
-        self.assertEqual(str(raised.exception), "duplicate_oidc_authority")
-        self.assertNotIn("synthetic-dup-value", str(raised.exception))
-
-        # Derived-file target and forbidden keys are also refused by render_environment.
-        derived_bindings = self._bindings(["BASE"])
-        derived_bindings["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = []
-        derived_bindings["authorities"]["derived_files"]["VAULTWARDEN_SSO_CLIENT_SECRET"]["forbidden_production_keys"] = ["DERIVED_ALIAS"]
-        for bad_dotenv, bad_keys in (
-            ("BASE=synthetic\nVAULTWARDEN_SSO_CLIENT_SECRET=synthetic-dup\n", ["BASE"]),
-            ("BASE=synthetic\nDERIVED_ALIAS=synthetic-dup\n", ["BASE"]),
-            ("BASE=synthetic\n", ["BASE", "DERIVED_ALIAS"]),
-        ):
-            with self.subTest(bad_dotenv=bad_dotenv, bad_keys=bad_keys):
-                candidate = copy.deepcopy(derived_bindings)
-                candidate["environment_keys"] = bad_keys
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.render_environment(bad_dotenv, candidate, self._desired("id"))
-                self.assertEqual(str(raised.exception), "duplicate_derived_authority")
-                self.assertNotIn("synthetic-dup", str(raised.exception))
-
-        # Bare carriage return or NUL in dotenv must be refused rather than split as extra lines.
-        for bad_dotenv in (
-            "BASE=synthetic\rINJECTED=synthetic-second\n",
-            "BASE=synthetic\x00tail\n",
-        ):
-            with self.subTest(bad_dotenv=bad_dotenv):
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.render_environment(bad_dotenv, self._bindings(["BASE"]), self._desired("id"))
-                self.assertEqual(str(raised.exception), "invalid_dotenv_entry")
-                self.assertNotIn("synthetic", str(raised.exception))
-
-        self.assertTrue(
-            {"VAULTWARDEN_SSO_CLIENT_ID", "VAULTWARDEN_SSO_CLIENT_SECRET", "DERIVED_ALIAS"}
-            <= set(module.forbidden_environment_keys(derived_bindings))
+class RenderComposeCredentialsTests(unittest.TestCase):
+    def _run_renderer(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(RENDERER), "--root", str(ROOT), *args],
+            capture_output=True,
+            text=True,
+            check=False,
         )
 
-    def _valid_fixture(self):
-        production = {key: "synthetic-" + key for key in BINDINGS["environment_keys"]}
-        derived = set(BINDINGS["authorities"]["derived_files"])
-        for item in BINDINGS["files"]:
-            if "key" in item and item["key"] not in derived:
-                production[item["key"]] = "synthetic-raw-" + item["key"]
-        for pair in BINDINGS["authorities"]["wireguard_pairs"]:
-            production[pair["key"]] = "A" * 43 + "="
-            production[pair["addresses"]] = "10.2.0.2/32"
-        production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
-        production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=12345678"
-        dotenv = "".join(f"{k}={json.dumps(v)}\n" for k, v in production.items())
-        oidc_secrets = {
-            "schemaVersion": 2,
-            "oauthProviders": {
-                "47": {"client_secret": "s" * 64},
-                "uchiyomi": {"client_secret": "u" * 64},
-                "uchiyomi-x": {"client_secret": "x" * 64},
-            },
-        }
-        oidc_desired = {
-            "oauthProviders": {
-                "47": {"client_id": "synthetic-vw"},
-                "uchiyomi": {"client_id": "synthetic-uchiyomi"},
-                "uchiyomi-x": {"client_id": "synthetic-uchiyomi-x"},
-            }
-        }
-        return production, dotenv, oidc_secrets, oidc_desired
+    def test_renders_all_files_env_and_is_idempotent_with_atomic_replacement(self) -> None:
+        production, oidc_secrets, cli_proxy = _synthetic_inputs()
+        with tempfile.TemporaryDirectory(prefix="render-creds-test-") as directory:
+            work = Path(directory)
+            inputs = _write_inputs(work / "inputs", production, oidc_secrets, cli_proxy)
+            creds_dir = work / "credentials"
+            env_file = work / "production.env"
+            uid, gid = str(os.getuid()), str(os.getgid())
 
-    def test_projects_cross_authority_secrets_and_validates_invariants(self):
-        production, dotenv, oidc_secrets, oidc_desired = self._valid_fixture()
-
-        result = module.project_credentials(
-            BINDINGS, production, dotenv, oidc_secrets, oidc_desired,
-        )
-        self.assertEqual(result["production_secrets"]["VAULTWARDEN_SSO_CLIENT_SECRET"], "s" * 64)
-        self.assertIn("VAULTWARDEN_SSO_CLIENT_ID=synthetic-vw\n", result["environment"])
-
-        # Reject IPv6 WireGuard address without echoing values.
-        bad_wg = {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}
-        with self.assertRaises(ValueError) as raised:
-            module.project_credentials(BINDINGS, bad_wg, dotenv, oidc_secrets, oidc_desired)
-        self.assertNotIn("2a07", str(raised.exception))
-
-        for bad_cidr in ("10.2.0.2/255.255.255.255", "10.2.0.2/0.0.0.255", "10.2.0.2/33", "10.2.0.2/08"):
-            with self.subTest(bad_cidr=bad_cidr):
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.project_credentials(
-                        BINDINGS, {**production, "WIREGUARD_ADDRESSES": bad_cidr},
-                        dotenv, oidc_secrets, oidc_desired,
-                    )
-                self.assertEqual(str(raised.exception), "invalid_wireguard_addresses")
-
-        # Derived target keys must always refuse duplicate production definitions even without explicit forbidden list.
-        custom_bindings = copy.deepcopy(BINDINGS)
-        custom_bindings["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = ["VAULTWARDEN_SSO_CLIENT_ID"]
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(
-                custom_bindings, {**production, "VAULTWARDEN_SSO_CLIENT_SECRET": "dup"},
-                dotenv, oidc_secrets, oidc_desired,
+            first = self._run_renderer(
+                "--inputs-dir", str(inputs),
+                "--credentials-dir", str(creds_dir),
+                "--env-file", str(env_file),
+                "--owner-override", uid,
+                "--group-override", gid,
             )
-        self.assertEqual(str(raised.exception), "duplicate_derived_authority")
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            summary = json.loads(first.stdout)
+            self.assertTrue(summary["changed"])
+            self.assertEqual(summary["files_changed"], len(BINDINGS["files"]))
+            self.assertTrue(summary["env_changed"])
 
-        # Derived OIDC secrets must reference a provider validated by oidc.providers.
-        unvalidated_bindings = copy.deepcopy(BINDINGS)
-        unvalidated_bindings["authorities"]["oidc"]["providers"] = ["uchiyomi", "uchiyomi-x"]
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(
-                unvalidated_bindings, production, dotenv, oidc_secrets, oidc_desired,
+            # Verify rendered outputs and permissions.
+            for item in BINDINGS["files"]:
+                path = creds_dir / Path(item["path"]).name
+                self.assertEqual(path.stat().st_mode & 0o777, int(item["mode"], 8))
+                if "key" in item:
+                    self.assertEqual(path.read_text(encoding="utf-8"), production[item["key"]])
+
+            self.assertEqual((creds_dir / "vaultwarden-sso-client-secret").read_text(encoding="utf-8"), "s" * 64)
+            aws = configparser.ConfigParser()
+            aws.read(creds_dir / "traefik-tailnet-aws-credentials")
+            self.assertEqual(aws["default"]["aws_access_key_id"], production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"])
+            self.assertEqual(aws["default"]["aws_secret_access_key"], production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"])
+
+            recyclarr = yaml.safe_load((creds_dir / "recyclarr-secrets.yml").read_text(encoding="utf-8"))
+            self.assertEqual(recyclarr["SONARR_API_KEY"], production["SONARR_API_KEY"])
+            self.assertEqual(recyclarr["RADARR_API_KEY"], production["RADARR_API_KEY"])
+
+            cli = yaml.safe_load((creds_dir / "cli-proxy-api-config.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
+            self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
+
+            # Verify Openfit .env round-trips verbatim through real Bun dotenv loader when available.
+            bun_bin = shutil.which("bun")
+            if bun_bin:
+                bun_work = work / "bun-check"
+                bun_work.mkdir()
+                shutil.copyfile(creds_dir / "openfit.env", bun_work / ".env")
+                bun_out = subprocess.run(
+                    [bun_bin, "-e", "console.log(JSON.stringify([process.env.BETTER_AUTH_SECRET, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD]))"],
+                    cwd=bun_work, capture_output=True, text=True, check=True,
+                ).stdout
+                self.assertEqual(
+                    json.loads(bun_out),
+                    [production["OPENFIT_SECRET"], production["OPENFIT_ADMIN_USER"], production["OPENFIT_ADMIN_PASSWORD"]],
+                )
+
+            # Second run with identical inputs is a strict no-op.
+            second = self._run_renderer(
+                "--inputs-dir", str(inputs),
+                "--credentials-dir", str(creds_dir),
+                "--env-file", str(env_file),
+                "--owner-override", uid,
+                "--group-override", gid,
             )
-        self.assertEqual(str(raised.exception), "unvalidated_oidc_provider")
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertEqual(json.loads(second.stdout), {"changed": False, "files_changed": 0, "env_changed": False})
 
-        # Environment OIDC client_id provider must also be validated by oidc.providers.
-        env_only_unvalidated = copy.deepcopy(unvalidated_bindings)
-        env_only_unvalidated["authorities"]["derived_files"].pop("VAULTWARDEN_SSO_CLIENT_SECRET")
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(
-                env_only_unvalidated, production, dotenv, oidc_secrets, oidc_desired,
+            # Updating one secret atomically replaces only affected files with a new inode.
+            sonarr_path = creds_dir / "sonarr-api-key"
+            old_inode = sonarr_path.stat().st_ino
+            production["SONARR_API_KEY"] = "synthetic-rotated-key"
+            _write_inputs(inputs, production, oidc_secrets, cli_proxy)
+            third = self._run_renderer(
+                "--inputs-dir", str(inputs),
+                "--credentials-dir", str(creds_dir),
+                "--env-file", str(env_file),
+                "--owner-override", uid,
+                "--group-override", gid,
             )
-        self.assertEqual(str(raised.exception), "unvalidated_oidc_provider")
+            self.assertEqual(third.returncode, 0, third.stdout + third.stderr)
+            self.assertEqual(json.loads(third.stdout), {"changed": True, "files_changed": 2, "env_changed": False})
+            self.assertEqual(sonarr_path.read_text(encoding="utf-8"), "synthetic-rotated-key")
+            self.assertNotEqual(sonarr_path.stat().st_ino, old_inode)
 
-        # Non-int / bool expected schema_version in bindings fails closed as invalid_oidc_schema_version.
-        for bad_schema in (True, False, "2", None):
-            with self.subTest(bad_schema=bad_schema):
-                bad_schema_bindings = copy.deepcopy(BINDINGS)
-                bad_schema_bindings["authorities"]["oidc"]["schema_version"] = bad_schema
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.project_credentials(
-                        bad_schema_bindings, production, dotenv,
-                        {**oidc_secrets, "schemaVersion": 1 if bad_schema is True else bad_schema},
-                        oidc_desired,
-                    )
-                self.assertEqual(str(raised.exception), "invalid_oidc_schema_version")
+            # Unsafe pre-existing target file mode is refused before any write.
+            sonarr_path.chmod(0o644)
+            refused = self._run_renderer(
+                "--inputs-dir", str(inputs),
+                "--credentials-dir", str(creds_dir),
+                "--env-file", str(env_file),
+                "--owner-override", uid,
+                "--group-override", gid,
+            )
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("unsafe_target_mode:sonarr-api-key", refused.stderr)
+            self.assertEqual(sonarr_path.stat().st_mode & 0o777, 0o644)
 
-        # Non-mapping inputs (e.g. empty YAML -> None, list, scalar) fail closed as CredentialError, never AttributeError.
-        for bad_value in (None, [], "synthetic-secret"):
-            for args in (
-                (bad_value, production, dotenv, oidc_secrets, oidc_desired),
-                (BINDINGS, bad_value, dotenv, oidc_secrets, oidc_desired),
-                (BINDINGS, production, dotenv, bad_value, oidc_desired),
-                (BINDINGS, production, dotenv, oidc_secrets, bad_value),
-            ):
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.project_credentials(*args)
-                self.assertNotIn("synthetic-secret", str(raised.exception))
-
-        # Unhashable environment_keys fail closed as CredentialError, not TypeError.
-        with self.assertRaises(module.CredentialError) as raised:
-            module.render_environment("BASE=synthetic\n", self._bindings([{"bad": "synthetic"}]), self._desired("id"))
-        self.assertEqual(str(raised.exception), "invalid_environment_keys")
-        self.assertNotIn("synthetic", str(raised.exception))
-
-        # String forbidden_production_keys must fail closed rather than iterating characters.
-        bad_forbidden = copy.deepcopy(BINDINGS)
-        bad_forbidden["authorities"]["oidc"]["environment_client_id"]["forbidden_production_keys"] = "VAULTWARDEN_SSO_CLIENT_SECRET"
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_forbidden, production, dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(str(raised.exception), "invalid_oidc_binding")
-
-        bad_derived_forbidden = copy.deepcopy(BINDINGS)
-        bad_derived_forbidden["authorities"]["derived_files"]["VAULTWARDEN_SSO_CLIENT_SECRET"]["forbidden_production_keys"] = "OTHER_KEY"
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_derived_forbidden, {**production, "OTHER_KEY": "dup"}, dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(str(raised.exception), "invalid_credential_input")
-
-        # Derived OIDC files must reference validated client_secret, never arbitrary fields.
-        bad_oidc_field = copy.deepcopy(BINDINGS)
-        bad_oidc_field["authorities"]["derived_files"]["VAULTWARDEN_SSO_CLIENT_SECRET"]["field"] = "other_field"
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(bad_oidc_field, production, dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(str(raised.exception), "invalid_derived_secret")
-
-        # Missing nested keys fail closed as CredentialError, never raw KeyError.
-        missing_provider = copy.deepcopy(oidc_secrets)
-        missing_provider["oauthProviders"].pop("47")
-        with self.assertRaises(module.CredentialError) as raised:
-            module.project_credentials(BINDINGS, production, dotenv, missing_provider, oidc_desired)
-        self.assertEqual(str(raised.exception), "invalid_oidc_client_secret")
-
-    def test_ansible_filter_plugin_projects_and_sanitizes_failures(self):
-        plugin, filter_error = _load_filter_plugin()
-        project = plugin.FilterModule().filters()["compose_project_credentials"]
-        production, dotenv, oidc_secrets, oidc_desired = self._valid_fixture()
-
-        projected = project(BINDINGS, production, dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(projected["production_secrets"]["VAULTWARDEN_SSO_CLIENT_SECRET"], "s" * 64)
-        self.assertIn("VAULTWARDEN_SSO_CLIENT_ID=synthetic-vw\n", projected["environment"])
-
-        with self.assertRaises(filter_error) as raised:
-            project(BINDINGS, None, dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(str(raised.exception), "compose_credentials=refused reason=invalid_credential_input")
-
-        with self.assertRaises(filter_error) as raised:
-            project(BINDINGS, {**production, "WIREGUARD_ADDRESSES": "2a07:b944::2:2/128"},
-                    dotenv, oidc_secrets, oidc_desired)
-        self.assertEqual(str(raised.exception), "compose_credentials=refused reason=invalid_wireguard_addresses")
-        self.assertNotIn("2a07", str(raised.exception))
-
-    def test_rejects_ambiguous_or_incomplete_file_bindings(self):
-        fixture = self._valid_fixture()
-        for bad_entry in (
-            {"path": "/etc/docker-compose/credentials/both", "key": "SONARR_API_KEY", "template": "services/data/x.j2", "owner": "0", "group": "0", "mode": "0400"},
-            {"path": "/etc/docker-compose/credentials/neither", "owner": "0", "group": "0", "mode": "0400"},
-            {"path": "/etc/docker-compose/credentials/empty-tpl", "template": "  ", "owner": "0", "group": "0", "mode": "0400"},
-            {"path": "/etc/docker-compose/credentials/null-tpl", "template": None, "owner": "0", "group": "0", "mode": "0400"},
-        ):
-            with self.subTest(bad_entry=bad_entry):
-                candidate = copy.deepcopy(BINDINGS)
-                candidate["files"].append(bad_entry)
-                with self.assertRaises(module.CredentialError) as raised:
-                    module.project_credentials(candidate, *fixture)
-                self.assertEqual(str(raised.exception), "invalid_credential_input")
+    def test_schema_rejects_invalid_inputs_without_echoing_secret_values(self) -> None:
+        base_prod, base_oidc, base_cli = _synthetic_inputs()
+        cases = [
+            ("ipv6_wg", {**base_prod, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}, base_oidc, base_cli, "2a07"),
+            ("netmask_wg", {**base_prod, "WIREGUARD_ADDRESSES": "10.2.0.2/255.255.255.255"}, base_oidc, base_cli, "255"),
+            ("bad_prefix_wg", {**base_prod, "WIREGUARD_ADDRESSES": "10.2.0.2/08"}, base_oidc, base_cli, "08"),
+            ("bad_wg_key", {**base_prod, "WIREGUARD_PRIVATE_KEY": "secret-not-a-wg-key"}, base_oidc, base_cli, "secret-not-a-wg-key"),
+            ("dup_oidc_id", {**base_prod, "VAULTWARDEN_SSO_CLIENT_ID": "dup-id-secret"}, base_oidc, base_cli, "dup-id-secret"),
+            ("dup_oidc_secret", {**base_prod, "VAULTWARDEN_SSO_CLIENT_SECRET": "dup-secret-val"}, base_oidc, base_cli, "dup-secret-val"),
+            ("bad_oidc_schema", base_prod, {**base_oidc, "schemaVersion": 1}, base_cli, ""),
+            ("short_oidc_secret", base_prod, {**base_oidc, "oauthProviders": {**base_oidc["oauthProviders"], "47": {"client_secret": "too-short-secret"}}}, base_cli, "too-short-secret"),
+            ("multiline_raw", {**base_prod, "SONARR_API_KEY": "line1\nsecret-line2"}, base_oidc, base_cli, "secret-line2"),
+            ("bad_aws_key", {**base_prod, "TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID": "lowercase-secret"}, base_oidc, base_cli, "lowercase-secret"),
+        ]
+        with tempfile.TemporaryDirectory(prefix="render-creds-invalid-") as directory:
+            work = Path(directory)
+            for label, prod, oidc, cli, leaked in cases:
+                with self.subTest(case=label):
+                    inputs = _write_inputs(work / label / "inputs", prod, oidc, cli)
+                    result = self._run_renderer("--inputs-dir", str(inputs), "--stage-dir", str(work / label / "stage"))
+                    self.assertNotEqual(result.returncode, 0, f"{label} unexpectedly succeeded")
+                    self.assertIn("compose_credentials=refused", result.stderr)
+                    if leaked:
+                        self.assertNotIn(leaked, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
