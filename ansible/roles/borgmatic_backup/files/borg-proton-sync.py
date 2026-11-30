@@ -76,22 +76,13 @@ def _rclone_env(rclone_config: Path) -> dict[str, str]:
     }
 
 
-RCLONE_EXIT_MAX_TRANSFER = 8
-
-
-def _run_rclone(
-    argv: list[str],
-    env: dict[str, str],
-    timeout: int,
-    *,
-    allow_exit_codes: tuple[int, ...] = (0,),
-) -> int:
+def _run_rclone(argv: list[str], env: dict[str, str], timeout: int) -> None:
     try:
         result = subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=None,
             text=True,
             timeout=None if timeout <= 0 else timeout,
             check=False,
@@ -99,12 +90,8 @@ def _run_rclone(
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SyncError("rclone_execution_failed") from error
-    if result.returncode not in allow_exit_codes:
-        tail = [line.strip() for line in (result.stderr or "").splitlines() if line.strip()][-5:]
-        for line in tail:
-            print(f"borg_proton_sync=rclone_stderr {line}", file=sys.stderr)
+    if result.returncode != 0:
         raise SyncError(f"rclone_failed:{result.returncode}")
-    return result.returncode
 
 
 def run_sync(args: argparse.Namespace) -> None:
@@ -133,29 +120,18 @@ def run_sync(args: argparse.Namespace) -> None:
         "--checkers",
         "4",
         "--retries",
-        "5",
-        "--low-level-retries",
         "10",
+        "--low-level-retries",
+        "20",
         "--contimeout",
         "60s",
         "--timeout",
         "300s",
+        "--stats",
+        "2m",
+        "--stats-one-line",
     ]
-    if args.max_transfer:
-        argv.extend(["--max-transfer", args.max_transfer, "--cutoff-mode", "SOFT"])
-
-    for batch in range(1, args.max_batches + 1):
-        rc = _run_rclone(
-            argv,
-            env,
-            timeout=args.timeout_seconds,
-            allow_exit_codes=(0, RCLONE_EXIT_MAX_TRANSFER) if args.max_transfer else (0,),
-        )
-        if rc == 0:
-            break
-        print(f"borg_proton_sync=batch_complete batch={batch} limit={args.max_transfer}", flush=True)
-    else:
-        raise SyncError("max_batches_exceeded")
+    _run_rclone(argv, env, timeout=args.timeout_seconds)
 
     _atomic_json(
         args.last_sync_path,
@@ -207,8 +183,6 @@ def main() -> None:
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")
     parser.add_argument("--transfers", type=int, default=6)
-    parser.add_argument("--max-transfer", default="12G")
-    parser.add_argument("--max-batches", type=int, default=100)
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)
     parser.add_argument("--timeout-seconds", type=int, default=0)

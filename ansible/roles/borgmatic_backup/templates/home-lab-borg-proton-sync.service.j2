@@ -19,7 +19,6 @@ ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
   --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
   --trash-subdir {{ borgmatic_backup_proton_trash_subdir }} \
   --transfers {{ borgmatic_backup_proton_transfers }} \
-  --max-transfer {{ borgmatic_backup_proton_max_transfer }} \
   --max-delete {{ borgmatic_backup_proton_max_delete }} \
   --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
   --timeout-seconds 0 \
