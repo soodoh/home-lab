@@ -182,14 +182,40 @@
       "labels": ["tooling-routine"]
     },
     {
-      "description": "Admit tested Python and OpenTofu workflow inputs, not arbitrary Action inputs or runners",
+      "description": "Admit tested Python and mise workflow inputs, not arbitrary Action inputs or runners",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["uses-with"],
       "matchFileNames": [".github/workflows/ci.yml"],
-      "matchPackageNames": ["actions/python-versions", "opentofu/opentofu"],
-      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["actions/python-versions", "jdx/mise"],
+      "matchDatasources": ["github-releases", "github-release-attachments"],
       "matchCurrentValue": "/^v?[0-9]+(?:\\.[0-9]+){1,2}$/",
       "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development and CI tooling",
+      "groupSlug": "development-ci-tooling",
+      "automerge": true,
+      "labels": ["tooling-routine"]
+    },
+    {
+      "description": "OpenTofu tags can precede binaries; only update to published releases",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["mise.toml"],
+      "matchDepNames": ["aqua:opentofu/opentofu"],
+      "overrideDatasource": "github-releases"
+    },
+    {
+      "description": "Group and automerge non-major controller CLI tool updates in mise.toml and mise.lock",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["mise.toml"],
+      "matchDepNames": [
+        "aqua:FiloSottile/age",
+        "aqua:getsops/sops",
+        "aqua:gruntwork-io/terragrunt",
+        "aqua:jqlang/jq",
+        "aqua:koalaman/shellcheck",
+        "aqua:open-policy-agent/conftest",
+        "aqua:opentofu/opentofu"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest", "lockFileMaintenance"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",
       "automerge": true,
@@ -249,18 +275,7 @@
       "automerge": true,
       "labels": ["tooling-routine"]
     },
-    {
-      "description": "Admit CI Conftest and Terragrunt release/checksum pairs",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["github-release-attachments"],
-      "matchFileNames": [".github/workflows/ci.yml"],
-      "matchPackageNames": ["open-policy-agent/conftest", "gruntwork-io/terragrunt"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "development and CI tooling",
-      "groupSlug": "development-ci-tooling",
-      "automerge": true,
-      "labels": ["tooling-routine"]
-    },
+
     {
       "description": "Classify provider PRs separately from runtime constraints and Compose",
       "matchManagers": ["terraform"],
@@ -295,16 +310,7 @@
         "# renovate: datasource=(?<datasource>npm|github-tags) depName=(?<depName>[^\\s]+)\\s+(?:[A-Z_]+_VERSION|version): (?<currentValue>[^\\s]+)"
       ]
     },
-    {
-      "customType": "regex",
-      "description": "Update CI Conftest and Terragrunt release tags and Linux amd64 checksums together",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
-      "matchStrings": [
-        "# renovate: datasource=github-release-attachments depName=(?<depName>open-policy-agent/conftest|gruntwork-io/terragrunt)\\s+[A-Z_]+_VERSION: (?<currentValue>v[0-9.]+)\\s+[A-Z_]+_SHA256: (?<currentDigest>[a-f0-9]{64})"
-      ],
-      "datasourceTemplate": "github-release-attachments",
-      "versioningTemplate": "semver"
-    },
+
     {
       "customType": "regex",
       "description": "Update the SOPS release tag and Linux amd64 asset checksum together",
