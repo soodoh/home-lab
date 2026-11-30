@@ -246,6 +246,17 @@
 - name: Flush systemd daemon reload before enabling timers
   ansible.builtin.meta: flush_handlers
 
+- name: Disable and mask Debian stock borgmatic timer and service to prevent schedule collisions
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+    masked: true
+  loop:
+    - borgmatic.timer
+    - borgmatic.service
+  when: not ansible_check_mode
+
 - name: Manage Borgmatic and Proton mirror timers
   ansible.builtin.systemd_service:
     name: "{{ item }}"

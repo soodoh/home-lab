@@ -32,5 +32,6 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
-ReadOnlyPaths=/etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose /srv/home-lab-state
-ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /run/docker.sock
+ReadOnlyPaths=/etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
+# SQLite WAL databases need writable -shm sidecars during online .dump.
+ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /srv/home-lab-state /run/docker.sock
