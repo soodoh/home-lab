@@ -252,6 +252,15 @@ assert(validator, 'the annotated Renovate validator must be extracted');
 for (const type of ['minor', 'patch']) await verifyPolicy(validator, 'custom.regex', workflowFile, type, true);
 await verifyPolicy(validator, 'custom.regex', workflowFile, 'major', false);
 
+for (const name of ['open-policy-agent/conftest', 'gruntwork-io/terragrunt']) {
+  const tool = customDependencies(workflowFile).find((dep) => dep.depName === name);
+  assert(tool, `${name} must be extracted from ${workflowFile}`);
+  assert.match(tool.currentDigest, /^[a-f0-9]{64}$/);
+  for (const type of ['minor', 'patch', 'digest', 'major']) {
+    await verifyPolicy(tool, 'custom.regex', workflowFile, type, type !== 'major');
+  }
+}
+
 for (const root of readdirSync(new URL('../infrastructure/tofu/', import.meta.url), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
   const tofuFile = `infrastructure/tofu/${root.name}/versions.tf`;
   if (!existsSync(new URL('../' + tofuFile, import.meta.url))) continue;

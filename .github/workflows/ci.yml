@@ -58,6 +58,29 @@ jobs:
           # Fixture helpers intentionally omit action-only environment variables.
           tofu_wrapper: false
 
+      - name: Install pinned Conftest and Terragrunt
+        env:
+          # renovate: datasource=github-release-attachments depName=open-policy-agent/conftest
+          CONFTEST_VERSION: v0.71.1
+          CONFTEST_SHA256: c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985
+          # renovate: datasource=github-release-attachments depName=gruntwork-io/terragrunt
+          TERRAGRUNT_VERSION: v1.2.3
+          TERRAGRUNT_SHA256: f55f5943f7a5976b1a3675bbbe540cf81bbba3e415c18e980203f0fd664dae6b
+        run: |
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          conftest_ver=${CONFTEST_VERSION#v}
+          curl -fsSL -o "$work/conftest.tar.gz" \
+            "https://github.com/open-policy-agent/conftest/releases/download/${CONFTEST_VERSION}/conftest_${conftest_ver}_Linux_x86_64.tar.gz"
+          printf '%s  %s\n' "$CONFTEST_SHA256" "$work/conftest.tar.gz" | sha256sum -c -
+          tar -xzf "$work/conftest.tar.gz" -C "$work" conftest
+          sudo install -m 0755 "$work/conftest" /usr/local/bin/conftest
+          curl -fsSL -o "$work/terragrunt" \
+            "https://github.com/gruntwork-io/terragrunt/releases/download/${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+          printf '%s  %s\n' "$TERRAGRUNT_SHA256" "$work/terragrunt" | sha256sum -c -
+          sudo install -m 0755 "$work/terragrunt" /usr/local/bin/terragrunt
+
       - name: Install source-validation system tools
         run: |
           sudo apt-get update
@@ -99,7 +122,7 @@ jobs:
           python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
-          python scripts/test-servarr-variables.py
+          python scripts/test-provider-preflight.py
 
       - name: Run native source validators
         env:
@@ -118,6 +141,8 @@ jobs:
           ' | xargs -0 shellcheck
           docker compose config --no-env-resolution --no-interpolate --quiet
           tofu fmt -check -recursive
+          terragrunt hcl fmt --check --working-dir infrastructure/tofu
+          SOPS_AGE_KEY_FILE="" terragrunt hcl validate --working-dir infrastructure/tofu
 
       - name: Cache public OpenTofu provider packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -185,7 +210,9 @@ jobs:
           python scripts/controller/test-compose-with-sops.py
 
       - name: Validate infrastructure policy
-        run: infrastructure/policy/test-policy.sh
+        run: |
+          infrastructure/policy/test-policy.sh
+          python scripts/controller/test-terragrunt.py
 
       - name: Syntax-check retained playbooks
         env:

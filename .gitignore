@@ -17,6 +17,7 @@ __pycache__/
 .local/
 .reconcile/
 **/.terraform/
+**/.terragrunt-cache/
 **/*.tfstate
 **/*.tfstate.*
 **/*.tfplan

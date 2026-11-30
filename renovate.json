@@ -250,6 +250,18 @@
       "labels": ["tooling-routine"]
     },
     {
+      "description": "Admit CI Conftest and Terragrunt release/checksum pairs",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["github-release-attachments"],
+      "matchFileNames": [".github/workflows/ci.yml"],
+      "matchPackageNames": ["open-policy-agent/conftest", "gruntwork-io/terragrunt"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "development and CI tooling",
+      "groupSlug": "development-ci-tooling",
+      "automerge": true,
+      "labels": ["tooling-routine"]
+    },
+    {
       "description": "Classify provider PRs separately from runtime constraints and Compose",
       "matchManagers": ["terraform"],
       "matchDatasources": ["terraform-provider"],
@@ -282,6 +294,16 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>npm|github-tags) depName=(?<depName>[^\\s]+)\\s+(?:[A-Z_]+_VERSION|version): (?<currentValue>[^\\s]+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Update CI Conftest and Terragrunt release tags and Linux amd64 checksums together",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=github-release-attachments depName=(?<depName>open-policy-agent/conftest|gruntwork-io/terragrunt)\\s+[A-Z_]+_VERSION: (?<currentValue>v[0-9.]+)\\s+[A-Z_]+_SHA256: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver"
     },
     {
       "customType": "regex",

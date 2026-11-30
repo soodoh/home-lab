@@ -46,6 +46,7 @@ def _should_skip(name: str) -> bool:
     return (
         name == "imports.tf"
         or name == ".terraform"
+        or name == ".terragrunt-cache"
         or name == "__pycache__"
         or name == "crash.log"
         or name == ".terraform.tfstate.lock.info"
