@@ -88,7 +88,7 @@ def _run_rclone(argv: list[str], env: dict[str, str], timeout: int) -> None:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
+            timeout=None if timeout <= 0 else timeout,
             check=False,
             env=env,
         )
@@ -123,7 +123,7 @@ def run_sync(args: argparse.Namespace) -> None:
         "--max-delete",
         str(args.max_delete),
         "--transfers",
-        "2",
+        str(args.transfers),
         "--checkers",
         "4",
         "--retries",
@@ -187,9 +187,10 @@ def main() -> None:
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")
     parser.add_argument("--chunk-size", default="3MiB")
+    parser.add_argument("--transfers", type=int, default=6)
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)
-    parser.add_argument("--timeout-seconds", type=int, default=43200)
+    parser.add_argument("--timeout-seconds", type=int, default=0)
 
     subparsers = parser.add_subparsers(dest="command", required=True)
     sync_parser = subparsers.add_parser("sync")

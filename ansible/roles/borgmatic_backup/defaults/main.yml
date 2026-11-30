@@ -43,6 +43,8 @@ borgmatic_backup_proton_remote_root: "proton-backup:Backups"
 borgmatic_backup_proton_repo_subdir: home-lab-borg
 borgmatic_backup_proton_trash_subdir: home-lab-borg-trash
 borgmatic_backup_proton_chunk_size: 3MiB
+borgmatic_backup_proton_transfers: 6
+borgmatic_backup_proton_sync_timeout: 12h
 borgmatic_backup_proton_max_delete: 500
 borgmatic_backup_proton_max_local_age_hours: 48
 
