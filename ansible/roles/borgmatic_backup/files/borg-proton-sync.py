@@ -114,8 +114,9 @@ def _run_rclone(
     timeout: int,
     *,
     stall_timeout: int = 300,
+    stall_min_bytes: int = 32 * 1024 * 1024,
     poll_interval: float = 15.0,
-    max_stalls: int = 10,
+    max_stalls: int = 20,
 ) -> None:
     deadline = None if timeout <= 0 else time.monotonic() + timeout
     consecutive_stalls = 0
@@ -150,7 +151,7 @@ def _run_rclone(
             if stall_timeout > 0:
                 current_io = _proc_io_bytes(proc.pid)
                 if current_io is not None and last_io is not None:
-                    if (current_io[0] - last_io[0] >= 65536) or (current_io[1] - last_io[1] >= 65536):
+                    if current_io[0] - last_io[0] >= stall_min_bytes:
                         last_io = current_io
                         last_progress = now
                 if now - last_progress >= stall_timeout:
@@ -229,6 +230,7 @@ def run_sync(args: argparse.Namespace) -> None:
         env,
         timeout=args.timeout_seconds,
         stall_timeout=args.stall_timeout_seconds,
+        stall_min_bytes=args.stall_min_bytes,
         poll_interval=args.stall_poll_seconds,
         max_stalls=args.max_stalls,
     )
@@ -287,8 +289,9 @@ def main() -> None:
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)
     parser.add_argument("--timeout-seconds", type=int, default=0)
     parser.add_argument("--stall-timeout-seconds", type=int, default=300)
+    parser.add_argument("--stall-min-bytes", type=int, default=32 * 1024 * 1024)
     parser.add_argument("--stall-poll-seconds", type=float, default=15.0)
-    parser.add_argument("--max-stalls", type=int, default=10)
+    parser.add_argument("--max-stalls", type=int, default=20)
 
     subparsers = parser.add_subparsers(dest="command", required=True)
     sync_parser = subparsers.add_parser("sync")
