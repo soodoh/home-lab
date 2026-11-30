@@ -332,6 +332,8 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertIn(":chunker,remote='proton-backup:Backups',chunk_size=3MiB,", call["argv"][2])
             self.assertTrue(call["argv"][2].endswith(":home-lab-borg"))
             self.assertIn("--max-delete", call["argv"])
+            self.assertIn("--transfers", call["argv"])
+            self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "6")
             self.assertIn("--backup-dir", call["argv"])
             backup_dir_val = call["argv"][call["argv"].index("--backup-dir") + 1]
             self.assertIn(":home-lab-borg-trash/", backup_dir_val)
