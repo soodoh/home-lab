@@ -271,8 +271,8 @@ image-set changes and firewall settings still require separate review.
 
 Active roots use remote S3 backends. Run `tofu init` and a fresh plan for every
 session. Keep saved plans in a private temporary directory and never inspect them by
-printing raw JSON. Use [`scripts/inspect-tofu-plan`](../scripts/inspect-tofu-plan)
-for bounded policy inspection.
+printing raw JSON. Use Terragrunt hooks or [`scripts/inspect-tofu-plan`](../scripts/inspect-tofu-plan)
+for bounded Conftest (OPA/Rego) policy inspection over stdin without writing plan JSON to disk.
 
 A local-state-only root is not deployable. Migrate or retire its ownership before
 removing local state.

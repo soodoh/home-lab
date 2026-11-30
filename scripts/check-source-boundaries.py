@@ -24,7 +24,11 @@ def main() -> None:
         if not value:
             continue
         rendered = Path(value.decode()).as_posix()
-        if rendered.startswith(FORBIDDEN_PREFIXES) or rendered.endswith(FORBIDDEN_SUFFIXES):
+        if (
+            rendered.startswith(FORBIDDEN_PREFIXES)
+            or rendered.endswith(FORBIDDEN_SUFFIXES)
+            or "/.terragrunt-cache/" in f"/{rendered}/"
+        ):
             failures.append(f"controller artifact: {rendered}")
     if failures:
         raise SystemExit("\n".join(failures))

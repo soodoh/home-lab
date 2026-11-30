@@ -218,18 +218,31 @@ identity. A new plan after apply must have zero proposed changes. Never target
 around a policy refusal or drop a tracked resource from state merely to avoid a
 destroy.
 
+Terragrunt (`infrastructure/tofu/root.hcl`) drives OpenTofu with
+`-lockfile=readonly`, wires the S3 backend bucket, decrypts Servarr SOPS
+inputs in memory when `SOPS_AGE_KEY_FILE` is set, and runs Conftest Rego
+policy hooks (`infrastructure/policy/rego/`) automatically on `plan` and
+`apply`. Owner-only roots (`proxmox-access`, `authentik-access`) ignore
+`TF_BACKEND_BUCKET`, require their independent owner bucket env var, and
+remain excluded unless `HOME_LAB_OWNER_ROOT=true` is set:
+
 ```sh
 root=infrastructure/tofu/proxmox # choose the reviewed root
 work=$(mktemp -d "$provider_session/plan.XXXXXX")
 chmod 0700 "$work"
 : "${TF_BACKEND_BUCKET:?load the current plan credential environment first}"
-tofu -chdir="$root" init -backend-config="bucket=$TF_BACKEND_BUCKET"
-tofu -chdir="$root" plan -out="$work/plan"
-policy_args=()
-allow_file="infrastructure/policy/allow/$(basename "$root").txt"
-[[ ! -f $allow_file ]] || policy_args+=(--allow-change-file="$allow_file")
-TOFU_PLAN_CHDIR="$root" scripts/inspect-tofu-plan "$work/plan" "${policy_args[@]}"
+export TG_DOWNLOAD_DIR="$work/tg-cache"
+export HOME_LAB_PLAN_FILE="$work/plan"
+terragrunt init --working-dir "$root"
+terragrunt plan --working-dir "$root" -- -input=false
+# After separate review and loading apply credentials:
+terragrunt apply --working-dir "$root" -- -input=false
 ```
+
+Pass an optional deletion approval file to Terragrunt hooks via
+`HOME_LAB_APPROVE_DELETION_FILE`. Direct
+`tofu` + `scripts/inspect-tofu-plan` (which evaluates the same Conftest
+Rego policies over stdin) remains supported.
 
 Use only a currently reviewed allowlist, never a standing migration waiver.
 An ordinary allowlist does **not** authorize deletion. For Omada, compare a
@@ -619,11 +632,11 @@ require live qualification on the first separately approved activation.
 
 ### Download-client credential rotation and Arr provider ownership
 
-For the Servarr root, use the [documented one-key Arr provider exception](security.md#opentofu-state-and-plans): there is no separate read-only Arr API key. In a fresh private provider session, run
-`scripts/provider-preflight servarr` after supplying a protected
-`SOPS_AGE_KEY_FILE`, then pass `-var-file="$HOME_LAB_PROVIDER_SESSION_DIR/servarr.auto.tfvars.json"`
-to a saved Servarr plan. Protect the generated mode-0600 file, saved plan and
-remote state; never print their contents. Do not initialize a new state key
+For the Servarr root, use the [documented one-key Arr provider exception](security.md#opentofu-state-and-plans): there is no separate read-only Arr API key. Supply a protected
+`SOPS_AGE_KEY_FILE` and run Terragrunt against `infrastructure/tofu/servarr`;
+`servarr/terragrunt.hcl` decrypts the SOPS inputs in memory via `sops_decrypt_file()`
+and passes them as `TF_VAR_*` without writing plaintext `.tfvars.json` files to disk.
+Protect the saved plan and remote state; never print their contents. Do not initialize a new state key
 until its AWS state-key/IAM grants have independent owner approval. Reobserve
 hosts, Compose, backups and provider APIs, privately inspect the **whole**
 saved plan, and reject unreviewed imports, replacements or deletion.
@@ -712,12 +725,8 @@ converged by OpenTofu/Ansible.
 
 ### Independently owned AWS identities
 
-The normal inspector refuses managed IAM/Roles Anywhere changes and drift. A
-narrow create-only ACME user/policy/attachment exception requires independent
-owner review of the **entire** policy, external permissions boundaries and exact
-saved plan, plus a private mode-0600 `--approve-identity-file` bound to its
-SHA-256. It does not authorize an access key in state, IAM deletion, OIDC or an
-unrelated identity. A controller apply role cannot update its own IAM policy.
+The normal inspector refuses all managed IAM/Roles Anywhere changes, imports,
+moves, deferrals and drift. A controller apply role cannot update its own IAM policy.
 Any externally owner-updated IAM document needs a separately reviewed **state-
 only** reconciliation: preserve the remote state-object version, save and
 privately inspect a `tofu plan -refresh-only`, approve only the exact state
