@@ -32,11 +32,8 @@ def run(argv: list[str], *, env: dict[str, str], cwd: Path | None = None) -> sub
     )
     if result.returncode != 0:
         raise AssertionError(
-            f"Command failed ({result.returncode}): {' '.join(argv)}
-STDOUT:
-{result.stdout}
-STDERR:
-{result.stderr}"
+            f"Command failed ({result.returncode}): {' '.join(argv)}\n"
+            f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
         )
     return result
 
@@ -51,14 +48,12 @@ def main() -> None:
         os.chmod(work, 0o700)
 
         passphrase = work / "passphrase"
-        passphrase.write_text("synthetic-borgmatic-native-ci-passphrase
-", encoding="utf-8")
+        passphrase.write_text("synthetic-borgmatic-native-ci-passphrase\n", encoding="utf-8")
         passphrase.chmod(0o400)
 
         source = work / "source"
         (source / "included").mkdir(parents=True)
-        (source / "included/config.txt").write_text("important-config
-", encoding="utf-8")
+        (source / "included/config.txt").write_text("important-config\n", encoding="utf-8")
         (source / "excluded").mkdir(parents=True)
         (source / "excluded/cache.bin").write_bytes(b"transient-cache")
 
@@ -149,7 +144,6 @@ checks:
         report = json.loads(obs.stdout)
         assert report["status"] == "ok", report
 
-        # Extract from games repo and verify both regular files and SQLite dump restoration
         extract_dir = work / "extract"
         extract_dir.mkdir(mode=0o700)
         run(
