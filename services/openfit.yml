@@ -24,9 +24,9 @@ services:
     environment:
       TZ: $TZ
       BETTER_AUTH_BASE_URL: $OPENFIT_BASE_URL
-      BETTER_AUTH_SECRET: $OPENFIT_SECRET
-      ADMIN_USER: $OPENFIT_ADMIN_USER
-      ADMIN_PASSWORD: $OPENFIT_ADMIN_PASSWORD
+    secrets:
+      - source: openfit_env
+        target: /app/.env
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/"]
       interval: 30s
@@ -37,3 +37,7 @@ services:
     networks:
       - egress
       - admin-apps-ingress
+
+secrets:
+  openfit_env:
+    file: /etc/docker-compose/credentials/openfit.env

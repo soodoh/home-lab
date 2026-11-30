@@ -1,13 +1,13 @@
 # Git owns service settings; the UI is for OAuth/account operations only.
-# This protected runtime file is rendered from encrypted keys by Ansible.
+# This protected runtime file is rendered from encrypted keys by gomplate.
 host: ""
 port: 8317
 remote-management:
   allow-remote: true
-  secret-key: {{ cli_proxy_api_secrets.MANAGEMENT_KEY | to_json }}
+  secret-key: {{ (ds "cli_proxy").MANAGEMENT_KEY | data.ToJSON }}
   disable-control-panel: false
 auth-dir: /root/.cli-proxy-api
 api-keys:
-  - {{ cli_proxy_api_secrets.API_KEY | to_json }}
+  - {{ (ds "cli_proxy").API_KEY | data.ToJSON }}
 debug: false
 logging-to-file: false

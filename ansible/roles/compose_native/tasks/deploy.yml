@@ -173,19 +173,6 @@
         - name: Publish and converge admitted source
           ansible.builtin.include_tasks: converge.yml
   always:
-    - name: Clear protected credential facts after convergence or failure
-      ansible.builtin.set_fact:
-        compose_native_production_secrets: {}
-        compose_native_production_dotenv: ''
-        compose_native_projected_credentials: {}
-        compose_native_projected_environment: ''
-        compose_native_oidc_secrets: {}
-        compose_native_cli_proxy_secrets: {}
-        compose_native_raw_credentials: {}
-        compose_native_structured_credentials: {}
-        cacheable: false
-      no_log: true
-
     - name: Clean up any staged controller archive after convergence
       ansible.builtin.include_tasks: cleanup-staged-source.yml
 

@@ -148,6 +148,9 @@
     - name: Install the checksum-pinned controller decryption tool
       ansible.builtin.import_tasks: sops.yml
 
+    - name: Install the checksum-pinned controller template renderer
+      ansible.builtin.import_tasks: gomplate.yml
+
     - name: Inspect existing decryption authority without reading it
       ansible.builtin.stat:
         path: "{{ compose_schedule_age_key }}"

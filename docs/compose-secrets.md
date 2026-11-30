@@ -10,24 +10,28 @@ only credential names, source compatibility and protected file metadata before
 activation. Never print resolved Compose, container environment values or
 application configuration containing credentials.
 
-The pinned applications use native file readers or supported image startup
-adapters, except Openfit's intentionally deferred dotenv-file candidates. The
+All pinned applications use native file readers or supported image startup
+adapters, including Openfit's mounted `/app/.env` secret file. The
 OpenVPN username and AWS access-key ID are credential-pair components. Other
 usernames, OAuth client IDs and camera addresses are cataloged separately below.
 Shared Arr keys have one authority but separately scoped consumer delivery.
 Openfit's admin password is bootstrap-only. `ZWAVE_SECRET` is not consumed by the
 pinned application; its encrypted source is not a declaration of runtime use.
 
-Production credentials originate in [`production.sops.yaml`](../secrets/production.sops.yaml)
-except where a separate authority is explicitly declared. Vaultwarden and Uchiyomi
-OIDC secrets come from the [`Authentik client secrets`](../infrastructure/tofu/authentik/client-secrets.sops.json).
-[`credentials.json`](../services/credentials.json) now declares native file
-delivery, actual host permissions and explicit interpolation inputs. Ansible
-renders these through protected `copy`/`template` tasks. Vaultwarden's secret
-retains its separate Authentik authority. Openfit is deliberately excluded; its
-two credentials remain environment-based. The unused `ZWAVE_SECRET` injection
+Non-sensitive interpolation defaults live in committed [`services/config.env`](../services/config.env).
+Personal addresses/usernames and all credentials originate in
+[`production.sops.yaml`](../secrets/production.sops.yaml) except where a separate
+authority is explicitly declared. Vaultwarden and Uchiyomi OIDC secrets come from
+[`Authentik client secrets`](../infrastructure/tofu/authentik/client-secrets.sops.json).
+[`credentials.json`](../services/credentials.json) and its JSON Schema
+[`credentials.schema.json`](../services/credentials.schema.json) declare native file
+delivery, actual host permissions and remaining SOPS interpolation inputs.
+[`scripts/render-compose-credentials.py`](../scripts/render-compose-credentials.py)
+decrypts SOPS inputs, validates them against JSON Schema, and renders templates via
+`gomplate` (both standalone and when invoked by Ansible). Vaultwarden's secret
+retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
 is removed, but its encrypted source is neither deleted nor revoked.
-`production.env` is CLI interpolation, not a blanket service `env_file`.
+`production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
 
 BookOrbit reads native `POSTGRES_PASSWORD_FILE`, `JWT_SECRET_FILE`,
 `SETUP_BOOTSTRAP_TOKEN_FILE` and `BOOK_REQUEST_ENCRYPTION_KEY_FILE` inputs from
@@ -125,17 +129,19 @@ keys; do not introduce a second credential authority or an environment adapter.
 
 Openfit's application and admin seeder have no per-value `_FILE` interface.
 Its pinned source uses Bun for both seeding and server startup, with working
-directory `/app`; Bun has a native dotenv file loader. A protected `/app/.env`
-is therefore a file-delivery candidate without replacing the image entrypoint.
-Bun 1.3.14's versioned documentation and loader establish support for both
-startup paths. It still loads values into `process.env`, like the LinuxServer
-adapters; it is not an Openfit per-value file reader. [O1–O5]
+directory `/app`; Bun has a native dotenv file loader. Compose mounts the
+protected rendered `/etc/docker-compose/credentials/openfit.env` file at
+`/app/.env` via `secrets:` without replacing the image entrypoint.
+Bun loads `BETTER_AUTH_SECRET`, `ADMIN_USER` and `ADMIN_PASSWORD` directly
+into `process.env` while keeping them absent from `production.env` and Docker's
+stored `Config.Env`. [O1–O5]
 
-Remove direct credential variables, including empty placeholders, and verify
-no higher-priority `.env.production.local`, `.env.local` or `.env.production`
-file shadows `/app/.env`. Bun expands `$` references even in single-quoted
-values; serialize literal dollars with the correct escaping and test passwords
-containing quotes, backslashes, whitespace and newlines against the exact runtime.
+Direct credential variables are removed from `services/openfit.yml`, and the
+pinned image contains no `.env.production.local`, `.env.local` or
+`.env.production` file shadowing `/app/.env`. Because Bun expands `$`
+references even inside single-quoted values, `services/data/credentials/openfit.env.tmpl`
+escapes literal `$` as `\$` and wraps values in single quotes (falling back to
+backticks if a value contains `'`), verified against the real Bun runtime.
 Missing/empty default dotenv files can be ignored: qualify required-key loading,
 not just file existence. Do not copy the existing Compose dotenv serialization
 blindly. Openfit's Dockerfile does not freeze its separate runtime dependency

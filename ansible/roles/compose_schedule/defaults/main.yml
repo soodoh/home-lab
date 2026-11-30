@@ -14,3 +14,6 @@ compose_schedule_git_url: "https://github.com/{{ compose_schedule_policy.reposit
 # renovate: datasource=github-release-attachments depName=getsops/sops
 compose_schedule_sops_version: v3.13.3
 compose_schedule_sops_sha256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+# renovate: datasource=github-release-attachments depName=hairyhenderson/gomplate
+compose_schedule_gomplate_version: v5.3.1
+compose_schedule_gomplate_sha256: 2a618bfb02a54dd3c76d92ae4375ccc1f33eeb0545d6565ea7c3388359cb93f8
