@@ -274,18 +274,12 @@ class BorgProtonSyncBehaviorTest(unittest.TestCase):
             last_sync = tmp / "last-sync.json"
             captured = tmp / "rclone-args.json"
 
-            batch_counter = tmp / "rclone-batches"
             fake_rclone = tmp / "rclone"
             fake_rclone.write_text(
                 f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
-counter = Path({str(batch_counter)!r})
-count = int(counter.read_text()) + 1 if counter.exists() else 1
-counter.write_text(str(count))
-Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_config": os.environ.get("RCLONE_CONFIG"), "calls": count}}))
-if sys.argv[1] == "sync" and count == 1:
-    sys.exit(8)
+Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_config": os.environ.get("RCLONE_CONFIG")}}))
 """,
                 encoding="utf-8",
             )
@@ -339,11 +333,8 @@ if sys.argv[1] == "sync" and count == 1:
             self.assertIn("--max-delete", call["argv"])
             self.assertIn("--transfers", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "6")
-            self.assertIn("--max-transfer", call["argv"])
-            self.assertEqual(call["argv"][call["argv"].index("--max-transfer") + 1], "12G")
-            self.assertIn("--cutoff-mode", call["argv"])
-            self.assertEqual(call["argv"][call["argv"].index("--cutoff-mode") + 1], "SOFT")
-            self.assertEqual(call["calls"], 2)
+            self.assertNotIn("--max-transfer", call["argv"])
+            self.assertIn("--stats-one-line", call["argv"])
             self.assertIn("--backup-dir", call["argv"])
             backup_dir_val = call["argv"][call["argv"].index("--backup-dir") + 1]
             self.assertTrue(backup_dir_val.startswith("proton-backup:Backups/home-lab-borg-trash/"))
