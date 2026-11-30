@@ -4,7 +4,7 @@ Recovery uses native **Borgmatic / BorgBackup** archives stored in three locatio
 
 1. **Local primary (SSD):** `/mnt/games/borg/home-lab`
 2. **Local secondary (NFS/ZFS):** `/mnt/storage/borg/home-lab`
-3. **Offsite mirror (Proton Drive via rclone chunker):** `Backups/home-lab-borg`
+3. **Offsite mirror (Proton Drive via direct rclone sync):** `Backups/home-lab-borg`
 
 Each daily run captures all application files, 15 online SQLite SQL dumps (via Borgmatic's native `sqlite_databases` hook), and 9 on-demand exports under `/var/lib/borgmatic/exports/`:
 
@@ -69,7 +69,7 @@ sudo borgmatic --config /etc/borgmatic/config.yaml umount --mount-point /mnt/bor
 
 ## 3. Recover from Proton Drive (offsite)
 
-Proton Drive holds an `rclone` 3 MiB chunker mirror of `/mnt/games/borg/home-lab`. Pull the repository to a private local directory first, then verify and extract with stock `borg`:
+Proton Drive holds a direct `rclone` mirror of `/mnt/games/borg/home-lab` (no chunker overlay required). Pull the repository to a private local directory first, then verify and extract with stock `borg`:
 
 ```sh
 umask 077
@@ -77,7 +77,7 @@ work=$(mktemp -d /srv/home-lab-recovery/proton-restore-XXXXXXXX)
 chmod 0700 "$work"
 
 RCLONE_CONFIG=/path/to/rclone.conf rclone copy \
-  ":chunker,remote='proton-backup:Backups',chunk_size=3MiB,hash_type=sha1,meta_format=simplejson,start_from=1,name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:home-lab-borg" \
+  "proton-backup:Backups/home-lab-borg" \
   "$work/repo"
 
 BORG_PASSCOMMAND="cat /path/to/borg-passphrase" borg check "$work/repo"

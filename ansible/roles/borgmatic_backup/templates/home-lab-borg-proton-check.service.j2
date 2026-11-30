@@ -18,7 +18,6 @@ ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
   --remote-root {{ borgmatic_backup_proton_remote_root }} \
   --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
   --trash-subdir {{ borgmatic_backup_proton_trash_subdir }} \
-  --chunk-size {{ borgmatic_backup_proton_chunk_size }} \
   --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
   check
 TimeoutStartSec=12h
