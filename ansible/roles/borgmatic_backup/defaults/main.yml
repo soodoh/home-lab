@@ -25,14 +25,16 @@ borgmatic_backup_retention:
   keep_weekly: 5
   keep_monthly: 12
 
-# Offset from Restic's 05:00 timer during the side-by-side soak; move to 05:00 at cutover.
-borgmatic_backup_daily_calendar: "*-*-* 03:30:00"
-borgmatic_backup_proton_sync_calendar: "*-*-* 04:15:00"
+borgmatic_backup_daily_calendar: "*-*-* 05:00:00"
+borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
+borgmatic_backup_lock_path: /run/lock/home-lab-backup.lock
 
-# Reuse the existing unprivileged Proton sync account and rclone configuration.
+# Unprivileged Proton sync account and rclone configuration.
 borgmatic_backup_proton_user: restic-proton
 borgmatic_backup_proton_group: restic-proton
+borgmatic_backup_proton_uid: 60000
+borgmatic_backup_proton_gid: 60000
 borgmatic_backup_proton_rclone_bin: /usr/local/bin/rclone
 borgmatic_backup_proton_rclone_config: /var/lib/restic-proton/rclone.conf
 borgmatic_backup_proton_state_dir: /var/lib/borg-proton

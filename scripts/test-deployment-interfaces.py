@@ -45,19 +45,19 @@ def assertion(*conditions):
 
 
 def owner_observation():
-    """Fixture adapter: real observer checks under the real backup guard."""
+    """Fixture adapter: verify exact production owner digest under the real backup guard."""
     if not DISPOSABLE:
         raise SystemExit("owner fixture requires explicitly disposable root Linux")
     import fcntl
-    spec = importlib.util.spec_from_file_location("observer", ROOT / "scripts/observe-restic-backups.py")
-    observer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(observer)
     work, digest, admission, scheduled = sys.argv[2:]
     work = Path(work)
-    observer.OWNERS = (work / "production.lock", work / "other.lock")
     with (work / "backup.guard").open("a+") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        observer.validate_owners(work / "journal", digest)
+        owner_file = work / "production.lock" / "owner"
+        if not owner_file.is_file() or hashlib.sha256(owner_file.read_bytes()).hexdigest() != digest:
+            raise SystemExit("reviewed_source_drift")
+        if (work / "other.lock").exists() or (work / "journal").exists():
+            raise SystemExit("active_owner_present")
     with (work / "admission-count").open("a") as count:
         count.write("observed\n")
     (work / "admission.json").write_text(json.dumps({
@@ -97,20 +97,20 @@ class DeploymentInterfaces(unittest.TestCase):
             {"name": "Record admitted mutation", "ansible.builtin.copy": {
                 "dest": str(self.work / "mutated"), "content": "synthetic", "mode": "0600"}},
         ])
-        self.put(self.roles / "restic_backup/tasks/observe.yml", [
+        self.put(self.roles / "borgmatic_backup/tasks/observe.yml", [
             {"name": "Observe the real acquired owner", "ansible.builtin.command": {"argv": [
                 sys.executable, str(Path(__file__).resolve()), "--observe-owner", str(self.work),
-                "{{ restic_backup_observation_apply_owner_sha256 }}",
-                "{{ restic_backup_admission }}",
-                "{{ restic_backup_observation_scheduled_deployment }}",
+                "{{ apply_lock_owner_sha256 }}",
+                "{{ borgmatic_backup_observe_admission }}",
+                "{{ compose_native_automated | default(false) | bool and ansible_connection == 'local' }}",
             ]}, "changed_when": False},
             {"name": "Simulate backup-policy refusal", "ansible.builtin.fail": {
                 "msg": "synthetic backup refusal"}, "when": "fixture_refuse_backup | default(false)"},
         ])
-        self.put(self.roles / "restic_backup/tasks/fresh.yml", [
+        self.put(self.roles / "borgmatic_backup/tasks/fresh.yml", [
             {"name": "Record the bound fresh-protection request", "ansible.builtin.copy": {
                 "dest": str(self.work / "fresh-protection"),
-                "content": "{{ restic_backup_observation_apply_owner_sha256 }}", "mode": "0600"}},
+                "content": "{{ apply_lock_owner_sha256 }}", "mode": "0600"}},
             {"name": "Count fixture captures", "ansible.builtin.shell": "echo captured >> {{ fixture_capture_count | quote }}"},
             {"name": "Simulate local capture failure", "ansible.builtin.fail": {
                 "msg": "synthetic local capture failure"}, "when": "fixture_fail_capture | default(false)"},
@@ -248,7 +248,7 @@ else:
         def fixture(value):
             if isinstance(value, str):
                 return value.replace('/srv/home-lab-state/zwave-data', str(store)).replace(
-                    '/var/lib/home-lab-restic/radio-settings-before.json', str(before))
+                    '/var/lib/borgmatic/radio-settings-before.json', str(before))
             if isinstance(value, list):
                 return [fixture(item) for item in value]
             if isinstance(value, dict):

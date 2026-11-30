@@ -215,7 +215,7 @@ for (const dep of actionReferences) {
   }
   await verifyPolicy(dep, 'github-actions', workflowFile, 'major', false);
 }
-for (const file of ['.github/actions/setup-controller/action.yml', '.github/actions/setup-restic/action.yml']) {
+for (const file of ['.github/actions/setup-controller/action.yml']) {
   const compositeDeps = (await githubActions.extractPackageFile(readRepository(file), file)).deps;
   assert(compositeDeps.some(dep => dep.depName === 'actions/cache'));
   for (const dep of compositeDeps.filter(dep => dep.depType === 'action' && !dep.skipReason)) {

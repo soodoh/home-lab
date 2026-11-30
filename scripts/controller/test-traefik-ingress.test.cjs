@@ -8,7 +8,7 @@ const staticConfig = readYaml('services/data/traefik/traefik.yml');
 const dynamic = readYaml('services/data/traefik/routes.yml').http;
 const compose = readYaml('services/infra.yml');
 const forwards = JSON.parse(fs.readFileSync('infrastructure/tofu/omada/desired.json', 'utf8')).port_forwards;
-const recovery = JSON.parse(fs.readFileSync('recovery/groups.json', 'utf8')).groups.infrastructure;
+const borgmaticConfig = fs.readFileSync('ansible/roles/borgmatic_backup/templates/config.yaml.j2', 'utf8');
 
 const authentikHosts = [
   'auth', 'ddns', 'frigate', 'openfit',
@@ -131,9 +131,8 @@ test('NAT, Compose, trusted proxy, and certificate persistence agree', () => {
   assert.equal(byExternalPort['80'].forward_port, '18080');
   assert.equal(byExternalPort['443'].forward_port, '18443');
   assert.equal(byExternalPort['443'].protocol, 'tcp_udp');
-  assert.ok(recovery.services.includes('traefik'));
-  assert.ok(!recovery.paths.includes('/srv/home-lab-state/traefik-data'));
-  assert.ok(!fs.readFileSync('services/data/restic/files-from', 'utf8').split('\n').includes('/srv/home-lab-state/traefik-data'));
+  assert.ok(borgmaticConfig.includes('/srv/home-lab-state/traefik-data/acme.json'));
+  assert.ok(!borgmaticConfig.includes('  - /srv/home-lab-state/traefik-data\n'));
 });
 
 test('databases, caches, and internal-only services stay off routable egress networks', () => {

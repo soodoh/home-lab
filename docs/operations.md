@@ -71,10 +71,9 @@ checksum alone cannot validate the unpacked Linux package; its platform-specific
 `h1:` must also be tracked for subsequent commands after read-only initialization.
 Keep CI's `-lockfile=readonly`; do not remove the lock or disable checksum checks.
 
-Focused backup/recovery checks are `scripts/test-recovery-tools`,
-`python3 scripts/test-restic-runtime.py`, and
-`python3 scripts/test-restic-observer.py`, and
-`RESTIC=<reviewed-binary> python3 scripts/test-simple-backups.py`.
+Focused backup/recovery checks are `python3 scripts/test-borgmatic-backup.py`
+and (on Linux with `borgbackup`, `borgmatic`, and `sqlite3`)
+`python3 scripts/test-borgmatic-native-restore`.
 
 ### Controller dependency updates
 

@@ -1,0 +1,25 @@
+---
+- name: Select the reviewed daily Borgmatic timer target
+  ansible.builtin.set_fact:
+    borgmatic_backup_daily_timer_destination: >-
+      {{
+        borgmatic_backup_daily_timer_target
+        | default('home-lab-morning.target' if (compose_schedule_enabled | default(false) | bool) else 'home-lab-borgmatic-daily.service')
+      }}
+    cacheable: false
+
+- name: Require a reviewed Borgmatic daily timer destination
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_daily_timer_destination in ['home-lab-borgmatic-daily.service', 'home-lab-morning.target']
+    fail_msg: Borgmatic daily timer must target either home-lab-borgmatic-daily.service or home-lab-morning.target.
+    quiet: true
+
+- name: Render the Borgmatic daily timer unit
+  ansible.builtin.template:
+    src: home-lab-borgmatic-daily.timer.j2
+    dest: /etc/systemd/system/home-lab-borgmatic-daily.timer
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd daemon for Borgmatic units

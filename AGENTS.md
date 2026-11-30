@@ -1,6 +1,6 @@
 # Repository guidance
 
-Prefer declarative OpenTofu, Ansible, Docker Compose, systemd and Restic
+Prefer declarative OpenTofu, Ansible, Docker Compose, systemd and Borgmatic
 functionality over custom scripts. Add custom code only for a demonstrated tool gap;
 keep adapters small and test behavior rather than source text.
 

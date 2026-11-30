@@ -20,9 +20,9 @@
         apply_lock_operation: backup-runtime-convergence
 
   tasks:
-    - name: Converge pinned backup tools, identity, runtime, and systemd definitions
+    - name: Converge Borgmatic packages, config, helpers, and systemd timers
       ansible.builtin.import_role:
-        name: restic_backup
+        name: borgmatic_backup
 
   post_tasks:
     - name: Release production ownership after backup convergence

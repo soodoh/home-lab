@@ -2,36 +2,13 @@
 # Scheduled-only backup/deployment composition; manual backup units remain independent.
 compose_schedule_enabled: true
 
-# Native ownership of unit configuration on the existing server, not backup bootstrap.
-restic_systemd_existing_host: true
-restic_proton_uid: 60000
-restic_proton_gid: 60000
-restic_proton_repository: "rclone::chunker,remote='proton-backup:Backups/home-lab-restic',chunk_size=3MiB,hash_type=sha1,meta_format=simplejson,start_from=1,name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:"
-restic_systemd:
-  runner_path: /usr/local/libexec/home-lab/restic-backup
-  lock_path: /run/lock/home-lab-backup.lock
-  journal_path: /var/lib/home-lab-restic/interruption.json
-  games_mountpoint: /mnt/games
-  games_repository_path: /mnt/games/restic/home-lab
-  nfs_mountpoint: /mnt/storage
-  nfs_repository_path: /mnt/storage/restic/home-lab
-  daily_calendar: "*-*-* 05:00:00"
-  maintenance_calendar: monthly
-
-# Side-by-side Borgmatic + Proton Drive mirror configuration (offset from 05:00 Restic timer).
+# Borgmatic + Proton Drive mirror configuration.
 borgmatic_backup_enabled: true
-borgmatic_backup_daily_calendar: "*-*-* 03:30:00"
-borgmatic_backup_proton_sync_calendar: "*-*-* 04:15:00"
+borgmatic_backup_daily_calendar: "*-*-* 05:00:00"
+borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
 
-# Existing-host pins: upgrades require coordinated installed runtime-policy changes.
-# Keep the Proton-qualified beta; these are not independent Renovate updates.
-restic_tools_existing_host: true
-restic_version: "0.19.1"
-restic_download_url: "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2"
-restic_archive_sha256: "f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c"
-restic_binary_sha256: "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639"
-restic_version_output: "restic 0.19.1 compiled with go1.26.4 on linux/amd64"
+# Keep the Proton-qualified rclone beta pin verified on docker-host.
 rclone_version: "1.76.0-beta.10267.220fe7619"
 rclone_download_url: "https://beta.rclone.org/v1.76.0-beta.10267.220fe7619/rclone-v1.76.0-beta.10267.220fe7619-linux-amd64.zip"
 rclone_archive_sha256: "8d836165cfc92b273f8735dc91e4158c55267dfa69f9e35ed838805802a89dec"

@@ -4,18 +4,7 @@ const fs = require('node:fs');
 const yaml = require('js-yaml');
 
 const compose = yaml.load(fs.readFileSync('services/apps.yml', 'utf8')).services;
-const policy = JSON.parse(fs.readFileSync('services/data/restic/policy.json', 'utf8'));
-const recovery = JSON.parse(fs.readFileSync('recovery/groups.json', 'utf8')).groups.applications;
-const paths = [
-  ...policy.capture.cold,
-  ...(policy.capture.maintenance || []),
-  ...policy.capture.online,
-].flatMap(group => group.paths)
-  .concat(
-    Object.values(policy.capture.state_snapshot.online_paths || {}),
-    Object.values(policy.capture.zfs.online_paths || {}),
-    policy.capture.online_stores,
-  );
+const borgmaticConfig = fs.readFileSync('ansible/roles/borgmatic_backup/templates/config.yaml.j2', 'utf8');
 const encrypted = yaml.load(fs.readFileSync('secrets/production.sops.yaml', 'utf8'));
 
 test('Mindwtr runs a pinned, token-authenticated cloud without publishing a host port', () => {
@@ -49,8 +38,7 @@ test('the host admission count matches the complete included Compose project', (
   assert.equal(host.compose_native_expected_service_count, declared.length);
 });
 
-test('the durable Mindwtr store remains covered by capture and restore', () => {
-  assert.ok(paths.includes('/srv/home-lab-state/mindwtr-data'));
-  assert.ok(recovery.services.includes('mindwtr-cloud'));
-  assert.ok(recovery.paths.includes('/srv/home-lab-state/mindwtr-data'));
+test('the durable Mindwtr store remains covered by Borgmatic backup', () => {
+  assert.ok(borgmaticConfig.includes('  - /srv/home-lab-state/mindwtr-data'));
+  assert.ok(borgmaticConfig.includes('  - /srv/home-lab-state/mindwtr-data/.locks'));
 });

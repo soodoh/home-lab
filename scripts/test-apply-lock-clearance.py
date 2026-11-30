@@ -21,7 +21,7 @@ class NativePlaybookTest(unittest.TestCase):
         self.lock = self.work / "production.lock"
         self.variables = {
             "compose_native_apply_lock_path": str(self.lock),
-            "restic_systemd": {"lock_path": str(self.work / "backup.guard")},
+            "borgmatic_backup_lock_path": str(self.work / "backup.guard"),
             "iac_failed_lock_expected_operation": "compose-native-deploy",
             "iac_lock_clear_confirmed": True,
             "ansible_connection": "local", "ansible_become": False,
