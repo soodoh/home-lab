@@ -34,12 +34,8 @@ def _atomic_json(path: Path, payload: dict[str, Any], mode: int = 0o644) -> None
             tmp.unlink(missing_ok=True)
 
 
-def _chunker_target(remote_root: str, subdir: str, chunk_size: str) -> str:
-    return (
-        f":chunker,remote='{remote_root}',chunk_size={chunk_size},"
-        "hash_type=sha1,meta_format=simplejson,start_from=1,"
-        f"name_format=*.rclone_chunk.###,transactions=rename,fail_hard=true:{subdir}"
-    )
+def _remote_target(remote_root: str, subdir: str) -> str:
+    return f"{remote_root.rstrip('/')}/{subdir.lstrip('/')}"
 
 
 def _require_verified_local_repo(
@@ -120,8 +116,8 @@ def run_sync(args: argparse.Namespace) -> None:
     env = _rclone_env(args.rclone_config)
     now = datetime.now(timezone.utc)
     timestamp = now.strftime("%Y-%m-%dT%H-%M-%SZ")
-    destination = _chunker_target(args.remote_root, args.repo_subdir, args.chunk_size)
-    backup_dir = _chunker_target(args.remote_root, f"{args.trash_subdir}/{timestamp}", args.chunk_size)
+    destination = _remote_target(args.remote_root, args.repo_subdir)
+    backup_dir = _remote_target(args.remote_root, f"{args.trash_subdir}/{timestamp}")
 
     argv = [
         str(args.rclone_bin),
@@ -182,7 +178,7 @@ def run_check(args: argparse.Namespace) -> None:
         args.max_local_age_hours,
     )
     env = _rclone_env(args.rclone_config)
-    destination = _chunker_target(args.remote_root, args.repo_subdir, args.chunk_size)
+    destination = _remote_target(args.remote_root, args.repo_subdir)
     argv = [
         str(args.rclone_bin),
         "check",
@@ -210,9 +206,8 @@ def main() -> None:
     parser.add_argument("--remote-root", default="proton-backup:Backups")
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")
-    parser.add_argument("--chunk-size", default="3MiB")
-    parser.add_argument("--transfers", type=int, default=6)
-    parser.add_argument("--max-transfer", default="10G")
+    parser.add_argument("--transfers", type=int, default=4)
+    parser.add_argument("--max-transfer", default="25G")
     parser.add_argument("--max-batches", type=int, default=100)
     parser.add_argument("--max-delete", type=int, default=500)
     parser.add_argument("--max-local-age-hours", type=float, default=48.0)

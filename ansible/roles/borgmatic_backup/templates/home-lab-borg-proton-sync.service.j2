@@ -18,7 +18,6 @@ ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
   --remote-root {{ borgmatic_backup_proton_remote_root }} \
   --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
   --trash-subdir {{ borgmatic_backup_proton_trash_subdir }} \
-  --chunk-size {{ borgmatic_backup_proton_chunk_size }} \
   --transfers {{ borgmatic_backup_proton_transfers }} \
   --max-transfer {{ borgmatic_backup_proton_max_transfer }} \
   --max-delete {{ borgmatic_backup_proton_max_delete }} \
