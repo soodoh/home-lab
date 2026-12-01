@@ -27,7 +27,7 @@
     name: "{{ borgmatic_backup_proton_user }}"
     uid: "{{ borgmatic_backup_proton_uid }}"
     group: "{{ borgmatic_backup_proton_group }}"
-    home: /var/lib/restic-proton
+    home: "{{ borgmatic_backup_proton_state_dir }}"
     create_home: false
     shell: /usr/sbin/nologin
     system: true
@@ -88,7 +88,7 @@
     - path: "{{ borgmatic_backup_proton_state_dir }}"
       owner: "{{ borgmatic_backup_proton_user }}"
       group: "{{ borgmatic_backup_proton_group }}"
-      mode: "0755"
+      mode: "0700"
     - path: "{{ borgmatic_backup_games_repository_path | dirname }}"
       owner: root
       group: "{{ borgmatic_backup_proton_group }}"
