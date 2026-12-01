@@ -277,10 +277,10 @@ def run_check(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rclone-bin", type=Path, default=Path("/usr/local/bin/rclone"))
-    parser.add_argument("--rclone-config", type=Path, default=Path("/var/lib/restic-proton/rclone.conf"))
+    parser.add_argument("--rclone-config", type=Path, default=Path("/var/lib/proton-backup/rclone.conf"))
     parser.add_argument("--source-repo", type=Path, default=Path("/mnt/games/borg/home-lab"))
     parser.add_argument("--last-success-path", type=Path, default=Path("/var/lib/borgmatic/last-success.json"))
-    parser.add_argument("--last-sync-path", type=Path, default=Path("/var/lib/borg-proton/last-sync.json"))
+    parser.add_argument("--last-sync-path", type=Path, default=Path("/var/lib/proton-backup/last-sync.json"))
     parser.add_argument("--remote-root", default="proton-backup:Backups")
     parser.add_argument("--repo-subdir", default="home-lab-borg")
     parser.add_argument("--trash-subdir", default="home-lab-borg-trash")

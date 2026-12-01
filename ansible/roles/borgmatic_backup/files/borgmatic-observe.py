@@ -110,7 +110,7 @@ def main() -> None:
     parser.add_argument("--passphrase-path", type=Path, default=Path("/etc/home-lab/borg/passphrase"))
     parser.add_argument("--games-repo", type=Path, default=Path("/mnt/games/borg/home-lab"))
     parser.add_argument("--nfs-repo", type=Path, default=Path("/mnt/storage/borg/home-lab"))
-    parser.add_argument("--proton-last-sync-path", type=Path, default=Path("/var/lib/borg-proton/last-sync.json"))
+    parser.add_argument("--proton-last-sync-path", type=Path, default=Path("/var/lib/proton-backup/last-sync.json"))
     parser.add_argument("--admission", choices=("strict", "routine"), default="strict")
     parser.add_argument("--strict-max-age-hours", type=float, default=24.0)
     parser.add_argument("--routine-max-age-hours", type=float, default=48.0)

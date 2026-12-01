@@ -34,7 +34,7 @@ Recover these from independent offline custody (never stored in Git):
 ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/observe-backups.yml
 ```
 
-This checks the latest archive age on `games` and `nfs` (default max 24h strict / 48h routine) and the Proton mirror timestamp at `/var/lib/borg-proton/last-sync.json` (default max 48h).
+This checks the latest archive age on `games` and `nfs` (default max 24h strict / 48h routine) and the Proton mirror timestamp at `/var/lib/proton-backup/last-sync.json` (default max 48h).
 
 ## 2. Stage a private restore from local or NFS
 
