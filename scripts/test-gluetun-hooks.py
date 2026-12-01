@@ -59,9 +59,8 @@ class GluetunHooks(unittest.TestCase):
                     "--entrypoint", "/bin/sh", IMAGE,
                     "-c", "while :; do /bin/sleep 3600; done")
         self.shell(FIXTURE)
-        for name in ("gluetun_up.sh", "qbittorrent_port.sh"):
-            self.docker("cp", str(ROOT / "services/data/gluetun" / name),
-                        f"{self.container}:/scripts/{name}")
+        self.docker("cp", str(ROOT / "services/data/gluetun/qbittorrent_port.sh"),
+                    f"{self.container}:/scripts/qbittorrent_port.sh")
 
     def docker(self, *args, **kwargs):
         return subprocess.run(["docker", *args], text=True, capture_output=True,
@@ -74,7 +73,7 @@ class GluetunHooks(unittest.TestCase):
     def shell(self, script):
         return self.docker("exec", "-i", self.container, "sh", "-s", input=script)
 
-    def hook(self, expected_success=True, script="gluetun_up.sh"):
+    def hook(self, expected_success=True, script="qbittorrent_port.sh"):
         result = subprocess.run(["docker", "exec", self.container,
                                  "sh", "/scripts/" + script],
                                 text=True, capture_output=True, timeout=15)

@@ -90,7 +90,7 @@ services:
       - ./data/gluetun:/scripts:ro
     environment:
       TZ: $TZ
-      VPN_PORT_FORWARDING_UP_COMMAND: /bin/sh /scripts/gluetun_up.sh
+      VPN_PORT_FORWARDING_UP_COMMAND: /bin/sh /scripts/qbittorrent_port.sh
       VPN_TYPE: wireguard
       WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
       WIREGUARD_ADDRESSES_SECRETFILE: /run/secrets/wireguard_addresses

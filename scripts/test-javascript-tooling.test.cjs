@@ -10,13 +10,13 @@ const root = resolve(__dirname, '..');
 function lint(message) {
   const result = spawnSync(process.execPath, [
     resolve(root, 'node_modules/.bin/commitlint'),
-    '--config', resolve(root, 'commitlint.config.ts'),
+    '--config', resolve(root, 'commitlint.config.cjs'),
   ], { cwd: root, input: message + '\n', encoding: 'utf8' });
   assert.ifError(result.error);
   return result;
 }
 
-test('the typed conventional configuration accepts valid messages with arbitrary scopes', () => {
+test('the conventional configuration accepts valid messages with arbitrary scopes', () => {
   for (const message of ['fix: preserve backups', 'chore(deps): update CI tooling', 'feat(new-scope): add service']) {
     const result = lint(message);
     assert.equal(result.status, 0, result.stdout + result.stderr);

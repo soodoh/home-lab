@@ -196,7 +196,7 @@ assert.deepEqual(bunFiles[0].lockFiles, ['bun.lock']);
 const jsPackages = bunFiles[0].deps;
 assert.deepEqual(jsPackages, npm.extractPackageJson(JSON.parse(readRepository('package.json')), 'package.json').deps);
 assert(jsPackages.some((dep) => dep.depName === 'bun' && dep.depType === 'packageManager'));
-assert(jsPackages.some((dep) => dep.depName === '@types/node' && dep.depType === 'devDependencies'));
+assert(jsPackages.some((dep) => dep.depName === 'lefthook' && dep.depType === 'devDependencies'));
 for (const manager of ['npm', 'bun']) {
   for (const dep of jsPackages) {
     const admitted = dep.depType === 'devDependencies' || (dep.depType === 'packageManager' && dep.depName === 'bun');

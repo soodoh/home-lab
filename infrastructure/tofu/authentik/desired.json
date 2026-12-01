@@ -689,7 +689,6 @@
       "name": "Jellyfin LDAP TLS"
     }
   },
-  "customBlueprints": {},
   "customFlows": {
     "invitation-enrollment": {
       "authentication": "require_unauthenticated",
@@ -1573,7 +1572,6 @@
       "name": "Jellyfin LDAP directory search"
     }
   },
-  "retainedOAuthProviders": [],
   "schemaVersion": 6,
   "scopeMappings": {
     "vaultwarden-email": {

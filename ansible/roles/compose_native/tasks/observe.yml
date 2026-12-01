@@ -49,11 +49,6 @@
            | selectattr('observe_when', 'defined')
            | selectattr('observe_when', 'in', compose_native_active_feature_keys)
            | list)
-        + ((compose_native_secret_files
-            + ([compose_native_cli_proxy_config_path] if 'cli_proxy' in compose_native_active_feature_keys else []))
-           | map('community.general.dict_kv', 'path')
-           | map('combine', {'kind': 'file', 'uid': 0, 'gid': 0, 'mode': '0600'})
-           | list)
       }}
 
 - name: Detect the credential bindings owned by active source
@@ -149,31 +144,15 @@
     fail_msg: Declared and running Compose services differ.
   no_log: true
 
-- name: Read the active private Traefik resolver configuration
-  ansible.builtin.slurp:
-    src: "{{ compose_native_current_dir }}/services/data/traefik-tailnet/traefik.yml"
-  become: true
-  register: compose_native_tailnet_traefik_active_config
-  no_log: true
-  when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
-
 - name: Require protected private Traefik certificate paths when active
   ansible.builtin.include_tasks: verify-paths.yml
   vars:
     compose_native_path_must_exist: true
     compose_native_path_fail_msg: The private Traefik certificate store is missing or has unsafe metadata.
-    compose_native_tailnet_keys: >-
-      {{
-        ['traefik_tailnet']
-        + (['traefik_tailnet_prod']
-           if (compose_native_tailnet_traefik_active_config.content | b64decode | from_yaml)
-              .certificatesResolvers.tailnet.acme.storage == '/data/acme.json'
-           else [])
-      }}
     compose_native_path_specs: >-
       {{ compose_native_runtime_paths
          | selectattr('observe_when', 'defined')
-         | selectattr('observe_when', 'in', compose_native_tailnet_keys)
+         | selectattr('observe_when', 'equalto', 'traefik_tailnet')
          | list }}
   when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
 
