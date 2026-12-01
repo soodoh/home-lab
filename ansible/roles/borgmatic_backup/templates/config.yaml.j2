@@ -140,6 +140,42 @@ exclude_patterns:
   - "**/AppData/Local/Temp"
   - "**/AppData/Local/Microsoft/Windows/INetCache"
 
+postgresql_databases:
+  - name: authentik
+    username: authentik
+    format: custom
+    compression: 0
+    pg_dump_command: /usr/bin/docker exec authentik-postgres pg_dump
+    pg_restore_command: /usr/bin/docker exec -i authentik-postgres pg_restore
+    psql_command: /usr/bin/docker exec -i authentik-postgres psql
+  - name: bookorbit
+    username: bookorbit
+    format: custom
+    compression: 0
+    pg_dump_command: /usr/bin/docker exec bookorbit-db pg_dump
+    pg_restore_command: /usr/bin/docker exec -i bookorbit-db pg_restore
+    psql_command: /usr/bin/docker exec -i bookorbit-db psql
+  - name: yomi
+    hostname: uchiyomi
+    username: yomi
+    format: custom
+    compression: 0
+    options: -h /run/postgresql
+    pg_dump_command: /usr/bin/docker exec --user node uchiyomi pg_dump
+    pg_restore_command: /usr/bin/docker exec -i --user node uchiyomi pg_restore
+    psql_command: /usr/bin/docker exec -i --user node uchiyomi psql
+    restore_hostname: /run/postgresql
+  - name: yomi
+    hostname: uchiyomi-x
+    username: yomi
+    format: custom
+    compression: 0
+    options: -h /run/postgresql
+    pg_dump_command: /usr/bin/docker exec --user node uchiyomi-x pg_dump
+    pg_restore_command: /usr/bin/docker exec -i --user node uchiyomi-x pg_restore
+    psql_command: /usr/bin/docker exec -i --user node uchiyomi-x psql
+    restore_hostname: /run/postgresql
+
 sqlite_databases:
   - name: vaultwarden
     path: /srv/home-lab-state/vaultwarden-data/db.sqlite3
