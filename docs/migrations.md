@@ -41,14 +41,6 @@ private staging, **not** production data activation. A reusable activation
 procedure must define writer exclusion, database validation, external storage,
 before-images, rollback and post-activation health before production restore.
 
-## Proton Drive initial mirror qualification
-
-Confirm completion of the initial `home-lab-borg-proton-sync.service` upload
-to `proton-backup:Backups/home-lab-borg`, run `home-lab-borg-proton-check.service`,
-and perform a test `rclone copy` + `borg check` from Proton Drive before deleting
-the retired historical Restic repositories (`/mnt/games/restic/home-lab`,
-`/mnt/storage/restic/home-lab`, and Proton `Backups/home-lab-restic`).
-
 ## Authentik notification recipient policy
 
 Decide whether `default-notify-configuration-warning` should notify administrators

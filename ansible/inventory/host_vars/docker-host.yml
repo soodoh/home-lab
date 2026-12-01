@@ -8,8 +8,6 @@ borgmatic_backup_daily_calendar: "*-*-* 05:00:00"
 borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
 borgmatic_backup_proton_transfers: 2
-# Keep unlimited timeout during initial seed; lower back to 12h afterward.
-borgmatic_backup_proton_sync_timeout: infinity
 
 # Keep the Proton-qualified rclone beta pin verified on docker-host.
 rclone_version: "1.76.0-beta.10267.220fe7619"
