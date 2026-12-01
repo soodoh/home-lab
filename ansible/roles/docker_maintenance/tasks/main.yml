@@ -29,12 +29,6 @@
   become: true
   when: not ansible_check_mode
 
-- name: Remove obsolete custom Docker image-prune helper script
-  ansible.builtin.file:
-    path: /usr/local/libexec/home-lab-docker-image-prune
-    state: absent
-  become: true
-
 - name: Install native Docker image-prune service
   ansible.builtin.copy:
     dest: "/etc/systemd/system/{{ docker_maintenance_prune_service }}"

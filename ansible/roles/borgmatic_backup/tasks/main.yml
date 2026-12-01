@@ -121,55 +121,12 @@
     follow: false
   when: not ansible_check_mode
 
-- name: Check whether Borg passphrase file already exists
-  ansible.builtin.stat:
-    path: "{{ borgmatic_backup_passphrase_path }}"
-    follow: false
-    get_checksum: false
-  register: borgmatic_backup_passphrase_stat
-  no_log: true
-
-- name: Check whether legacy local Restic password exists for passphrase reuse
-  ansible.builtin.stat:
-    path: "{{ borgmatic_backup_legacy_passphrase_source }}"
-    follow: false
-    get_checksum: false
-  register: borgmatic_backup_legacy_passphrase_stat
-  when: not borgmatic_backup_passphrase_stat.stat.exists
-  no_log: true
-
-- name: Seed Borg passphrase file on-host from existing local backup password
-  ansible.builtin.copy:
-    src: "{{ borgmatic_backup_legacy_passphrase_source }}"
-    dest: "{{ borgmatic_backup_passphrase_path }}"
-    remote_src: true
-    owner: root
-    group: root
-    mode: "0400"
-  when:
-    - not ansible_check_mode
-    - not borgmatic_backup_passphrase_stat.stat.exists
-    - borgmatic_backup_legacy_passphrase_stat.stat.exists | default(false)
-  no_log: true
-
-- name: Report deferred passphrase seeding during first-install check mode
-  ansible.builtin.debug:
-    msg: >-
-      Borg passphrase file {{ borgmatic_backup_passphrase_path }} will be seeded
-      on-host from {{ borgmatic_backup_legacy_passphrase_source }} on apply.
-  changed_when: true
-  when:
-    - ansible_check_mode
-    - not borgmatic_backup_passphrase_stat.stat.exists
-    - borgmatic_backup_legacy_passphrase_stat.stat.exists | default(false)
-
 - name: Require Borg passphrase file to exist with strict permissions
   ansible.builtin.stat:
     path: "{{ borgmatic_backup_passphrase_path }}"
     follow: false
     get_checksum: false
   register: borgmatic_backup_passphrase_final
-  when: not ansible_check_mode
   no_log: true
 
 - name: Verify Borg passphrase file metadata
@@ -185,7 +142,6 @@
       Borg passphrase file {{ borgmatic_backup_passphrase_path }} must be a root-owned
       regular file with mode 0400 or 0600 before enabling Borgmatic.
     quiet: true
-  when: not ansible_check_mode
   no_log: true
 
 - name: Install Borgmatic helper scripts
