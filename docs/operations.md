@@ -42,23 +42,20 @@ resolved values:
 ansible-playbook -i 'localhost,' -c local ansible/playbooks/check-compose-with-sops.yml
 ```
 
-For non-AWS providers, create a **new private session directory** and destroy it
-at the end of this run. `scripts/provider-preflight credentials` refuses
-reused or durable targets. Do not carry its credential files between sessions:
+For non-AWS providers, keep a **new private workspace** outside Git for saved
+plans, exports and deletion approvals, and destroy it at the end of the run.
+Load only the capability-specific provider credentials needed for the current
+phase (plan vs apply) into your private shell environment; never write plaintext
+credential files to disk or carry session artifacts between runs:
 
 ```sh
 umask 077
-provider_session=$(mktemp -d "${TMPDIR:-/tmp}/home-lab-provider.XXXXXXXX")
-chmod 0700 "$provider_session"
-trap 'rm -rf "$provider_session"' EXIT
-export HOME_LAB_PROVIDER_SESSION_DIR=$provider_session
-scripts/provider-preflight credentials
-unset AUTHENTIK_PLAN_TOKEN AUTHENTIK_APPLY_TOKEN \
-  TAILSCALE_PLAN_ID TAILSCALE_PLAN_SECRET TAILSCALE_APPLY_ID TAILSCALE_APPLY_SECRET \
-  OMADA_PLAN_USERNAME OMADA_PLAN_PASSWORD OMADA_APPLY_USERNAME OMADA_APPLY_PASSWORD
+work=$(mktemp -d "${TMPDIR:-/tmp}/home-lab-provider.XXXXXXXX")
+chmod 0700 "$work"
+trap 'rm -rf "$work"' EXIT
 ```
 
-Protect the session directory and its saved plans, exports and approvals; never
+Protect the workspace and its saved plans, exports and approvals; never
 print decrypted SOPS, resolved Compose, provider state or plan JSON. Run the
 native validators applicable to changed files (see [README](../README.md) and
 CI). When reviewing a provider version/lock update, include both the Linux CI
@@ -248,10 +245,12 @@ Pass an optional deletion approval file to Terragrunt hooks via
 Rego policies over stdin) remains supported.
 
 Use only a currently reviewed allowlist, never a standing migration waiver.
-An ordinary allowlist does **not** authorize deletion. For Omada, compare a
-fresh private export made with `scripts/provider-preflight omada` against every
-identity in the reviewed `desired.json`. Supply `TF_VAR_omada_export_path` as an
-unused path in the private session directory. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
+An ordinary allowlist does **not** authorize deletion. For Omada, Terragrunt's
+`export_omada_state` `before_hook` runs `scripts/export-omada-state.py --domain-file ...`
+before `plan` when `TF_VAR_omada_enable_management=true` (always toggle via
+`TF_VAR_*`, not `-var`, so Terragrunt hooks stay active), writing a fresh
+private export to `TF_VAR_omada_export_path` (an absolute path inside your private
+workspace outside Git) and comparing every identity against `desired.json`. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
 groups and gateway; its settings are not desired state. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
@@ -402,14 +401,14 @@ ACLs when their objects disappear; those are not active grants or tracked state.
 Plan only after the owner has admitted the Git permissions profile. An Authentik
 view-only identity does not receive OAuth secrets, so a secret plan would otherwise
 propose false updates even if the encrypted value is already live. Protect the
-plan token as a mutating credential. `scripts/provider-preflight authentik` checks all existing managed
-OAuth secret reads and every owned signing-certificate private-key read without
-printing their values; it refuses a masked or inaccessible identity. It also
-checks live login-stage binding values that the pinned provider cannot read back.
-Run it in a
-private provider session, with unused output paths supplied as
-`TF_VAR_authentik_client_secrets_path` and `TF_VAR_authentik_signing_keys_path`.
-It prepares both encrypted authorities; use the same SOPS revision for the saved
+plan token as a mutating credential. `infrastructure/tofu/authentik/terragrunt.hcl`
+decrypts `client-secrets.sops.json` and `signing-keys.sops.json` in memory via
+Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk) and runs
+`scripts/check-authentik-secret-readability.py` in a `before_hook` before `plan`/`apply`
+to verify all existing managed OAuth secret reads, every owned signing-certificate
+private-key read, and live login-stage binding values that the pinned provider
+cannot read back. Supply `SOPS_AGE_KEY_FILE`, `AUTHENTIK_URL`, and `AUTHENTIK_TOKEN`
+in your private session; use the same SOPS revision for the saved
 plan and any consumer update. [Authentik ownership](authentik-ownership.md) defines
 membership, shared stages, system defaults and the certificate-discovery boundary. The apply token remains separate. Vaultwarden's
 protected client-secret file and Home Assistant's existing `!secret` entry derive

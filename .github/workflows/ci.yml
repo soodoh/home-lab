@@ -101,7 +101,6 @@ jobs:
           python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
-          python scripts/test-provider-preflight.py
 
       - name: Run native source validators
         env:
@@ -179,7 +178,6 @@ jobs:
           python scripts/test-omada-export.py
           python scripts/test-omada-mail.py
           shellcheck scripts/check-omada-mail
-          python scripts/controller/test-local-provider-credentials.py
           python scripts/controller/test-proxmox-hardware-identities.py
           python scripts/controller/test-proxmox-access-bindings.py
           python scripts/controller/test-authentik-tofu-foundation.py

@@ -1,7 +1,7 @@
 locals {
   desired = jsondecode(file("${path.module}/desired.json"))
-  client_secrets = var.authentik_enable_management ? jsondecode(file(var.authentik_client_secrets_path)) : {
-    schemaVersion  = 2
+  client_secrets = var.authentik_enable_management && var.authentik_client_secrets != null ? var.authentik_client_secrets : {
+    schemaVersion  = 0
     oauthProviders = {}
     ldap = {
       bind_password           = ""
@@ -148,14 +148,14 @@ check "oauth_signing_ownership" {
 check "oauth_client_secrets" {
   assert {
     condition = !var.authentik_enable_management || (
-      local.client_secrets.schemaVersion == 2 &&
-      toset(keys(local.client_secrets.oauthProviders)) == toset(keys(local.oauth_providers)) &&
+      try(local.client_secrets.schemaVersion, null) == 2 &&
+      try(toset(keys(local.client_secrets.oauthProviders)), toset([])) == toset(keys(local.oauth_providers)) &&
       alltrue([
-        for provider in values(local.client_secrets.oauthProviders) :
-        trimspace(provider.client_secret) != "" && trimspace(provider.client_secret) != "REPLACE-DURING-BOOTSTRAP"
+        for provider in values(try(local.client_secrets.oauthProviders, {})) :
+        trimspace(try(provider.client_secret, "")) != "" && trimspace(try(provider.client_secret, "")) != "REPLACE-DURING-BOOTSTRAP"
       ]) &&
-      length(trimspace(local.client_secrets.ldap.bind_password)) >= 48 &&
-      can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", local.client_secrets.ldap.certificate_private_key))
+      length(trimspace(try(local.client_secrets.ldap.bind_password, ""))) >= 48 &&
+      can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", try(local.client_secrets.ldap.certificate_private_key, "")))
     )
     error_message = "The decrypted SOPS input must contain one non-placeholder client_secret for every OAuth2 provider, a >=48-character LDAP bind_password, and a PEM LDAP private key."
   }
@@ -229,7 +229,7 @@ resource "authentik_provider_oauth2" "providers" {
   authorization_flow         = each.value.authorization_flow
   invalidation_flow          = each.value.invalidation_flow
   client_id                  = each.value.client_id
-  client_secret              = local.client_secrets.oauthProviders[each.key].client_secret
+  client_secret              = try(local.client_secrets.oauthProviders[each.key].client_secret, "")
   client_type                = each.value.client_type
   allowed_redirect_uris      = each.value.allowed_redirect_uris
   access_code_validity       = each.value.access_code_validity
@@ -286,13 +286,13 @@ resource "authentik_certificate_key_pair" "certificates" {
 
   name             = each.value.name
   certificate_data = file("${path.module}/${each.value.certificate_file}")
-  key_data         = local.client_secrets.ldap.certificate_private_key
+  key_data         = try(local.client_secrets.ldap.certificate_private_key, "")
 
   lifecycle {
     precondition {
       condition = (
-        local.client_secrets.schemaVersion == 2 &&
-        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", local.client_secrets.ldap.certificate_private_key))
+        try(local.client_secrets.schemaVersion, null) == 2 &&
+        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", try(local.client_secrets.ldap.certificate_private_key, "")))
       )
       error_message = "LDAP certificate requires a PEM private key from schemaVersion 2 client-secrets input."
     }
@@ -417,14 +417,14 @@ resource "authentik_user" "service_accounts" {
   roles     = [for role_ref in each.value.role_refs : authentik_rbac_role.roles[role_ref].id]
   password = (
     each.value.password_ref == "ldap-bind" ?
-    local.client_secrets.ldap.bind_password : null
+    try(local.client_secrets.ldap.bind_password, "") : null
   )
 
   lifecycle {
     precondition {
       condition = each.value.password_ref != "ldap-bind" || (
-        local.client_secrets.schemaVersion == 2 &&
-        length(trimspace(local.client_secrets.ldap.bind_password)) >= 48
+        try(local.client_secrets.schemaVersion, null) == 2 &&
+        length(trimspace(try(local.client_secrets.ldap.bind_password, ""))) >= 48
       )
       error_message = "LDAP bind service account requires a bind_password of at least 48 characters from schemaVersion 2 client-secrets input."
     }
@@ -527,7 +527,7 @@ resource "authentik_blueprint" "custom" {
 
 output "jellyfin_ldap_bind_password" {
   description = "Generated Authentik app password used only by Jellyfin for LDAP directory searches."
-  value       = var.authentik_enable_management ? local.client_secrets.ldap.bind_password : null
+  value       = var.authentik_enable_management ? try(local.client_secrets.ldap.bind_password, null) : null
   sensitive   = true
 }
 

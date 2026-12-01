@@ -103,12 +103,21 @@ def check(
             raise SystemExit(f"Authentik {label} binding drift; refuse plan")
 
 
+AUTHENTIK_URL = "https://auth.diloreto.com"
+
+
 if __name__ == "__main__":
+    url = os.environ.get("AUTHENTIK_URL", "")
+    token = os.environ.get("AUTHENTIK_TOKEN", "")
+    if not url or not token:
+        raise SystemExit("AUTHENTIK_URL and AUTHENTIK_TOKEN are required")
+    if url != AUTHENTIK_URL:
+        raise SystemExit("AUTHENTIK_URL must match the reviewed Authentik endpoint")
     root = Path(__file__).resolve().parents[1]
     desired = json.loads((root / "infrastructure/tofu/authentik/desired.json").read_text())
     check(
-        os.environ["AUTHENTIK_URL"],
-        os.environ["AUTHENTIK_TOKEN"],
+        url,
+        token,
         (),
         tuple((stage["pk"], stage["network_binding"], stage["geoip_binding"]) for stage in desired["userLoginStages"].values()),
         desired["oauthProviders"],

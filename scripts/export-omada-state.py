@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import ssl
+import stat
 import tempfile
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -237,13 +238,32 @@ def build_export(client: Omada, site_name: str, network_name: str) -> dict[str, 
     return export
 
 
-def main() -> None:
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_domain(domain_file: Path) -> tuple[str, str, str, str]:
+    raw = json.loads(domain_file.read_text(encoding="utf-8")).get("omada_domain", {})
+    endpoint = raw.get("endpoint")
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+        raise SystemExit("Omada domain input lacks an HTTPS endpoint")
+    host = urlparse(endpoint).hostname
+    if not host:
+        raise SystemExit("Omada domain endpoint lacks a hostname")
+    site = raw.get("site_name")
+    network = raw.get("network_name")
+    if not isinstance(site, str) or not site.strip() or not isinstance(network, str) or not network.strip():
+        raise SystemExit("Omada domain input requires site_name and network_name")
+    return endpoint, host, site, network
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--connect-host", required=True)
-    parser.add_argument("--site", required=True)
-    parser.add_argument("--network", required=True)
-    args = parser.parse_args()
+    parser.add_argument("--domain-file", type=Path)
+    parser.add_argument("--connect-host")
+    parser.add_argument("--site")
+    parser.add_argument("--network")
+    args = parser.parse_args(argv)
 
     url = os.environ.get("OMADA_URL", "")
     username = os.environ.get("OMADA_USERNAME", "")
@@ -251,16 +271,58 @@ def main() -> None:
     if not url or not username or not password:
         raise SystemExit("OMADA_URL, OMADA_USERNAME, and OMADA_PASSWORD are required")
 
-    client = Omada(url, args.connect_host, username, password)
-    export = build_export(client, args.site, args.network)
-    output = args.output.expanduser().resolve()
-    output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile("w", dir=output.parent, delete=False) as temporary:
-        json.dump(export, temporary, indent=2)
-        temporary.write("\n")
-        temporary_path = Path(temporary.name)
-    temporary_path.chmod(0o600)
-    temporary_path.replace(output)
+    if args.domain_file is not None:
+        endpoint, connect_host, site, network = load_domain(args.domain_file)
+        if url != endpoint:
+            raise SystemExit("OMADA_URL must match the reviewed Omada endpoint")
+    else:
+        if not args.connect_host or not args.site or not args.network:
+            raise SystemExit("Provide --domain-file or all of --connect-host, --site, and --network")
+        connect_host, site, network = args.connect_host, args.site, args.network
+
+    if not args.output.is_absolute() or args.output.is_symlink() or args.output.parent.is_symlink():
+        raise SystemExit("--output must be an absolute non-symlink path")
+    output = args.output.resolve()
+    if output.is_relative_to(REPO_ROOT.resolve()):
+        raise SystemExit("--output must remain outside Git")
+    if output.exists() and output.is_dir():
+        raise SystemExit("--output must not be a directory")
+    try:
+        parent_stat = output.parent.lstat()
+    except FileNotFoundError:
+        raise SystemExit("--output parent directory must already exist as an owned mode-0700 directory") from None
+    if (
+        not stat.S_ISDIR(parent_stat.st_mode)
+        or parent_stat.st_uid != os.geteuid()
+        or stat.S_IMODE(parent_stat.st_mode) != 0o700
+    ):
+        raise SystemExit("--output parent directory must be an owned mode-0700 directory")
+    try:
+        target_stat = output.lstat()
+    except FileNotFoundError:
+        target_stat = None
+    if target_stat is not None and (
+        not stat.S_ISREG(target_stat.st_mode)
+        or target_stat.st_nlink != 1
+        or target_stat.st_uid != os.geteuid()
+        or stat.S_IMODE(target_stat.st_mode) != 0o600
+    ):
+        raise SystemExit("--output existing target must be an owned mode-0600 regular file with a single link")
+
+    client = Omada(url, connect_host, username, password)
+    export = build_export(client, site, network)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=output.parent, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(export, temporary, indent=2)
+            temporary.write("\n")
+        temporary_path.chmod(0o600)
+        temporary_path.replace(output)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     print(
         "omada_export=created "
         f"reservations={len(export['reservations'])} "

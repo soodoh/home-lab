@@ -114,8 +114,8 @@ outside this root; a change to their recipient policy requires separate approval
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `uchiyomi-oidc.pem`,
 `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate material
 whose private keys are authoritative in the separately encrypted
-`signing-keys.sops.json`, decrypted only into the current private controller
-session through `TF_VAR_authentik_signing_keys_path`. The provider's private-key
+`signing-keys.sops.json`, decrypted in memory by Terragrunt's native
+`sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key
 read must succeed before planning; its reader silently omits key data on an
 unsuccessful private-key export, which would otherwise cause a false update.
 Keep remote state, saved plans and all decrypted inputs protected. Configuration

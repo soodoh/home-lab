@@ -20,9 +20,9 @@ run "disabled_root_has_no_provider_objects" {
   command = plan
 
   variables {
-    # Exercise the production default, not an explicit override.
-    authentik_client_secrets_path = "missing-unreadable-secret-input"
-    authentik_signing_keys_path   = "missing-unreadable-signing-input"
+    # Exercise the production default with null secret inputs.
+    authentik_client_secrets = null
+    authentik_signing_keys   = null
   }
 
   assert {
@@ -35,9 +35,9 @@ run "authentication_and_onboarding_preserve_behavior" {
   command = apply
 
   variables {
-    authentik_enable_management   = true
-    authentik_client_secrets_path = "tests/fixtures/client-secrets.json"
-    authentik_signing_keys_path   = "tests/fixtures/signing-keys.json"
+    authentik_enable_management = true
+    authentik_client_secrets    = jsondecode(file("tests/fixtures/client-secrets.json"))
+    authentik_signing_keys      = jsondecode(file("tests/fixtures/signing-keys.json"))
   }
 
   override_data {
@@ -141,7 +141,7 @@ run "authentication_and_onboarding_preserve_behavior" {
       length(authentik_certificate_key_pair.signing) == 4 &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].id != authentik_certificate_key_pair.signing["vaultwarden-oidc"].id &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].certificate_data == "${trimspace(file("${path.module}/bookorbit-oidc.pem"))}\n" &&
-      authentik_certificate_key_pair.signing["bookorbit-oidc"].key_data == "${trimspace(jsondecode(file(var.authentik_signing_keys_path)).certificates["bookorbit-oidc"].private_key)}\n"
+      authentik_certificate_key_pair.signing["bookorbit-oidc"].key_data == "${trimspace(var.authentik_signing_keys.certificates["bookorbit-oidc"].private_key)}\n"
     )
     error_message = "Managed signers must remain separately owned, supplied from their encrypted authority, and excluded from imports."
   }
@@ -149,7 +149,7 @@ run "authentication_and_onboarding_preserve_behavior" {
   assert {
     condition = (
       alltrue([for key, provider in authentik_provider_oauth2.providers :
-        provider.client_secret == jsondecode(file(var.authentik_client_secrets_path)).oauthProviders[key].client_secret
+        provider.client_secret == var.authentik_client_secrets.oauthProviders[key].client_secret
       ]) &&
       authentik_certificate_key_pair.certificates["jellyfin-ldap"].key_data == local.client_secrets.ldap.certificate_private_key &&
       authentik_user.service_accounts["jellyfin-ldap-bind"].password == local.client_secrets.ldap.bind_password &&
@@ -279,7 +279,7 @@ run "authentication_and_onboarding_preserve_behavior" {
   }
 
   assert {
-    condition     = authentik_certificate_key_pair.signing["vaultwarden-oidc"].certificate_data == "${trimspace(file("${path.module}/vaultwarden-oidc.pem"))}\n" && authentik_certificate_key_pair.signing["vaultwarden-oidc"].key_data == "${trimspace(jsondecode(file(var.authentik_signing_keys_path)).certificates["vaultwarden-oidc"].private_key)}\n"
+    condition     = authentik_certificate_key_pair.signing["vaultwarden-oidc"].certificate_data == "${trimspace(file("${path.module}/vaultwarden-oidc.pem"))}\n" && authentik_certificate_key_pair.signing["vaultwarden-oidc"].key_data == "${trimspace(var.authentik_signing_keys.certificates["vaultwarden-oidc"].private_key)}\n"
     error_message = "PEM comparison must match the pinned reader's appended newline without rotating material."
   }
 }
@@ -288,9 +288,9 @@ run "invalid_client_secrets_fail_preconditions" {
   command = plan
 
   variables {
-    authentik_enable_management   = true
-    authentik_client_secrets_path = "tests/fixtures/invalid-client-secrets.json"
-    authentik_signing_keys_path   = "tests/fixtures/signing-keys.json"
+    authentik_enable_management = true
+    authentik_client_secrets    = jsondecode(file("tests/fixtures/invalid-client-secrets.json"))
+    authentik_signing_keys      = jsondecode(file("tests/fixtures/signing-keys.json"))
   }
 
   override_data {
@@ -330,9 +330,9 @@ run "invalid_signing_keys_fail_preconditions" {
   command = plan
 
   variables {
-    authentik_enable_management   = true
-    authentik_client_secrets_path = "tests/fixtures/client-secrets.json"
-    authentik_signing_keys_path   = "tests/fixtures/invalid-signing-keys.json"
+    authentik_enable_management = true
+    authentik_client_secrets    = jsondecode(file("tests/fixtures/client-secrets.json"))
+    authentik_signing_keys      = jsondecode(file("tests/fixtures/invalid-signing-keys.json"))
   }
 
   override_data {

@@ -66,13 +66,14 @@ ownership. The observer still reports differences without changing anything.
 
 ## Observe without applying
 
-Start from a clean reviewed checkout and a **fresh private provider session** using
+Start from a clean reviewed checkout and a **private controller shell** using
 [operations](operations.md#prepare-a-disposable-controller). Supply
-`SOPS_AGE_KEY_FILE` from protected storage and export
-`HOME_LAB_PROVIDER_SESSION_DIR` with the new plan/apply credential files. The role
-refuses stale, unowned, symlinked or unprotected credentials. It uses the reviewed
-HTTPS origin, normal system certificate trust, no proxy and no redirects. It
-refuses unqualified controller versions and absent or ambiguous sites.
+`SOPS_AGE_KEY_FILE` from protected storage and export distinct
+`OMADA_PLAN_USERNAME`/`OMADA_PLAN_PASSWORD` (and `OMADA_APPLY_USERNAME`/`OMADA_APPLY_PASSWORD`
+only for approved applies) directly in the environment. The role selects only
+the capability-appropriate credentials, refuses identical plan/apply identities,
+uses the reviewed HTTPS origin with normal system certificate trust (no proxy,
+no redirects), and refuses unqualified controller versions or absent/ambiguous sites.
 
 ```sh
 export ANSIBLE_CONFIG=ansible/ansible.cfg

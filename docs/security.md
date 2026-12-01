@@ -87,9 +87,9 @@ See the [delivery audit](compose-secrets.md) for native readers and caveats. Sta
 root-only ACME stores; both production stores and account private keys are in
 the encrypted complete backup. Staging stores remain excluded. Production TLS and tailnet grants do not prove CI/application authentication
 or UDP/HTTP3 negative paths; verify these
-against current live state before relying on them. The non-AWS helper
-reads exported provider variables without prompting and creates disposable
-per-run credential files. Do not keep those files across sessions. Proxmox disk
+against current live state before relying on them. Non-AWS provider runs read
+capability-specific environment variables directly in the private controller
+shell without writing plaintext credential files to disk. Proxmox disk
 and USB identities are reviewed in Git; fresh read-only host observation must
 match them and the host's sealed hardware inputs before planning Proxmox changes.
 

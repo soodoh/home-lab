@@ -87,11 +87,11 @@ separate adoption and write qualification.
 
 ## Fresh identity export
 
-`omada_export_path` is an explicit absolute path to a mode-0600 JSON export in a
-new private current-run directory. The preparation helper requires a nonexistent
-file in a mode-0700 directory, verifies the tailnet-only HTTPS endpoint with system
-trust, and uses the read-only provider identity. Delete the export after the
-session; never store it in controller credentials or Git.
+`omada_export_path` is an explicit absolute path outside Git to a mode-0600
+JSON export in your private current-run workspace. Terragrunt's `export_omada_state`
+`before_hook` runs `scripts/export-omada-state.py --domain-file ...` before `plan`,
+verifying the reviewed HTTPS endpoint with system trust using the read-only
+provider identity. Delete the export after the session; never store it in Git.
 
 The export inventories every reservation, port forward and SSID in the selected
 site, including each SSID's WLAN group, plus exactly one gateway. Missing or extra
@@ -142,7 +142,8 @@ The required shape is shown with synthetic values:
 }
 ```
 
-[`scripts/provider-preflight omada`](../../../scripts/provider-preflight)
+[`scripts/export-omada-state.py`](../../../scripts/export-omada-state.py)
+(invoked automatically by Terragrunt's `before_hook` on `plan`)
 creates this observation afresh. Keep the export unchanged at its saved-plan
 path until apply and verification finish: OpenTofu evaluates `file()` during
 saved-plan application, including refresh-only application. Destroy disposable
