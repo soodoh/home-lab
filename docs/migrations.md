@@ -63,14 +63,6 @@ Keep native APT cases separately opt-in: they require the approved, isolated Lin
 fixture, not a deployment host. Source/configuration tests do not replace live
 application access or negative-path qualification.
 
-## VFIO recovery ownership
-
-Before retiring or re-adopting the VFIO recovery source, independently inspect the
-installed Proxmox helper, policy, consumers and retained owners. The repository
-helper has no declarative installation entrypoint; do not infer nonuse from that
-absence or delete the recovery path merely to tidy the checkout. Resolve installed
-and source identities before choosing an owner and qualifying recovery behavior.
-
 ## Deferred ingress qualifications
 
 Private-route UDP/HTTP3 negatives remain unqualified. Test these against

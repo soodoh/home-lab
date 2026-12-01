@@ -1236,7 +1236,7 @@ Two primitives coordinate host mutations under `/var/lib/home-lab/` (`0700`, `ro
 
 - `/var/lib/home-lab/host.lock`: kernel `flock` file for live mutual exclusion
   across systemd units (`home-lab-borgmatic-daily.service`,
-  `home-lab-docker-image-prune.service`), `vfio-recover.py`, and `apply_lock`.
+  `home-lab-docker-image-prune.service`) and `apply_lock`.
   Kernel locks release automatically on process exit or reboot.
 - `/var/lib/home-lab/apply.lock`: single regular `0600` latch file created
   atomically (`O_CREAT|O_EXCL`) by `apply_lock` during mutating Ansible plays
