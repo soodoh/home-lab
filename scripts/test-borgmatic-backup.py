@@ -410,9 +410,12 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                 str(nfs_repo): (now - timedelta(hours=6)).isoformat(),
             }
             fake_borg = tmp / "borg"
+            captured_env = tmp / "borg-env.json"
             fake_borg.write_text(
                 f"""#!{sys.executable}
-import json, sys
+import json, os, sys
+from pathlib import Path
+Path({str(captured_env)!r}).write_text(json.dumps({{"HOME": os.environ.get("HOME"), "BORG_BASE_DIR": os.environ.get("BORG_BASE_DIR")}}))
 repo = sys.argv[-1]
 times = {archive_times!r}
 print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]}}]}}))
@@ -445,9 +448,18 @@ print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]
             self.assertNotEqual(strict.returncode, 0)
             self.assertIn("games:archive_stale", json.loads(strict.stdout)["failures"])
 
-            routine = subprocess.run([*common, "--admission", "routine"], capture_output=True, text=True, check=False)
+            routine = subprocess.run(
+                [*common, "--admission", "routine"],
+                env={**os.environ, "HOME": str(tmp / "runtime-home"), "BORG_BASE_DIR": str(tmp / "borg-cache")},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(routine.returncode, 0, routine.stdout)
             self.assertEqual(json.loads(routine.stdout)["status"], "ok")
+            observed_env = json.loads(captured_env.read_text(encoding="utf-8"))
+            self.assertEqual(observed_env["HOME"], str(tmp / "runtime-home"))
+            self.assertEqual(observed_env["BORG_BASE_DIR"], str(tmp / "borg-cache"))
 
             # Missing Proton stamp fails unless --skip-proton is set
             proton_sync.unlink()

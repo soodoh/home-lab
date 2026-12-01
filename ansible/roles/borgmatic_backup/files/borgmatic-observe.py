@@ -29,15 +29,20 @@ def _inspect_borg_repo(
 ) -> dict[str, Any]:
     if not (repo_path / "config").is_file():
         return {"ok": False, "reason": "repository_uninitialized_or_unmounted"}
+    base_dir = os.environ.get("BORG_BASE_DIR") or (
+        "/var/cache/borgmatic" if os.access("/var/cache/borgmatic", os.W_OK) else None
+    )
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "HOME": "/root",
+        "HOME": os.environ.get("HOME") or "/root",
         "LC_ALL": "C",
         "TZ": "UTC",
         "BORG_PASSCOMMAND": f"cat {passphrase_path}",
         "BORG_RELOCATED_REPO_ACCESS_IS_OK": "no",
         "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "no",
     }
+    if base_dir:
+        env["BORG_BASE_DIR"] = base_dir
     try:
         result = subprocess.run(
             [str(borg_bin), "list", "--last", "1", "--json", str(repo_path)],
