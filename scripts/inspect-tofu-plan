@@ -1,25 +1,197 @@
 #!/usr/bin/env python3
-"""Inspect a saved OpenTofu plan with Conftest without writing or printing plan JSON."""
+"""Evaluate OpenTofu plans with Conftest (OPA/Rego) without writing plan JSON to disk."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
-import importlib.util
+import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-POLICY_PATH = REPO_ROOT / "infrastructure" / "policy" / "inspect-plan.py"
+REGO_POLICY_DIR = REPO_ROOT / "infrastructure" / "policy" / "rego"
+KNOWN_POLICY_ROOTS = ("aws-foundation", "proxmox", "proxmox-access")
+DELETION_APPROVAL_KEYS = {"saved_plan_sha256", "deletions"}
 
 
-def _load_policy():
-    spec = importlib.util.spec_from_file_location("inspect_plan", POLICY_PATH)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+class PolicyResult(NamedTuple):
+    ok: bool
+    message: str = ""
+    failures: tuple[str, ...] = ()
+
+
+def resolve_plan_root(tofu_chdir: str | Path | None, repo_root: Path = REPO_ROOT) -> str:
+    """Resolve a root directory path to a policy-significant root name."""
+    if not tofu_chdir:
+        return "unknown"
+    canonical = Path(tofu_chdir).resolve()
+    tofu_dir = (repo_root / "infrastructure" / "tofu").resolve()
+    for candidate in KNOWN_POLICY_ROOTS:
+        if canonical == tofu_dir / candidate:
+            return candidate
+    return "unknown"
+
+
+def is_valid_sha256(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def load_private_approval(
+    path: Path,
+    *,
+    label: str,
+    digest: str | None,
+    expected_keys: set[str],
+    repo_root: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """Load one mode-0600 out-of-repo approval file bound to saved_plan_sha256."""
+    if not is_valid_sha256(digest):
+        raise ValueError(f"{label} requires a saved-plan SHA-256 digest")
+    metadata = path.lstat()
+    if stat.S_ISLNK(metadata.st_mode) or path.resolve().is_relative_to(repo_root.resolve()):
+        raise ValueError(f"{label} must be a private file outside the checkout")
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_nlink != 1
+        or metadata.st_uid != os.geteuid()
+        or stat.S_IMODE(metadata.st_mode) != 0o600
+    ):
+        raise ValueError(f"{label} must be an owned mode-0600 regular file with a single link")
+    approval = json.loads(path.read_text(), object_pairs_hook=reject_duplicate_keys)
+    if (
+        not isinstance(approval, dict)
+        or set(approval) != expected_keys
+        or approval.get("saved_plan_sha256") != digest
+    ):
+        raise ValueError(f"{label} must match the exact saved plan")
+    return approval
+
+
+def parse_allow_entries(text: str) -> set[str]:
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+
+def _count_observed_actions(plan: Any) -> int:
+    if not isinstance(plan, dict) or not isinstance(plan.get("resource_changes"), list):
+        return 0
+    return sum(
+        1
+        for r in plan["resource_changes"]
+        if isinstance(r, dict)
+        and isinstance(c := r.get("change"), dict)
+        and (c.get("importing") is not None or c.get("actions", []) not in ([], ["no-op"], ["read"]))
+    )
+
+
+def _run_conftest(payload: dict[str, Any], *, policy_dir: Path = REGO_POLICY_DIR) -> tuple[bool, tuple[str, ...]]:
+    """Pipe policy input to Conftest over stdin so plan JSON never touches disk."""
+    try:
+        completed = subprocess.run(
+            [
+                os.environ.get("CONFTEST_BIN", "conftest"),
+                "test", "-", "--parser", "json", "--strict",
+                "--policy", str(policy_dir), "--output", "json", "--no-color",
+            ],
+            input=json.dumps(payload),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        return False, (f"conftest executable unavailable: {error}",)
+
+    if completed.returncode not in (0, 1):
+        detail = (completed.stderr or completed.stdout).strip() or f"exit code {completed.returncode}"
+        return False, (f"conftest evaluation error: {detail}",)
+
+    try:
+        report = json.loads(completed.stdout)
+    except ValueError as error:
+        return False, (f"conftest output error: {completed.stderr.strip() or error}",)
+
+    failures = sorted({
+        item["msg"]
+        for entry in (report if isinstance(report, list) else ())
+        if isinstance(entry, dict)
+        for item in (entry.get("failures") or ())
+        if isinstance(item, dict) and isinstance(item.get("msg"), str)
+    })
+    if completed.returncode != 0 and not failures:
+        return False, (completed.stderr.strip() or "conftest denied plan without diagnostic message",)
+    return not failures, tuple(failures)
+
+
+def inspect_plan_text(
+    plan_text: str,
+    *,
+    plan_root: str = "unknown",
+    saved_plan_sha256: str | None = None,
+    allow_change_file: Path | None = None,
+    approve_deletion_file: Path | None = None,
+    repo_root: Path = REPO_ROOT,
+) -> PolicyResult:
+    """Parse plan JSON (rejecting duplicate keys) and approval files, then evaluate with Conftest."""
+    try:
+        plan = json.loads(plan_text, object_pairs_hook=reject_duplicate_keys)
+    except (ValueError, RecursionError) as error:
+        return PolicyResult(
+            False,
+            failures=(f"malformed plan; owner intervention required to verify identity tracking: {error}",),
+        )
+    deletion_approval = None
+    if approve_deletion_file is not None:
+        try:
+            deletion_approval = load_private_approval(
+                approve_deletion_file,
+                label="deletion approval",
+                digest=saved_plan_sha256,
+                expected_keys=DELETION_APPROVAL_KEYS,
+                repo_root=repo_root,
+            )
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return PolicyResult(False, failures=(f"invalid deletion approval: {error}",))
+    allow: list[str] = []
+    if allow_change_file is not None:
+        try:
+            allow = sorted(parse_allow_entries(allow_change_file.read_text()))
+        except OSError as error:
+            return PolicyResult(False, failures=(f"unable to read allow-change file: {error}",))
+    payload = {
+        "plan": plan,
+        "context": {
+            "plan_root": plan_root,
+            "saved_plan_sha256": saved_plan_sha256,
+            "allow": allow,
+            "deletion_approval": deletion_approval,
+        },
+    }
+    ok, failures = _run_conftest(payload)
+    if not ok:
+        return PolicyResult(False, failures=failures)
+    return PolicyResult(True, message=f"plan policy passed: actions={_count_observed_actions(plan)}")
+
+
+def _emit(result: PolicyResult) -> int:
+    if not result.ok:
+        for failure in result.failures:
+            print(f"DENY: {failure}", file=sys.stderr)
+        return 1
+    print(result.message)
+    return 0
 
 
 def sha256_file(path: Path) -> str:
@@ -30,30 +202,45 @@ def sha256_file(path: Path) -> str:
     return checksum.hexdigest()
 
 
-def _hook_policy_args(root_dir: Path, env: dict[str, str]) -> list[str]:
-    args: list[str] = []
-    explicit_allow = env.get("HOME_LAB_ALLOW_CHANGE_FILE", "").strip()
-    if explicit_allow:
-        args.extend(["--allow-change-file", explicit_allow])
+def _hook_policy_args(root_dir: Path, env: dict[str, str]) -> argparse.Namespace:
+    allow_change_file: Path | None = None
+    if explicit_allow := env.get("HOME_LAB_ALLOW_CHANGE_FILE", "").strip():
+        allow_change_file = Path(explicit_allow)
     elif env.get("HOME_LAB_DISABLE_DEFAULT_ALLOW", "").strip() != "true":
         default_allow = REPO_ROOT / "infrastructure" / "policy" / "allow" / f"{root_dir.name}.txt"
         if default_allow.is_file():
-            args.extend(["--allow-change-file", str(default_allow)])
+            allow_change_file = default_allow
+    approve_deletion_file: Path | None = None
     if deletion := env.get("HOME_LAB_APPROVE_DELETION_FILE", "").strip():
-        args.extend(["--approve-deletion-file", deletion])
-    return args
+        approve_deletion_file = Path(deletion)
+    return argparse.Namespace(
+        plan_root=None,
+        allow_change_file=allow_change_file,
+        approve_deletion_file=approve_deletion_file,
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hook", choices=("plan", "apply"))
+    parser.add_argument("--root-dir")
+    parser.add_argument("--json", dest="plan_json", type=Path)
+    parser.add_argument("saved_plan", nargs="?", type=Path)
+    parser.add_argument("--allow-change-file", type=Path)
+    parser.add_argument("--approve-deletion-file", type=Path)
+    parser.add_argument("--saved-plan-sha256")
+    parser.add_argument("--plan-root")
+    return parser
 
 
 def _inspect_saved_plan(
     plan_path: Path,
     tofu_chdir: str | None,
-    extra_args: list[str],
+    args: argparse.Namespace,
     *,
     policy_root_dir: str | None = None,
 ) -> int:
-    policy = _load_policy()
-    tofu_bin = os.environ.get("TOFU_BIN", "tofu")
-    command = [tofu_bin]
+    command = [os.environ.get("TOFU_BIN", "tofu")]
     if tofu_chdir:
         command.append(f"-chdir={tofu_chdir}")
     command += ["show", "-json", str(plan_path)]
@@ -68,42 +255,47 @@ def _inspect_saved_plan(
     except OSError as error:
         print(f"DENY: unable to read saved plan: {error}", file=sys.stderr)
         return 1
-    # The approval is bound to these exact saved-plan bytes, not an address that can
-    # be reused for a future, different plan. Do not print the plan or its JSON.
+    # Approval is bound to exact saved-plan bytes; never print the plan or its JSON.
     print(f"saved_plan_sha256={plan_sha256}")
 
-    resolved_root = policy_root_dir if policy_root_dir is not None else tofu_chdir
-    parser = policy.build_parser(require_plan_json=False)
-    args = parser.parse_args(
-        [
-            *extra_args,
-            f"--saved-plan-sha256={plan_sha256}",
-            f"--plan-root={policy.resolve_plan_root(resolved_root, repo_root=REPO_ROOT)}",
-        ]
+    resolved_root = args.plan_root or resolve_plan_root(
+        policy_root_dir if policy_root_dir is not None else tofu_chdir,
+        repo_root=REPO_ROOT,
     )
-    return policy.emit_result(policy.inspect_plan_text(completed.stdout, args, repo_root=REPO_ROOT))
+    return _emit(
+        inspect_plan_text(
+            completed.stdout,
+            plan_root=resolved_root,
+            saved_plan_sha256=plan_sha256,
+            allow_change_file=args.allow_change_file,
+            approve_deletion_file=args.approve_deletion_file,
+        )
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    raw_args = sys.argv[1:] if argv is None else argv
-    if not raw_args:
-        print(f"usage: {sys.argv[0]} <saved-plan> [policy arguments...]", file=sys.stderr)
+    args = _build_parser().parse_args(argv)
+    modes = sum(x is not None for x in (args.hook, args.plan_json, args.saved_plan))
+    if modes > 1:
+        print(
+            f"usage: {sys.argv[0]} <saved-plan> | --json <plan.json> | --hook <plan|apply>",
+            file=sys.stderr,
+        )
         return 64
 
-    if raw_args[0] == "--hook":
-        if len(raw_args) < 2 or raw_args[1] not in ("plan", "apply"):
-            print(f"usage: {sys.argv[0]} --hook <plan|apply> [--root-dir <root>]", file=sys.stderr)
-            return 64
-        hook = raw_args[1]
-        policy_root_dir = os.environ.get("TOFU_PLAN_CHDIR") or None
-        if len(raw_args) == 4 and raw_args[2] == "--root-dir":
-            policy_root_dir = raw_args[3]
-        elif len(raw_args) != 2:
-            print(f"usage: {sys.argv[0]} --hook <plan|apply> [--root-dir <root>]", file=sys.stderr)
+    if args.hook:
+        if any(
+            x is not None
+            for x in (args.allow_change_file, args.approve_deletion_file, args.saved_plan_sha256, args.plan_root)
+        ):
+            print(
+                f"usage: {sys.argv[0]} --hook <plan|apply> [--root-dir <root>]",
+                file=sys.stderr,
+            )
             return 64
         plan_file_env = os.environ.get("HOME_LAB_PLAN_FILE", "").strip()
         if not plan_file_env:
-            if hook == "plan":
+            if args.hook == "plan":
                 return 0
             print(
                 "DENY: terragrunt apply requires HOME_LAB_PLAN_FILE pointing to an inspected saved plan",
@@ -111,21 +303,35 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         plan_path = Path(plan_file_env).resolve()
-        if hook == "apply" and not plan_path.is_file():
-            print(
-                f"DENY: saved plan file does not exist: {plan_path}",
-                file=sys.stderr,
-            )
+        if args.hook == "apply" and not plan_path.is_file():
+            print(f"DENY: saved plan file does not exist: {plan_path}", file=sys.stderr)
             return 1
+        policy_root_dir = args.root_dir or os.environ.get("TOFU_PLAN_CHDIR") or None
         root_dir = Path(policy_root_dir).resolve() if policy_root_dir else Path.cwd().resolve()
-        extra_args = _hook_policy_args(root_dir, dict(os.environ))
-        # Terragrunt runs hooks inside the initialized cache directory where .terraform lives;
-        # omit -chdir so tofu show uses that working directory while policy_root_dir identifies the root.
-        return _inspect_saved_plan(plan_path, None, extra_args, policy_root_dir=str(root_dir))
+        hook_args = _hook_policy_args(root_dir, dict(os.environ))
+        return _inspect_saved_plan(plan_path, None, hook_args, policy_root_dir=str(root_dir))
 
-    plan_path = Path(raw_args[0]).resolve()
-    tofu_chdir = os.environ.get("TOFU_PLAN_CHDIR") or None
-    return _inspect_saved_plan(plan_path, tofu_chdir, raw_args[1:])
+    if args.plan_json is not None:
+        try:
+            plan_text = args.plan_json.read_text()
+        except OSError as error:
+            print(f"DENY: unable to read plan JSON: {error}", file=sys.stderr)
+            return 1
+        return _emit(
+            inspect_plan_text(
+                plan_text,
+                plan_root=args.plan_root or "unknown",
+                saved_plan_sha256=args.saved_plan_sha256,
+                allow_change_file=args.allow_change_file,
+                approve_deletion_file=args.approve_deletion_file,
+            )
+        )
+
+    if args.saved_plan is None:
+        print(f"usage: {sys.argv[0]} <saved-plan> | --json <plan.json> | --hook <plan|apply>", file=sys.stderr)
+        return 64
+
+    return _inspect_saved_plan(args.saved_plan.resolve(), os.environ.get("TOFU_PLAN_CHDIR") or None, args)
 
 
 if __name__ == "__main__":

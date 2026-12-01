@@ -2,78 +2,32 @@ package policy.envelopes
 
 # Extract resource envelopes from OpenTofu plan JSON without walking arbitrary
 # payload fields (outputs, expressions, change.before/after) that may resemble
-# resource objects.
+# resource objects. Valid paths under root_module consist only of
+# ["child_modules", <number>] and ["module_calls", <string>, "module"] steps.
 
-valid_module_calls_only(seg) if {
-	count(seg) == 0
-}
+path_token(v) := "C" if {
+	v == "child_modules"
+} else := "M" if {
+	v == "module_calls"
+} else := "D" if {
+	v == "module"
+} else := "N" if {
+	is_number(v)
+} else := "S" if {
+	is_string(v)
+} else := "X"
 
-valid_module_calls_only(seg) if {
-	count(seg) > 0
-	(count(seg) % 3) == 0
-	every idx in numbers.range(0, count(seg) - 1) {
-		valid_mc_pos(seg, idx)
-	}
-}
-
-valid_mc_pos(seg, idx) if {
-	(idx % 3) == 0
-	seg[idx] == "module_calls"
-}
-
-valid_mc_pos(seg, idx) if {
-	(idx % 3) == 1
-	is_string(seg[idx])
-}
-
-valid_mc_pos(seg, idx) if {
-	(idx % 3) == 2
-	seg[idx] == "module"
-}
-
-# Exact, non-recursive validation of a path from root_module to a nested module.
 is_module_path(path) if {
-	num_indices := [i | some i, v in path; is_number(v)]
-	valid_segments(path, num_indices)
-}
-
-valid_segments(path, num_indices) if {
-	count(num_indices) == 0
-	valid_module_calls_only(path)
-}
-
-valid_segments(path, num_indices) if {
-	count(num_indices) > 0
-	every pos in numbers.range(0, count(num_indices) - 1) {
-		start := segment_start(num_indices, pos)
-		end := num_indices[pos]
-		end > start
-		path[end - 1] == "child_modules"
-		valid_module_calls_only(array.slice(path, start, end - 1))
-	}
-	tail_start := num_indices[count(num_indices) - 1] + 1
-	valid_module_calls_only(array.slice(path, tail_start, count(path)))
-}
-
-segment_start(_, 0) := 0
-
-segment_start(num_indices, pos) := num_indices[pos - 1] + 1 if {
-	pos > 0
+	regex.match("^(CN|M[CMDS]D)*$", concat("", [path_token(v) | some v in path]))
 }
 
 format_module_location(base, path) := base if {
 	count(path) == 0
-}
-
-format_module_location(base, path) := loc if {
-	count(path) > 0
-	parts := [part |
-		some i, v in path
-		part := module_loc_part(path, i, v)
-		part != ""
-	]
-	loc := concat("/", array.concat([base], parts))
-}
+} else := concat("/", array.concat([base], [part |
+	some i, v in path
+	part := module_loc_part(path, i, v)
+	part != ""
+]))
 
 module_loc_part(path, i, v) := sprintf("child_modules/%d", [v]) if {
 	is_number(v)
