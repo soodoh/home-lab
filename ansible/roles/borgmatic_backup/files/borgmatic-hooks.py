@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Minimal Borgmatic pre/post export hooks for docker-host.
 
-Handles only what Borgmatic's native SQLite/file backup cannot do directly:
-- Authentik, BookOrbit, Uchiyomi, and Uchiyomi-X PostgreSQL dumps (uncompressed for Borg dedup)
+Handles only what Borgmatic's native SQLite/PostgreSQL/file backup cannot do directly:
 - Omada online MongoDB dump via pinned local mongo tools container
 - Suwayomi (uchiyomi-engine / uchiyomi-x-engine) on-demand GraphQL backup exports
 - Mosquitto SIGUSR1 persistence flush
@@ -181,22 +180,6 @@ def _dump_to_file(argv: list[str], target: Path, reason: str) -> int:
     return size
 
 
-def _dump_postgres(container: str, target: Path) -> int:
-    return _dump_to_file(
-        [DOCKER_BIN, "exec", container, "sh", "-ec", 'exec pg_dump -Fc -Z0 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
-        target,
-        f"empty_postgres_dump:{container}",
-    )
-
-
-def _dump_uchiyomi_postgres(container: str, target: Path) -> int:
-    return _dump_to_file(
-        [DOCKER_BIN, "exec", "--user", "node", container, "pg_dump", "-Fc", "-Z0", "-h", "/run/postgresql", "-U", "yomi", "yomi"],
-        target,
-        f"empty_postgres_dump:{container}",
-    )
-
-
 def _dump_omada_mongodb(image: str, target: Path) -> int:
     return _dump_to_file(
         [
@@ -368,10 +351,6 @@ def prepare(args: argparse.Namespace) -> None:
 
     try:
         exports: dict[str, int] = {}
-        exports["databases/authentik.dump"] = _dump_postgres("authentik-postgres", EXPORTS_DIR / "databases/authentik.dump")
-        exports["databases/bookorbit.dump"] = _dump_postgres("bookorbit-db", EXPORTS_DIR / "databases/bookorbit.dump")
-        exports["databases/uchiyomi.dump"] = _dump_uchiyomi_postgres("uchiyomi", EXPORTS_DIR / "databases/uchiyomi.dump")
-        exports["databases/uchiyomi-x.dump"] = _dump_uchiyomi_postgres("uchiyomi-x", EXPORTS_DIR / "databases/uchiyomi-x.dump")
         exports["databases/omada.mongo.archive"] = _dump_omada_mongodb(
             args.omada_mongodump_image, EXPORTS_DIR / "databases/omada.mongo.archive"
         )
