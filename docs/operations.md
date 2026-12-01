@@ -1075,14 +1075,15 @@ verified local `games` Borg repository to Proton Drive via `rclone`, and
 
 All services except Nextcloud remain online during capture:
 
-- **SQLite databases** (Vaultwarden, OpenFit, Home Assistant, Zigbee/ZHA,
-  Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
-  Shelfmark, Jellyfin) are captured online via Borgmatic's native
-  `sqlite_databases` hook while their live `.db*` files are excluded from raw
-  directory scans.
-- **Database and application exports** handled by `borgmatic-hooks`
+- **PostgreSQL and SQLite databases** are captured online via Borgmatic's native
+  hooks: `postgresql_databases` streams uncompressed custom-format `pg_dump`
+  exports via `docker exec` for Authentik, BookOrbit, Uchiyomi, and Uchiyomi-X
+  straight into Borg named pipes, and `sqlite_databases` captures Vaultwarden,
+  OpenFit, Home Assistant, Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd,
+  Frigate, Karaoke Eternal, Shelfmark, and Jellyfin while their live `.db*`
+  files are excluded from raw directory scans.
+- **Remaining application exports** handled by `borgmatic-hooks`
   (`before_everything` / `after_everything`) stage into `/var/lib/borgmatic/exports`:
-  - Authentik, BookOrbit, Uchiyomi, and Uchiyomi-X PostgreSQL logical dumps;
   - Omada online MongoDB dump via a pinned local `mongo` tools container;
   - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups;
   - Mosquitto `SIGUSR1` persistence flush;
@@ -1236,7 +1237,7 @@ Two primitives coordinate host mutations under `/var/lib/home-lab/` (`0700`, `ro
 
 - `/var/lib/home-lab/host.lock`: kernel `flock` file for live mutual exclusion
   across systemd units (`home-lab-borgmatic-daily.service`,
-  `home-lab-docker-image-prune.service`), `vfio-recover.py`, and `apply_lock`.
+  `home-lab-docker-image-prune.service`) and `apply_lock`.
   Kernel locks release automatically on process exit or reboot.
 - `/var/lib/home-lab/apply.lock`: single regular `0600` latch file created
   atomically (`O_CREAT|O_EXCL`) by `apply_lock` during mutating Ansible plays

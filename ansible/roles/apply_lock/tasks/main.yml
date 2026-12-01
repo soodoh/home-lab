@@ -67,8 +67,6 @@
       become: true
       changed_when: false
 
-    # Transition guard inside the same flock critical section refuses retained legacy
-    # locks or active legacy flocks; remove check_legacy once both hosts are cut over.
     - name: Atomically acquire the single-file production apply lock
       ansible.builtin.command:
         argv:
@@ -86,24 +84,6 @@
             controller=$2
             operation=$3
             started=$4
-            check_legacy=$5
-            if test "$check_legacy" = "1"; then
-              for legacy in \
-                /var/lib/iac-ansible-production.lock \
-                /var/lib/home-lab/reconciliation/apply.lock \
-                /var/lib/home-lab/reconciliation/owner.lock \
-                /var/lib/home-lab/reconciliation/nix.lock; do
-                test ! -e "$legacy" && test ! -L "$legacy"
-              done
-              if test -f /run/lock/home-lab-backup.lock && test ! -L /run/lock/home-lab-backup.lock; then
-                exec 8</run/lock/home-lab-backup.lock
-                /usr/bin/flock --exclusive --nonblock 8
-              fi
-              if test -f /var/lib/home-lab/reconciliation/operation.lock && test ! -L /var/lib/home-lab/reconciliation/operation.lock; then
-                exec 9</var/lib/home-lab/reconciliation/operation.lock
-                /usr/bin/flock --exclusive --nonblock 9
-              fi
-            fi
             test ! -e "$lock" && test ! -L "$lock"
             tmp=$(/usr/bin/mktemp "${lock}.acquiring.XXXXXXXXXX")
             trap '/usr/bin/rm -f -- "$tmp"' EXIT HUP INT TERM
@@ -116,7 +96,6 @@
           - "{{ ansible_user | default('unknown') }}"
           - "{{ apply_lock_operation | default(iac_apply_tag | default('unspecified')) }}"
           - "{{ ansible_facts['date_time']['iso8601'] }}"
-          - "{{ '1' if apply_lock_path == '/var/lib/home-lab/apply.lock' else '0' }}"
       become: true
       changed_when: false
 

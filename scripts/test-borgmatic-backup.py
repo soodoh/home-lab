@@ -91,20 +91,6 @@ if args[:3] == ["kill", "--signal", "USR1"] and args[3] == "mosquitto":
     tmp.write_bytes(b"flushed-mqtt-data")
     os.replace(tmp, p)
     sys.exit(0)
-if args[:2] == ["exec", "authentik-postgres"]:
-    assert "-Z0" in args[-1]
-    sys.stdout.buffer.write(b"PGDMP-authentik")
-    sys.exit(0)
-if args[:2] == ["exec", "bookorbit-db"]:
-    assert "-Z0" in args[-1]
-    sys.stdout.buffer.write(b"PGDMP-bookorbit")
-    sys.exit(0)
-if args[:4] == ["exec", "--user", "node", "uchiyomi"] and "pg_dump" in args:
-    sys.stdout.buffer.write(b"PGDMP-uchiyomi")
-    sys.exit(0)
-if args[:4] == ["exec", "--user", "node", "uchiyomi-x"] and "pg_dump" in args:
-    sys.stdout.buffer.write(b"PGDMP-uchiyomi-x")
-    sys.exit(0)
 if args[:1] == ["run"] and "--entrypoint" in args and "mongodump" in args:
     assert "--pull=never" in args
     assert "container:omada" in args
@@ -180,10 +166,6 @@ sys.exit(1)
                 )
                 self.assertEqual(prep.returncode, 0, prep.stderr)
                 self.assertTrue((state_dir / "nextcloud-maintenance.active").is_file())
-                self.assertEqual((exports_dir / "databases/authentik.dump").read_bytes(), b"PGDMP-authentik")
-                self.assertEqual((exports_dir / "databases/bookorbit.dump").read_bytes(), b"PGDMP-bookorbit")
-                self.assertEqual((exports_dir / "databases/uchiyomi.dump").read_bytes(), b"PGDMP-uchiyomi")
-                self.assertEqual((exports_dir / "databases/uchiyomi-x.dump").read_bytes(), b"PGDMP-uchiyomi-x")
                 self.assertEqual((exports_dir / "databases/omada.mongo.archive").read_bytes(), b"MONGODUMP-omada")
                 self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
                 self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
@@ -193,7 +175,7 @@ sys.exit(1)
                 self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
                 manifest = json.loads((exports_dir / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(manifest["compose_artifact_sha256"], "a" * 64)
-                self.assertEqual(len(manifest["exports"]), 9)
+                self.assertEqual(len(manifest["exports"]), 5)
 
                 # Cleanup turns off maintenance mode and removes exports cleanly (and is idempotent)
                 clean = subprocess.run(
@@ -410,9 +392,12 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                 str(nfs_repo): (now - timedelta(hours=6)).isoformat(),
             }
             fake_borg = tmp / "borg"
+            captured_env = tmp / "borg-env.json"
             fake_borg.write_text(
                 f"""#!{sys.executable}
-import json, sys
+import json, os, sys
+from pathlib import Path
+Path({str(captured_env)!r}).write_text(json.dumps({{"HOME": os.environ.get("HOME"), "BORG_BASE_DIR": os.environ.get("BORG_BASE_DIR")}}))
 repo = sys.argv[-1]
 times = {archive_times!r}
 print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]}}]}}))
@@ -445,9 +430,18 @@ print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]
             self.assertNotEqual(strict.returncode, 0)
             self.assertIn("games:archive_stale", json.loads(strict.stdout)["failures"])
 
-            routine = subprocess.run([*common, "--admission", "routine"], capture_output=True, text=True, check=False)
+            routine = subprocess.run(
+                [*common, "--admission", "routine"],
+                env={**os.environ, "HOME": str(tmp / "runtime-home"), "BORG_BASE_DIR": str(tmp / "borg-cache")},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(routine.returncode, 0, routine.stdout)
             self.assertEqual(json.loads(routine.stdout)["status"], "ok")
+            observed_env = json.loads(captured_env.read_text(encoding="utf-8"))
+            self.assertEqual(observed_env["HOME"], str(tmp / "runtime-home"))
+            self.assertEqual(observed_env["BORG_BASE_DIR"], str(tmp / "borg-cache"))
 
             # Missing Proton stamp fails unless --skip-proton is set
             proton_sync.unlink()
@@ -476,6 +470,13 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(cfg["keep_weekly"], 5)
         self.assertEqual(cfg["keep_monthly"], 12)
         self.assertEqual([r["label"] for r in cfg["repositories"]], ["games", "nfs"])
+        pg_dbs = cfg["postgresql_databases"]
+        self.assertEqual(len(pg_dbs), 4)
+        self.assertEqual(
+            [(db.get("hostname", "localhost"), db["name"]) for db in pg_dbs],
+            [("localhost", "authentik"), ("localhost", "bookorbit"), ("uchiyomi", "yomi"), ("uchiyomi-x", "yomi")],
+        )
+        self.assertTrue(all(db["format"] == "custom" and db["compression"] == 0 for db in pg_dbs))
         self.assertEqual(len(cfg["sqlite_databases"]), 15)
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])

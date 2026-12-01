@@ -8,7 +8,6 @@ borgmatic_backup_packages:
 borgmatic_backup_config_path: /etc/borgmatic/config.yaml
 borgmatic_backup_passphrase_dir: /etc/home-lab/borg
 borgmatic_backup_passphrase_path: /etc/home-lab/borg/passphrase
-borgmatic_backup_legacy_passphrase_source: /etc/home-lab/restic/credentials/local-password
 
 borgmatic_backup_libexec_dir: /usr/local/libexec/home-lab
 borgmatic_backup_state_dir: /var/lib/borgmatic
