@@ -98,7 +98,7 @@ credentials and encrypted bundles live outside Git.
   is ignored by OpenTofu and independently enforced by the host observer. Ansible
   is never a second firewall writer.
 - Data recovery stages into a new private directory before any production decision.
-- External Nextcloud user data is outside the managed Restic recovery group and must
+- External Nextcloud user data is outside the managed Borgmatic recovery group and must
   be handled independently.
 - Host-side autonomous rollback may outlive a controller only where loss of
   connectivity could otherwise strand the host.

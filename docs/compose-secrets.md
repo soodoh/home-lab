@@ -220,7 +220,7 @@ These are not included as additional passwords/API keys in the count:
   separate owners. This inventory does not imply those systems are secret-free.
 - MyAnonamouse sessions are not stored in SOPS or converged by Compose/OpenTofu.
   Mousehole (`https://mousehole.ts.diloreto.com`) and Prowlarr each maintain a
-  separate UI-managed MAM session persisted in Restic-backed state
+  separate UI-managed MAM session persisted in Borgmatic-backed state
   (`/srv/home-lab-state/mousehole-data` and `/srv/home-lab-state/prowlarr-data`);
   see [MAM sessions](operations.md#mam-sessions-mousehole-and-prowlarr).
 - The previous whole-source dotenv export also included SOPS keys **not injected by Compose**:
@@ -269,8 +269,8 @@ These are not included as additional passwords/API keys in the count:
    Compose handles image/model/environment changes with `recreate: auto`.
    Approval must cover affected consumers and any native dependency recreation,
    not an unconditional project-wide restart.
-5. **Resolve recovery before removing dotenv copies.** The current Restic
-   files-from list and recovery `common_paths` now declare both `production.env`
+5. **Resolve recovery before removing dotenv copies.** The Borgmatic
+   `source_directories` list now declares both `production.env`
    and `/etc/docker-compose/credentials`. Recyclarr's read-only `secrets.yml` is
    backed up at its host credential-file source, not its container target.
    Qualify a fresh complete backup chain and private restore after activation;

@@ -308,7 +308,7 @@ handshake, so a private hostname or relay authentication alone is insufficient.
 
 ## Recovery material
 
-Restic passwords, Proton credentials, age identities and encrypted recovery bundles
+Borg passphrases, Proton credentials, age identities and encrypted recovery bundles
 belong in independent protected storage. Bundle metadata contains only identities
 freshly observed from the selected live repository chain. It does not contain or
 hash historical Git receipts.
