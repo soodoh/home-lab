@@ -59,13 +59,6 @@ class DeploymentInterfaces(unittest.TestCase):
             shutil.copytree(ROOT / "ansible/roles" / name, self.roles / name)
         for name in ("observe", "credentials", "runtime-paths", "stage-source"):
             self.put(self.roles / f"compose_native/tasks/{name}.yml", [])
-        publication = self.roles / "compose_native/tasks/publish.yml"
-        tasks = yaml.safe_load(publication.read_text())
-        for task in tasks:
-            directory = task.get("ansible.builtin.file", {})
-            if directory.get("path") == "/srv/home-lab-state/cli-proxy-api/auths":
-                directory["path"] = str(self.work / "synthetic-auths")
-        self.put(publication, tasks)
         self.put(self.roles / "compose_native/tasks/deploy.yml", [
             {"name": "Simulate a refused application mutation", "ansible.builtin.fail": {
                 "msg": "synthetic mutation refusal"}, "when": "fixture_fail_mutation | default(false)"},

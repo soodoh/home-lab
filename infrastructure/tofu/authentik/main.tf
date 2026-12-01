@@ -15,7 +15,6 @@ locals {
   existing_application_policy_bindings = { for key, value in local.application_policy_bindings : key => value if value.pk != null }
   authenticator_validate_stages        = var.authentik_enable_management ? local.desired.authenticatorValidateStages : {}
   certificates                         = var.authentik_enable_management ? local.desired.certificates : {}
-  custom_blueprints                    = var.authentik_enable_management ? local.desired.customBlueprints : {}
   custom_flows                         = var.authentik_enable_management ? local.desired.customFlows : {}
   existing_custom_flows                = { for key, value in local.custom_flows : key => value if value.import_existing }
   flow_stage_bindings                  = var.authentik_enable_management ? local.desired.flowStageBindings : {}
@@ -46,10 +45,9 @@ check "desired_inventory" {
   assert {
     condition = (
       local.desired.schemaVersion == 6 &&
-      length(local.desired.applications) > 0 &&
-      (!var.authentik_enable_management || length(local.desired.retainedOAuthProviders) == 0)
+      length(local.desired.applications) > 0
     )
-    error_message = "The enabled Authentik inventory must use the reviewed schema with non-empty applications and no retained orphaned OAuth providers."
+    error_message = "The Authentik inventory must use the reviewed schema with non-empty applications."
   }
 }
 
@@ -512,23 +510,6 @@ resource "authentik_flow_stage_binding" "custom" {
   invalid_response_action = each.value.invalid_response_action
   policy_engine_mode      = each.value.policy_engine_mode
   re_evaluate_policies    = each.value.re_evaluate_policies
-}
-
-# Use database-backed blueprints only for custom configuration that has no
-# typed provider resource. A blueprint must never overlap the resources above.
-resource "authentik_blueprint" "custom" {
-  for_each = local.custom_blueprints
-
-  name    = each.value.name
-  content = file("${path.module}/${each.value.content_file}")
-  context = jsonencode(each.value.context)
-  enabled = each.value.enabled
-}
-
-output "jellyfin_ldap_bind_password" {
-  description = "Generated Authentik app password used only by Jellyfin for LDAP directory searches."
-  value       = var.authentik_enable_management ? try(local.client_secrets.ldap.bind_password, null) : null
-  sensitive   = true
 }
 
 output "jellyfin_ldap_outpost_id" {

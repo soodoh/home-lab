@@ -29,10 +29,8 @@ compose_native_sops_file: "{{ compose_native_controller_root }}/secrets/producti
 compose_native_authentik_sops_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 compose_native_authentik_desired_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/desired.json"
 compose_native_cli_proxy_sops_file: "{{ compose_native_controller_root }}/secrets/cli-proxy-api.sops.yaml"
-compose_native_cli_proxy_config_path: /etc/docker-compose/credentials/cli-proxy-api-config.yaml
 compose_native_sops_binary: sops
 compose_native_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
-compose_native_secret_files: []
 # Existing paths must already have this identity; never repair unknown app state.
 compose_native_runtime_paths:
   - {path: /srv/home-lab-state/bookorbit-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
@@ -60,8 +58,7 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/traefik-data, kind: directory, uid: 0, gid: 0, mode: '0700', observe_when: traefik}
   - {path: /srv/home-lab-state/traefik-tailnet-data, kind: directory, uid: 0, gid: 0, mode: '0700', observe_when: traefik_tailnet}
   - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik}
-  - {path: /srv/home-lab-state/traefik-tailnet-data/acme-staging.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik_tailnet}
-  - {path: /srv/home-lab-state/traefik-tailnet-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik_tailnet_prod}
+  - {path: /srv/home-lab-state/traefik-tailnet-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik_tailnet}
 compose_native_credentials: "{{ lookup('ansible.builtin.file', compose_native_controller_root ~ '/services/credentials.json') | from_json }}"
 compose_native_source_paths:
   - docker-compose.yml

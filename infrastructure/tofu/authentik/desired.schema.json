@@ -10,7 +10,6 @@
     "applications",
     "applicationPolicyBindings",
     "authenticatorValidateStages",
-    "customBlueprints",
     "customFlows",
     "flowStageBindings",
     "oauthProviders",
@@ -23,7 +22,6 @@
     "ldapSearchPermissions",
     "serviceApplicationBindings",
     "outposts",
-    "retainedOAuthProviders",
     "brands",
     "groups",
     "membershipSets",
@@ -211,16 +209,6 @@
         "$ref": "#/$defs/oauthProvider"
       }
     },
-    "customBlueprints": {
-      "type": "object",
-      "maxProperties": 1,
-      "propertyNames": {
-        "const": "custom-configuration"
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/customBlueprint"
-      }
-    },
     "applicationPolicyBindings": {
       "type": "object",
       "minProperties": 1,
@@ -329,15 +317,6 @@
       "maxProperties": 2,
       "additionalProperties": {
         "$ref": "#/$defs/outpost"
-      }
-    },
-    "retainedOAuthProviders": {
-      "type": "array",
-      "maxItems": 0,
-      "uniqueItems": true,
-      "items": {
-        "type": "string",
-        "pattern": "^[1-9][0-9]*$"
       }
     }
   },
@@ -1479,36 +1458,6 @@
         },
         "jwt_federation_providers": {
           "$ref": "#/$defs/numberArray"
-        }
-      }
-    },
-    "customBlueprint": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "content_file",
-        "context",
-        "enabled"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/uuid"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "content_file": {
-          "type": "string",
-          "pattern": "^blueprints/[a-z0-9][a-z0-9-]*\\.yaml$"
-        },
-        "context": {
-          "type": "object"
-        },
-        "enabled": {
-          "const": true
         }
       }
     },

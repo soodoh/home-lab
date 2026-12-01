@@ -61,12 +61,6 @@ import {
 }
 
 import {
-  for_each = var.enable_imports ? local.custom_blueprints : {}
-  to       = authentik_blueprint.custom[each.key]
-  id       = each.value.id
-}
-
-import {
   for_each = var.enable_imports ? local.existing_groups : {}
   to       = authentik_group.managed[each.key]
   id       = each.value.pk
