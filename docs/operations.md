@@ -30,7 +30,7 @@ set +a
 git status --short
 tailscale status
 python3 scripts/check-source-boundaries.py
-python3 scripts/check-compose-image-pins.py
+infrastructure/policy/test-contracts.sh
 ```
 
 A dirty checkout, failed boundary check or unreviewed lockfile change is a

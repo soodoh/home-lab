@@ -68,8 +68,8 @@ jobs:
       - name: Enforce disposable-controller boundaries
         run: python scripts/check-source-boundaries.py
 
-      - name: Validate Compose image policy
-        run: python scripts/check-compose-image-pins.py
+      - name: Validate Compose, ingress, and service contracts with Conftest
+        run: infrastructure/policy/test-contracts.sh
 
       - name: Validate Renovate configuration natively
         env:
@@ -94,7 +94,6 @@ jobs:
         run: |
           python scripts/test-borgmatic-backup.py
           python scripts/test-proxmox-reboot.py
-          python scripts/test-wolf-security.py
           python scripts/test-wolf-start.py
           python scripts/test-compose-mounts.py
           python scripts/test-qbittorrent-password.py
