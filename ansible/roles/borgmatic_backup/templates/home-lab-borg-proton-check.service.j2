@@ -38,4 +38,4 @@ InaccessiblePaths=/srv/home-lab-state /etc/docker-compose {{ borgmatic_backup_pa
 TemporaryFileSystem={{ borgmatic_backup_games_mountpoint }}:ro
 BindReadOnlyPaths={{ borgmatic_backup_games_repository_path }}
 ReadOnlyPaths={{ borgmatic_backup_state_dir }}
-ReadWritePaths={{ borgmatic_backup_proton_state_dir }} /var/lib/restic-proton
+ReadWritePaths={{ borgmatic_backup_proton_state_dir }}

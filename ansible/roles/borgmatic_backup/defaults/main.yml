@@ -31,14 +31,14 @@ borgmatic_backup_proton_check_calendar: monthly
 borgmatic_backup_lock_path: /run/lock/home-lab-backup.lock
 
 # Unprivileged Proton sync account and rclone configuration.
-borgmatic_backup_proton_user: restic-proton
-borgmatic_backup_proton_group: restic-proton
+borgmatic_backup_proton_user: proton-backup
+borgmatic_backup_proton_group: proton-backup
 borgmatic_backup_proton_uid: 60000
 borgmatic_backup_proton_gid: 60000
 borgmatic_backup_proton_rclone_bin: /usr/local/bin/rclone
-borgmatic_backup_proton_rclone_config: /var/lib/restic-proton/rclone.conf
-borgmatic_backup_proton_state_dir: /var/lib/borg-proton
-borgmatic_backup_proton_last_sync_path: /var/lib/borg-proton/last-sync.json
+borgmatic_backup_proton_state_dir: /var/lib/proton-backup
+borgmatic_backup_proton_rclone_config: /var/lib/proton-backup/rclone.conf
+borgmatic_backup_proton_last_sync_path: /var/lib/proton-backup/last-sync.json
 borgmatic_backup_proton_remote_root: "proton-backup:Backups"
 borgmatic_backup_proton_repo_subdir: home-lab-borg
 borgmatic_backup_proton_trash_subdir: home-lab-borg-trash
