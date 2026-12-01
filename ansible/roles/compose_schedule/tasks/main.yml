@@ -148,8 +148,10 @@
     - name: Install the checksum-pinned controller decryption tool
       ansible.builtin.import_tasks: sops.yml
 
-    - name: Install the checksum-pinned controller template renderer
-      ansible.builtin.import_tasks: gomplate.yml
+    - name: Remove obsolete gomplate binary from host controller bin directory
+      ansible.builtin.file:
+        path: "{{ compose_schedule_bin }}/gomplate"
+        state: absent
 
     - name: Inspect existing decryption authority without reading it
       ansible.builtin.stat:

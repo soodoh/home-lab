@@ -259,7 +259,6 @@ assert.deepEqual(miseDeps.map((dep) => dep.depName).sort(), [
   'aqua:FiloSottile/age',
   'aqua:getsops/sops',
   'aqua:gruntwork-io/terragrunt',
-  'aqua:hairyhenderson/gomplate',
   'aqua:jqlang/jq',
   'aqua:koalaman/shellcheck',
   'aqua:open-policy-agent/conftest',
@@ -293,7 +292,7 @@ for (const root of readdirSync(new URL('../infrastructure/tofu/', import.meta.ur
 
 const sopsFile = 'ansible/roles/compose_schedule/defaults/main.yml';
 const scheduleTools = customDependencies(sopsFile);
-assert.deepEqual(scheduleTools.map((dep) => dep.depName).sort(), ['getsops/sops', 'hairyhenderson/gomplate']);
+assert.deepEqual(scheduleTools.map((dep) => dep.depName).sort(), ['getsops/sops']);
 for (const dep of scheduleTools) {
   for (const type of ['minor', 'patch', 'digest', 'major']) {
     await verifyPolicy(dep, 'custom.regex', sopsFile, type, type !== 'major');

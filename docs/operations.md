@@ -39,7 +39,7 @@ refusal. Neither Ansible nor OpenTofu loads `.env` automatically. Provide
 resolved values:
 
 ```sh
-python3 scripts/check-compose-with-sops.py
+ansible-playbook -i 'localhost,' -c local ansible/playbooks/check-compose-with-sops.yml
 ```
 
 For non-AWS providers, create a **new private session directory** and destroy it

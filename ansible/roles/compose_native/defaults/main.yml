@@ -11,7 +11,10 @@ compose_native_source_archive_path: /var/lib/docker-compose/source.tar
 compose_native_source_candidate_path: /var/lib/docker-compose/source-candidate.tar
 compose_native_artifact_identity_path: /var/lib/docker-compose/current-artifact.sha256
 compose_native_runtime_env_path: /etc/docker-compose/production.env
+compose_native_runtime_env_owner: root
+compose_native_runtime_env_group: root
 compose_native_credentials_dir: /etc/docker-compose/credentials
+compose_native_credentials_env_only: false
 compose_native_apply_lock_path: /var/lib/iac-ansible-production.lock
 compose_native_post_change_capture_cutoff_path: /var/lib/borgmatic/require-post-change-capture
 compose_native_expected_service_count: 0
@@ -29,7 +32,6 @@ compose_native_authentik_desired_file: "{{ compose_native_controller_root }}/inf
 compose_native_cli_proxy_sops_file: "{{ compose_native_controller_root }}/secrets/cli-proxy-api.sops.yaml"
 compose_native_cli_proxy_config_path: /etc/docker-compose/credentials/cli-proxy-api-config.yaml
 compose_native_sops_binary: sops
-compose_native_gomplate_binary: gomplate
 compose_native_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
 compose_native_secret_files: []
 # Existing paths must already have this identity; never repair unknown app state.

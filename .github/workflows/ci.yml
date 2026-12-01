@@ -186,7 +186,6 @@ jobs:
           python scripts/controller/test-tofu-roots-runner.py
           python scripts/test-tofu-roots.py authentik
           python scripts/controller/test-authentik-secret-readability.py
-          python scripts/controller/test-compose-with-sops.py
 
       - name: Validate infrastructure policy
         run: |
@@ -219,14 +218,14 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
-      - name: Set up pinned gomplate and SOPS with mise
+      - name: Set up pinned SOPS with mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
           version: 2026.11.15
-          install_args: "--locked aqua:getsops/sops aqua:hairyhenderson/gomplate"
+          install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
         run: |
