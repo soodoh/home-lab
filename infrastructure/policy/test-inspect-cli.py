@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+from importlib.machinery import SourceFileLoader
 import importlib.util
 import json
 import os
@@ -14,10 +15,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-POLICY_PATH = Path(__file__).with_name("inspect-plan.py")
-REPO_ROOT = POLICY_PATH.parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 INSPECT_TOFU_PLAN = REPO_ROOT / "scripts" / "inspect-tofu-plan"
-SPEC = importlib.util.spec_from_file_location("inspect_plan", POLICY_PATH)
+LOADER = SourceFileLoader("inspect_tofu_plan", str(INSPECT_TOFU_PLAN))
+SPEC = importlib.util.spec_from_loader("inspect_tofu_plan", LOADER)
 assert SPEC and SPEC.loader
 POLICY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(POLICY)
@@ -53,7 +54,7 @@ class InspectCliTests(unittest.TestCase):
 
         ok = subprocess.run(
             [
-                sys.executable, str(POLICY_PATH), str(plan_path),
+                sys.executable, str(INSPECT_TOFU_PLAN), "--json", str(plan_path),
                 "--saved-plan-sha256", DIGEST, "--approve-deletion-file", str(approval_path),
             ],
             text=True, capture_output=True, check=False,
@@ -66,6 +67,15 @@ class InspectCliTests(unittest.TestCase):
             POLICY.load_private_approval(
                 link, label="deletion approval", digest=DIGEST, expected_keys=POLICY.DELETION_APPROVAL_KEYS
             )
+        hardlink = self.base / "approval-hardlink.json"
+        os.link(approval_path, hardlink)
+        try:
+            with self.assertRaisesRegex(ValueError, "single link"):
+                POLICY.load_private_approval(
+                    approval_path, label="deletion approval", digest=DIGEST, expected_keys=POLICY.DELETION_APPROVAL_KEYS
+                )
+        finally:
+            hardlink.unlink()
         with self.assertRaises(ValueError):
             POLICY.load_private_approval(
                 approval_path,
@@ -78,15 +88,14 @@ class InspectCliTests(unittest.TestCase):
         os.chmod(approval_path, 0o644)
         bad_mode = subprocess.run(
             [
-                sys.executable, str(POLICY_PATH), str(plan_path),
+                sys.executable, str(INSPECT_TOFU_PLAN), "--json", str(plan_path),
                 "--saved-plan-sha256", DIGEST, "--approve-deletion-file", str(approval_path),
             ],
             text=True, capture_output=True, check=False,
         )
         self.assertEqual(bad_mode.returncode, 1)
 
-        args = POLICY.build_parser(require_plan_json=False).parse_args([])
-        dup = POLICY.inspect_plan_text('{"resource_changes": [], "resource_changes": []}', args)
+        dup = POLICY.inspect_plan_text('{"resource_changes": [], "resource_changes": []}')
         self.assertFalse(dup.ok)
         self.assertTrue(any("duplicate JSON key" in f for f in dup.failures))
 
@@ -106,7 +115,7 @@ class InspectCliTests(unittest.TestCase):
             }],
         }))
         result = subprocess.run(
-            [sys.executable, "-B", "-E", "-s", "-S", str(POLICY_PATH), str(plan_path)],
+            [sys.executable, "-B", "-E", "-s", "-S", str(INSPECT_TOFU_PLAN), "--json", str(plan_path)],
             text=True, capture_output=True, timeout=10, check=False,
         )
         self.assertEqual(result.returncode, 1)
@@ -154,6 +163,39 @@ class InspectCliTests(unittest.TestCase):
         )
         self.assertEqual(missing.returncode, 1)
         self.assertIn("DENY: unable to read saved plan:", missing.stderr)
+
+        missing_json = subprocess.run(
+            [str(INSPECT_TOFU_PLAN), "--json", str(self.base / "missing.json")],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(missing_json.returncode, 1)
+        self.assertIn("DENY: unable to read plan JSON:", missing_json.stderr)
+        self.assertNotIn("Traceback", missing_json.stderr)
+
+        empty_json = self.base / "noop.json"
+        empty_json.write_text(json.dumps({"complete": True, "errored": False, "resource_changes": []}))
+        missing_allow = subprocess.run(
+            [
+                str(INSPECT_TOFU_PLAN), "--json", str(empty_json),
+                "--allow-change-file", str(self.base / "missing-allow.txt"),
+            ],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(missing_allow.returncode, 1)
+        self.assertIn("DENY: unable to read allow-change file:", missing_allow.stderr)
+        self.assertNotIn("Traceback", missing_allow.stderr)
+
+        conflict = subprocess.run(
+            [str(INSPECT_TOFU_PLAN), "--json", str(empty_json), str(plan_file)],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(conflict.returncode, 64)
+
+        hook_conflict = subprocess.run(
+            [str(INSPECT_TOFU_PLAN), "--hook", "plan", "--plan-root", "proxmox"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(hook_conflict.returncode, 64)
 
     def test_source_ownership_invariants(self) -> None:
         foundation = REPO_ROOT / "infrastructure" / "tofu" / "aws-foundation"

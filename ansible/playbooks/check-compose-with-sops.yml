@@ -1,0 +1,66 @@
+---
+- name: Quietly validate Compose with declared SOPS interpolation inputs
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  gather_subset: ["!all", user_id]
+  become: false
+  vars:
+    check_compose_controller_root: "{{ playbook_dir }}/../.."
+  tasks:
+    - name: Create a private workspace for temporary Compose interpolation inputs
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: home-lab-compose-validation-
+      register: check_compose_work
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Render interpolation inputs and validate Compose without printing resolved values
+      check_mode: false
+      block:
+        - name: Render validated Compose interpolation environment via compose_native
+          ansible.builtin.include_role:
+            name: compose_native
+            tasks_from: credentials
+          vars:
+            compose_native_controller_root: "{{ check_compose_controller_root }}"
+            compose_native_credentials_env_only: true
+            compose_native_runtime_env_path: "{{ check_compose_work.path }}/production.env"
+            compose_native_runtime_env_owner: "{{ ansible_facts['user_uid'] | string }}"
+            compose_native_runtime_env_group: "{{ ansible_facts['user_gid'] | string }}"
+
+        - name: Validate Compose configuration quietly without ambient secret overrides
+          ansible.builtin.command:
+            argv: >-
+              {{
+                [
+                  'env', '-i',
+                  'PATH=' ~ lookup('ansible.builtin.env', 'PATH'),
+                  'HOME=' ~ lookup('ansible.builtin.env', 'HOME'),
+                ]
+                + (['DOCKER_HOST=' ~ lookup('ansible.builtin.env', 'DOCKER_HOST')]
+                   if (lookup('ansible.builtin.env', 'DOCKER_HOST') | length > 0) else [])
+                + (['DOCKER_CONFIG=' ~ lookup('ansible.builtin.env', 'DOCKER_CONFIG')]
+                   if (lookup('ansible.builtin.env', 'DOCKER_CONFIG') | length > 0) else [])
+                + [
+                  'docker', 'compose',
+                  '--env-file', check_compose_work.path ~ '/production.env',
+                  'config', '--quiet',
+                ]
+              }}
+            chdir: "{{ check_compose_controller_root }}"
+          changed_when: false
+          no_log: true
+
+        - name: Report valid Compose configuration
+          ansible.builtin.debug:
+            msg: compose_configuration=valid
+      always:
+        - name: Remove temporary Compose interpolation workspace
+          ansible.builtin.file:
+            path: "{{ check_compose_work.path }}"
+            state: absent
+          changed_when: false
+          no_log: true

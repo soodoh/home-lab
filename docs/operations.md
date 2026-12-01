@@ -30,7 +30,7 @@ set +a
 git status --short
 tailscale status
 python3 scripts/check-source-boundaries.py
-python3 scripts/check-compose-image-pins.py
+infrastructure/policy/test-contracts.sh
 ```
 
 A dirty checkout, failed boundary check or unreviewed lockfile change is a
@@ -39,26 +39,23 @@ refusal. Neither Ansible nor OpenTofu loads `.env` automatically. Provide
 resolved values:
 
 ```sh
-python3 scripts/check-compose-with-sops.py
+ansible-playbook -i 'localhost,' -c local ansible/playbooks/check-compose-with-sops.yml
 ```
 
-For non-AWS providers, create a **new private session directory** and destroy it
-at the end of this run. `scripts/provider-preflight credentials` refuses
-reused or durable targets. Do not carry its credential files between sessions:
+For non-AWS providers, keep a **new private workspace** outside Git for saved
+plans, exports and deletion approvals, and destroy it at the end of the run.
+Load only the capability-specific provider credentials needed for the current
+phase (plan vs apply) into your private shell environment; never write plaintext
+credential files to disk or carry session artifacts between runs:
 
 ```sh
 umask 077
-provider_session=$(mktemp -d "${TMPDIR:-/tmp}/home-lab-provider.XXXXXXXX")
-chmod 0700 "$provider_session"
-trap 'rm -rf "$provider_session"' EXIT
-export HOME_LAB_PROVIDER_SESSION_DIR=$provider_session
-scripts/provider-preflight credentials
-unset AUTHENTIK_PLAN_TOKEN AUTHENTIK_APPLY_TOKEN \
-  TAILSCALE_PLAN_ID TAILSCALE_PLAN_SECRET TAILSCALE_APPLY_ID TAILSCALE_APPLY_SECRET \
-  OMADA_PLAN_USERNAME OMADA_PLAN_PASSWORD OMADA_APPLY_USERNAME OMADA_APPLY_PASSWORD
+work=$(mktemp -d "${TMPDIR:-/tmp}/home-lab-provider.XXXXXXXX")
+chmod 0700 "$work"
+trap 'rm -rf "$work"' EXIT
 ```
 
-Protect the session directory and its saved plans, exports and approvals; never
+Protect the workspace and its saved plans, exports and approvals; never
 print decrypted SOPS, resolved Compose, provider state or plan JSON. Run the
 native validators applicable to changed files (see [README](../README.md) and
 CI). When reviewing a provider version/lock update, include both the Linux CI
@@ -148,7 +145,7 @@ providers. Installing or refreshing the host controller still requires separate
 review and approval even when its source pins automerge. The SOPS release tag
 and Linux amd64 SHA-256 in `ansible/roles/compose_schedule/defaults/main.yml`
 must stay adjacent and download-time checksum verification remains mandatory.
-Restic/rclone host pins remain coordinated manual changes, not independent Renovate
+Borgmatic/Borg/rclone host packages remain coordinated manual changes, not independent Renovate
 updates. Tooling/provider pins are outside the admitted application archive, but
 a merged revision whose exact main-push CI is incomplete or unsuccessful makes
 that daily deployment skip; the scheduler never falls back to an older green
@@ -189,16 +186,12 @@ without blocking work. Missing, stale or unverifiable replicas (including an
 inaccessible inventory, wrong identity or ambiguous ancestry) fail closed.
 
 For routine observation use
-`ansible-playbook ansible/playbooks/observe-backups.yml -e restic_backup_admission=routine`.
+`ansible-playbook ansible/playbooks/observe-backups.yml -e borgmatic_backup_observe_admission=routine`.
 Writer exclusion, interruption journals, unknown ownership, tool identities,
-policy/scope and freshness checks remain blockers in both modes. Convergence
-revalidates admission under the exact acquired production owner; that exception
-never admits another owner's lock. A fresh observation is current-run input,
-not standing approval. A successful strict operation publishes the post-change
-capture cutoff before releasing its exact acquired owner, even if no changes
-were reported. Routine admission then requires a newer complete local capture.
-Matching copies prove coverage of a capture, not of subsequent application writes.
-Git revert restores configuration,
+policy/scope and freshness checks remain blockers in both modes. Convergence revalidates backup admission while holding the production apply
+lock; that exception never admits another owner's lock. A fresh observation is
+current-run input, not standing approval. Matching copies prove coverage of a
+capture, not of subsequent application writes. Git revert restores configuration,
 **not data**.
 
 Unknown locks, interruption journals, mounts, keys, owners, service counts or
@@ -248,15 +241,17 @@ Pass an optional deletion approval file to Terragrunt hooks via
 Rego policies over stdin) remains supported.
 
 Use only a currently reviewed allowlist, never a standing migration waiver.
-An ordinary allowlist does **not** authorize deletion. For Omada, compare a
-fresh private export made with `scripts/provider-preflight omada` against every
-identity in the reviewed `desired.json`. Supply `TF_VAR_omada_export_path` as an
-unused path in the private session directory. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
+An ordinary allowlist does **not** authorize deletion. For Omada, Terragrunt's
+`export_omada_state` `before_hook` runs `scripts/export-omada-state.py --domain-file ...`
+before `plan` when `TF_VAR_omada_enable_management=true` (always toggle via
+`TF_VAR_*`, not `-var`, so Terragrunt hooks stay active), writing a fresh
+private export to `TF_VAR_omada_export_path` (an absolute path inside your private
+workspace outside Git) and comparing every identity against `desired.json`. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
 groups and gateway; its settings are not desired state. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
 not a reason to copy live settings into Git. For Proxmox, the host observer must
-compare live disk/USB topology, sealed host expectations and
+compare live disk/USB/ZFS topology against
 [`expected-hardware.json`](../infrastructure/tofu/proxmox/expected-hardware.json)
 before plan/apply; reobserve after topology changes. For ordinary snippet plans
 and after any snippet apply, also run
@@ -402,14 +397,14 @@ ACLs when their objects disappear; those are not active grants or tracked state.
 Plan only after the owner has admitted the Git permissions profile. An Authentik
 view-only identity does not receive OAuth secrets, so a secret plan would otherwise
 propose false updates even if the encrypted value is already live. Protect the
-plan token as a mutating credential. `scripts/provider-preflight authentik` checks all existing managed
-OAuth secret reads and every owned signing-certificate private-key read without
-printing their values; it refuses a masked or inaccessible identity. It also
-checks live login-stage binding values that the pinned provider cannot read back.
-Run it in a
-private provider session, with unused output paths supplied as
-`TF_VAR_authentik_client_secrets_path` and `TF_VAR_authentik_signing_keys_path`.
-It prepares both encrypted authorities; use the same SOPS revision for the saved
+plan token as a mutating credential. `infrastructure/tofu/authentik/terragrunt.hcl`
+decrypts `client-secrets.sops.json` and `signing-keys.sops.json` in memory via
+Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk) and runs
+`scripts/check-authentik-secret-readability.py` in a `before_hook` before `plan`/`apply`
+to verify all existing managed OAuth secret reads, every owned signing-certificate
+private-key read, and live login-stage binding values that the pinned provider
+cannot read back. Supply `SOPS_AGE_KEY_FILE`, `AUTHENTIK_URL`, and `AUTHENTIK_TOKEN`
+in your private session; use the same SOPS revision for the saved
 plan and any consumer update. [Authentik ownership](authentik-ownership.md) defines
 membership, shared stages, system defaults and the certificate-discovery boundary. The apply token remains separate. Vaultwarden's
 protected client-secret file and Home Assistant's existing `!secret` entry derive
@@ -705,7 +700,7 @@ cooldown to obtain a passing check.
 
 Mousehole (`https://mousehole.ts.diloreto.com`, tailnet-only behind Authentik
 `App Operators` SSO) and Prowlarr each own a **separate** UI-managed MAM session
-persisted in Restic-backed state (`/srv/home-lab-state/mousehole-data` and
+persisted in Borgmatic-backed state (`/srv/home-lab-state/mousehole-data` and
 `/srv/home-lab-state/prowlarr-data`). Neither session is stored in SOPS or
 converged by OpenTofu/Ansible.
 
@@ -802,12 +797,12 @@ On failure, inspect the retained production lock and root-only
 rollback from a Git revert. A fresh backup is needed before claiming the changed
 application settings are backed up.
 
-`configure-backups.yml` is a narrower existing-host interface: it validates
-adopted files and journal under production/backup ownership, then converges
-reviewed policy and runners without bootstrapping repositories or running a
-backup. [`policy.json`](../services/data/restic/policy.json), native Restic
-files-from/excludes and systemd units define recurring behavior; the runner is
-only the writer-consistency adapter. `deploy-compose.yml` is a narrower
+`configure-backups.yml` is a narrower existing-host interface: it converges
+Borgmatic packages, configuration, hooks, Proton sync, and systemd timers under
+production ownership without running a backup.
+[`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
+and the Borgmatic systemd units define recurring capture, pruning, integrity
+checks, and offsite mirroring. `deploy-compose.yml` is a narrower
 Compose-only interface requiring `compose_native_apply_confirmed=true`. Prefer
 it for an independently reviewed service upgrade; use `site.yml` for full host
 convergence. The default change class is `data` (strict admission). Selecting
@@ -856,12 +851,14 @@ not qualify a real Moonlight audio/video/input session.
 
 `home-lab-docker-image-prune.timer` runs weekly on Sunday at 04:00 host-local
 Pacific time, with up to 30 minutes of randomized delay and persistent catch-up.
-Under the production and backup locks, it delegates to native
-`docker image prune --all --force`: all images unreferenced by any container
-are eligible, regardless of age. If an active backup holds the backup lock,
-pruning defers cleanly (`docker_image_prune=deferred reason=backup_lock_active`)
-without acquiring production ownership; a missing backup lock or an existing
-production or reconciliation lock still fails closed with an explicit refusal. Containers, volumes and build cache are not
+The systemd unit guards against active or failed applies via
+`ConditionPathExists=!/var/lib/home-lab/apply.lock` and coordinates with live
+backups via `flock --exclusive --nonblock --conflict-exit-code 0 /var/lib/home-lab/host.lock`
+before running native `docker image prune --all --force`: all images
+unreferenced by any container are eligible, regardless of age. If an active
+backup holds `/var/lib/home-lab/host.lock`, pruning defers cleanly with exit 0;
+if `/var/lib/home-lab/apply.lock` exists, systemd skips the unit without
+touching the lock. Containers, volumes and build cache are not
 pruned. Missing deployment images are pulled by digest from their registry;
 unused images are not a rollback archive. Registry availability is required
 for a cache miss, and restoring an older image does not restore application data.
@@ -939,9 +936,9 @@ the exact validated scheduled owner receives the narrow running-timer exception.
 The existing daily timer's `Persistent=false` remains unchanged; the independent
 replication timer is persistent. Admission does not require current-boot trigger
 or job timestamps: reboot clears them, and this nonpersistent daily timer has no
-durable trigger stamp. Completed Restic snapshots supply durable daily-scope and
-freshness evidence, with the current-policy/artifact, owner and replica checks for
-the requested admission class. Live timer/calendar, active-writer and failed-local
+durable trigger stamp. Completed Borgmatic archives on `/mnt/games` and NFS, together with the
+Proton mirror status stamp, supply durable daily-scope and freshness evidence
+for the requested admission class. Live timer/calendar, active-writer and failed-local
 checks remain mandatory. This does not prove a wall-clock timer firing; observe
 that separately rather than creating a timestamp file or triggering a backup just
 to populate service history.
@@ -1046,13 +1043,11 @@ See [local controller setup](deployment-access.md#host-local-scheduled-deploymen
 
 Focused tests are `python3 scripts/test-compose-upgrade-admission.py` and
 `python3 scripts/test-compose-source-selection.py` (source selection and controller
-installation admission). `python3 scripts/test-apply-lock-clearance.py` checks
-clearance inputs locally; CI also exercises root-owned manual and scheduled lock
-clearance on synthetic paths with `HOME_LAB_LOCK_TEST_DISPOSABLE=true`.
-CI also runs `scripts/test-deployment-interfaces.py` as root with
-`HOME_LAB_LOCK_TEST_DISPOSABLE=true` on disposable Linux: it exercises native
-acquisition/adoption, shared admission, selected-source wiring, managed publication
-and the Wolf image-update lifecycle through their caller-facing interfaces. Native
+installation admission). CI runs `scripts/test-deployment-interfaces.py` as root with
+`HOME_LAB_LOCK_TEST_DISPOSABLE=true` on disposable Linux: it exercises single-file
+apply locking and clearance, shared admission, selected-source wiring, managed publication,
+native `docker_maintenance` unit locking, and the Wolf image-update lifecycle through their
+caller-facing interfaces. Native
 file operations and a synthetic Unix socket exercise admission, recreation ordering
 and failure retention with controlled Docker responses. The isolated
 `ansible/tests/wolf-image-restart.yml` fixture also exercises the changed image-only
@@ -1070,322 +1065,45 @@ verification and Compose validation for related configuration changes.
 ### Backup runtime and downtime
 
 The complete recovery set is defined by
-[`policy.json`](../services/data/restic/policy.json). There is one local capture,
-not application generations or mixed-age admission. Online captures have their
-own times; the remaining writers share a capture window and one ZFS snapshot.
-The manifest records those windows, not a globally atomic recovery point.
-The runner and read-only observer verify the installed Restic snapshot evidence
-module before using it. Independent restore still verifies snapshot metadata
-without the installed runtime.
-The runner resolves one Restic capture plan per fresh capture from the installed
-controller's policy and declared Compose inventory. Conflicting scope refuses
-before staging or writer interruption. Capacity estimates, copy and mount
-selection, and the manifest use that plan; native source checks still apply.
-Ready retries use the bound policy and saved evidence, not current Compose
-membership.
+[`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
+and executed by `home-lab-borgmatic-daily.service` (scheduled daily at 05:00)
+against two local Borg repositories: `/mnt/games/borg` (`games`) and
+`/mnt/storage/borg` (`nfs`). `home-lab-borgmatic-proton-sync.service`
+(scheduled daily at 06:00, running as unprivileged `proton-backup`) mirrors the
+verified local `games` Borg repository to Proton Drive via `rclone`, and
+`home-lab-borgmatic-proton-check.service` runs monthly remote integrity checks.
 
-Authentik and BookOrbit stay online. Each native PostgreSQL dump runs
-during a verified stable interval for its copied companion files (media, custom
-templates and certificates for Authentik; `bookorbit-data` and
-`bookorbit-media` for BookOrbit, including Shelfmark's shared `book-dock`
-bind mount inside `bookorbit-data`). Concurrent database-only writes are
-allowed; observed companion-file changes retry the pair together before the
-shared snapshot window. Nextcloud and `nextcloud-cron` stay running under native
-Nextcloud maintenance mode (`occ maintenance:mode --on`, verified on Apache's
-`status.php`, then drained of active cron, host-inspected write file handles
-and MariaDB sessions across two quiet samples) across the MariaDB dump and both
-snapshots, with maintenance mode re-verified active before exit.
-Because Apache stays up, an in-flight request that began before OPcache
-revalidated maintenance mode and spends longer than the quiet-sample interval
-on CPU or network I/O between writes is not blocked at the worker level; after
-`occ maintenance:mode --off`, Apache may also continue serving maintenance
-responses for up to its OPcache revalidation interval (60 seconds).
-Vaultwarden and OpenFit stay online: native SQLite backups capture committed WAL
-data without copying live journals. A single native backup step
-avoids repeated restarts on read-only WAL heap-indexes. A write-free interval
-across companion files is verified using inode/size/mtime/ctime inventories;
-databases and durable journals additionally use private content fingerprints.
-SQLite's own WAL metadata changes and SHM reader coordination are not application
-writes. Read-only WAL cache epochs make `PRAGMA data_version` unsuitable as the
-write signal here. Fingerprints never enter output or retained metadata.
-Concurrent writes cause a bounded retry, never an automatic service stop or a
-falsely complete recovery set.
-Only declared application databases are converted; user attachments remain opaque
-files even when their names or bytes resemble SQLite or JSON.
-Jellyfin uses its native archive. Mosquitto stays online and flushes persistence
-with native `SIGUSR1`; capture waits for its fresh atomic database replacement.
-An intentionally stopped Mosquitto is copied without starting or signalling it.
+All services except Nextcloud remain online during capture:
 
-Gluetun and FlareSolverr remain running. Gluetun's JSON/cookie store and DDNS's JSON store use bounded validated stable
-reads. Curl generation comments may precede the cookie jar's Netscape header.
-Mindwtr's JSON documents and opaque attachments use a verified stable tree;
-its native `.locks` SQLite shards are runtime coordination, not recovery data,
-and are excluded from both copying and stability checks. qBittorrent and SABnzbd stay online; the local snapshot preserves their last
-persisted queue and state, not in-memory progress that a graceful shutdown would
-flush. Download payloads are outside this backup. Recyclarr's selected
-settings file is read under the existing production/capture exclusion.
-Omada stays online. Its existing data root is read from the immutable local
-snapshot, keeping MongoDB's WiredTiger files and journal together with Omada's
-keystore. The excluded device firmware cache and pre-upgrade tar are unchanged.
-This captures persisted state as after an abrupt shutdown; it does not flush
-in-memory changes or contact devices.
-Sonarr, Radarr, Prowlarr, Seerr, Karaoke Eternal, Home Assistant, Z-Wave JS UI,
-Shelfmark, Frigate, Uchiyomi and Uchiyomi X stay online. Their existing state trees are
-read only from the local snapshot (with Frigate exports and public Uchiyomi
-downloads read from the ZFS snapshot), not copied from live mounts. This is
-crash-consistent capture: it preserves embedded databases (SQLite/WAL and
-Suwayomi H2) and companion files together, not a transaction with storage
-outside these trees. The frozen Z-Wave JSON and JSONL state is
-checked for torn writes before completion. ZHA and Z-Wave native backup
-freshness checks still apply; Restic does not signal or reset either radio.
+- **SQLite databases** (Vaultwarden, OpenFit, Home Assistant, Zigbee/ZHA,
+  Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
+  Shelfmark, Jellyfin) are captured online via Borgmatic's native
+  `sqlite_databases` hook while their live `.db*` files are excluded from raw
+  directory scans.
+- **Database and application exports** handled by `borgmatic-hooks`
+  (`before_everything` / `after_everything`) stage into `/var/lib/borgmatic/exports`:
+  - Authentik, BookOrbit, Uchiyomi, and Uchiyomi-X PostgreSQL logical dumps;
+  - Omada online MongoDB dump via a pinned local `mongo` tools container;
+  - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups;
+  - Mosquitto `SIGUSR1` persistence flush;
+  - Jellyfin native backup archive export;
+  - Nextcloud maintenance mode (`occ maintenance:mode --on`, draining active
+    cron) across its MariaDB logical dump, with guaranteed rollback on exit or
+    error (`create` runs in a separate step before `prune compact check` so
+    maintenance mode exits as soon as archival finishes).
+- **Live state and media paths** (Nextcloud data, public Uchiyomi downloads,
+  Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores, Compose
+  source and credentials) are read directly by Borg. Mindwtr's `.locks`
+  directory, emulator caches/Steam binaries, and backup repository directories
+  themselves are excluded. Live emulator saves are best-effort.
 
-After the online captures, the runner records one interruption journal, enters
-and drains Nextcloud maintenance mode (and stops any reviewed pause set, which
-is currently empty), completes the MariaDB export, flushes NFS and local state,
-and takes one snapshot per storage backend before exiting maintenance mode. Restic reads those snapshots and the selected live games directories
-through private read-only mounts at their archive paths, without copying those
-files into staging. Native exports, online companion files and capture metadata
-still use the private workspace. Interrupted captures retain their receipts for
-safe retry or inspection.
-
-Wolf stays running and gaming does not defer a backup. The explicit live paths
-cover Wolf settings and pairing data, ROMs, and the configured ES-DE, RetroArch,
-Dolphin, RPCS3 and xemu state. Steam installations, userdata and Proton prefixes
-are not captured; Steam/Rockstar saves depend on their own cloud services. The
-read-only view protects the live source against Restic writes, not against
-concurrent writes by emulators. Live emulator saves are best-effort, including on
-an upload retry; the ext4 and ZFS views still use their original receipts. Review
-backup scope when adding an emulator or changing its data directory.
-
-All recorded writers resume before Restic mounts or reads the snapshot. Nextcloud
-must also pass native `occ status`. Only the approved Nextcloud data, public
-Uchiyomi downloads and Frigate exports are mounted read-only at their existing
-archive paths, alongside
-the selected application state paths on the local snapshot. These roots are not counted toward staging
-capacity. Missing or unexpected sources fail closed. The shared pause can
-lengthen an individual application's outage even if total backup time falls.
-Compare `shutdown`,
-`final_copy_local`, `sql_exports`, `zfs_snapshot`, `state_snapshot`,
-`restart`, `interruption_shared`, `online_capture_total` and `restic_backup` on
-successive captures.
-
-Previously stopped services stay stopped. Restart/health checks finish
-**before** Restic scanning or replication. Gluetun's namespace clients resume only
-after VPN health when recovering a previously recorded interruption. The normal
-capture no longer restarts the VPN. Nextcloud cron uses a reaping init and `SIGTERM`,
-not the image's Apache `SIGWINCH`. OpenFit uses a reaping init and a small
-read-only startup adapter: the pinned Nitro handler closes connections but leaves
-background handles alive, so the adapter awaits that native async handler before
-exiting Bun. Unknown shutdown interfaces refuse startup; remove the adapter once
-a pinned upstream replacement passes native lifecycle qualification without it.
-Mindwtr runs its signal-handling server directly instead of through Bun's workspace runner.
-Startup health checks retain their normal recurring intervals but use a short
-startup interval. Qualify these with synthetic pinned-image fixtures:
-`BACKUP_CONTAINER_TESTS=true python3 scripts/test-backup-container-lifecycle.py`.
-The test requires a disposable Docker context and never mounts production data.
-
-A durable interruption journal records the previous running
-set and the strict capture's production-owner digest. Boot recovery may resume
-that set only when the journal matches the retained owner; it never releases
-production ownership or resumes deployment. Unowned daily captures can recover
-without a production lock. Mismatched/missing owners require inspection, and
-restart/health failures retain the journal. Successful service recovery removes
-only the interruption journal, leaving incomplete staging for inspection.
-
-CLIProxyAPI and both ingress services stay online. ACME stores use bounded,
-validated stable JSON reads rather than interrupting the API access path.
-Short private auth-file reads cooperate with existing
-Codex per-file locks, validate JSON and retry unstable reads boundedly. Other
-provider/in-place writers can still race. Token expiry, rotation and revocation
-remain external authorization risks that no backup can remove.
-
-Staging is `/mnt/games/home-lab-backup/capture`, below a root-only parent. Source
-mount/repository identities, radio-backup freshness and a conservative native
-`du`/free-space check run before interruption. The local state source is pinned
-to its filesystem UUID, filesystem type and exact mountpoint, not a boot-assigned
-`/dev/sdX` name. Device renumbering is harmless; another filesystem, a missing
-mount or a fallback directory still refuses capture. The estimate budgets twice
-selected source usage plus a 20 GiB reserve. Qualify the actual database-export/snapshot/restart window and full captured-file
-restore before installation; do not silently drop Nextcloud files or select
-RAM-backed staging. The conservative space budget still includes user data for
-encrypted repository growth even though that data is no longer physically copied
-into staging.
-
-A ready capture can retry Restic without another application stop/copy/restart.
-Before reopening or releasing snapshot-backed sources, the required ZFS and
-local-state receipts must match the ready manifest. A missing or mismatched
-receipt retains staging for inspection; no live substitute is allowed. The
-explicitly live Wolf and ROM paths are read again. Incomplete captures are never
-reused.
-Only an exit-0 backup whose immutable source identity still matches is marked
-complete. Cleanup of a ready capture as complete requires one completed local
-snapshot matching the manifest's capture token, policy, artifact and any
-acquired owner identity. A conflicting or ambiguous completion retains staging
-for inspection. After exact completion is rediscovered, the temporary NFS
-mount/export and snapshots are removed before staging is deleted. A lost
-cleanup acknowledgement can be retried without reopening those sources.
-Restic tags the exact provisional snapshot under its native exclusive lock, with
-only a short retry for other native readers. Managed replica jobs cannot delay
-this tag: they use a read-only local repository mount and Restic's source-only
-`copy --no-lock`. This does not bypass the destination's native write lock. It is
-safe on the source because copy jobs select already-published snapshots by ID
-and hold the shared repository gate until they stop. Final tagging changes only
-the provisional snapshot ID, which replica jobs never select. Use managed
-maintenance for any source deletion or repacking; do not run native destructive
-commands outside the exclusive gate at `/run/lock/home-lab-restic-repositories.lock`.
-Failures still retain ready staging for bounded retries without interrupting
-transfers or repeating application capture. Services are already running.
-
-Hourly/boot systemd activation discovers missing copies from complete captures
-and historical unformatted daily snapshots, oldest first, with bounded per-copy
-retries. Transfers use separate locks, never the production/capture lock. Replica
-services expose device metadata for native filesystem-UUID checks, but a closed
-device policy and capability restrictions deny raw-device access and creation. Source
-retention is deferred while any eligible snapshot lacks either copy; investigate
-capacity pressure rather than discarding the only copy. Native retention applies
-bounded daily/weekly/monthly counts to legacy and complete history, deleting only
-removed sources' exact destination copies. A copy cannot stand for two sources.
-Before source expiry, a protected
-`/var/lib/home-lab-restic/retention.json` journal binds exact source/copy IDs to
-all three repository identities. Local maintenance resumes pending deletions
-first, preserving copies whose sources still exist and skipping already absent
-copies. It removes the journal only after verifying replica deletion; failures
-retain it, and tool convergence refuses replacement until maintenance completes
-or live inspection resolves the journal. Incomplete, unknown and conflicting
-formatted captures remain protected for inspection, not eligible for replication
-or expiry. Conflicting format tags also exclude a capture from admission and
-block completed cleanup of its exact staging. During retention, a conflict
-suspends expiry in its native snapshot group for that pass so it cannot take
-the place of a valid capture; unrelated groups remain eligible.
-Maintenance waits for the exclusive repository gate instead of failing on healthy
-readers; capture/copy use its shared side. Its 24-hour native systemd timeout
-budgets an existing 12-hour copy plus maintenance. Waiting for that gate does not
-block admission; active maintenance holds the backup lock and unresolved retention
-journals still block. If an owner is active when maintenance gets the gate, or
-retention finds a not-yet-copied snapshot, maintenance defers rather than failing;
-review repeated deferrals and capacity before retrying. Ordinary deployments do
-not stop replication.
-
-Stop managed replica units through systemd. Their mixed kill mode signals only
-the runner initially; it forwards one interrupt to its isolated Restic child and
-keeps repository coordination until cleanup finishes. The rclone backend stays
-available for native Restic lock removal. Cancellation and a failed stop never
-start a replacement copy. A hung owned process group can still require escalation
-within the existing five-minute unit stop budget; retain any resulting repository
-locks for fresh inspection, never automatic unlock or forced deletion.
-
-The Proton repository URL embeds rclone's native chunker overlay: 3 MiB physical
-chunks, SHA-1 transport hashes, simple JSON metadata, the reviewed chunk naming
-format (numbered from 1), rename transactions and `fail_hard=true`. Restic encryption/integrity and
-local/NFS storage formats are unchanged. Existing unchunked objects remain
-readable through the overlay; new composite objects require it for all discovery,
-copy, check, retention and recovery operations. These are durable storage-format
-settings, not per-run tuning. Do not change them without a reviewed migration.
-Interrupted writes may leave hidden temporary chunks consuming provider quota.
-Never age-delete raw objects or purge the repository to remove them. Inspect
-provider capacity and qualify native cleanup or migration to a separately verified
-logical copy; a successful logical check alone does not prove no orphaned objects
-remain. Chunker reads metadata lazily: a listing may not detect a missing final
-chunk or a metadata object with all pieces absent. Structural listing errors must
-fail closed, but actual reads and native Restic index/pack/data verification remain
-essential; listings alone never prove integrity. The overlay does not qualify an
-offsite baseline until live copy and independent restore verification succeed.
-Tool convergence fences new copy jobs, stops managed transfer units cleanly,
-then requires the exclusive repository gate before replacement. A directly
-launched copy that is still running refuses the update rather than being killed;
-inspect it and the retained production owner/fence before resuming. Copy callers
-check the fence and load policy under the shared gate. After complete convergence,
-the fence is removed and the timer restored. Interrupted tool updates retain their
-fence and production owner for host inspection. Never force-unlock a repository.
-
-### Snapshot authority and expiry
-
-`configure-zfs-backup-snapshots.yml --check` previews the storage-host capability;
-apply requires `zfs_backup_snapshot_apply_confirmed=true`. It installs a native
-systemd socket listener on the pinned Proxmox Tailscale IPv4, TCP **2444**, bound
-also to **tailscale0**. Binding to an IP alone is not an interface boundary.
-Each accepted connection executes one fixed root-owned worker with bounded JSON
-input, response, time and connection counts. No login account, sudo grant, shell,
-SFTP, proxy or forwarding service is added. The worker permits only the fixed `storage/docker` dataset and the pinned local
-state LV, not arbitrary datasets, volumes, paths, forced removal, rollback, or
-release of foreign holds. Convergence
-refuses pending snapshots, changed peer addresses and foreign/broader listeners;
-failures retain the exact host owner. Installation does not create snapshots or
-change tailnet policy.
-
-The listener is a late-starting socket wanted by `multi-user.target`, after and
-requiring `tailscaled.service`. It disables the default early-socket dependencies
-and explicitly retains shutdown conflict/ordering. An early `sockets.target`
-listener waiting for Tailscale creates a cycle through `basic.target`, which can
-cause systemd to discard Tailscale's startup job without marking it failed.
-Changed-unit installation uses native `systemctl reenable` to remove the old
-startup link, then reloads systemd and restarts only this bounded listener. It
-never restarts Tailscale or changes its authentication. Native offline systemd
-boot/shutdown transaction tests reject cycle diagnostics even when verification
-exits zero. A live graph check is not a substitute for later attended boot
-qualification; do not reboot a recovering pool just to qualify socket ordering.
-
-Separately review/apply the scoped tailnet plan, then configure the Docker backup
-runtime. Only the Docker-host tag receives TCP 2444 (control) and TCP 2445
-(read-only NBD data); its Proxmox SSH access remains denied. The separately owned
-Proxmox cluster firewall must admit both ports only from the pinned Docker-host
-Tailscale IPv4 `/32`, preserving default-deny input.
-Review its separate saved plan and retain independent console access; do not
-replace the firewall policy with an untracked host command. WireGuard supplies transport authentication/encryption; the policy pins
-the peer IPv4 directly, without DNS discovery, keys or passwords. The worker uses
-the host mount namespace so ZFS automount/NFS publication survives a connection's
-exit; do not add filesystem-namespace sandboxing without qualifying that lifecycle.
-Qualify the real socket's interface binding, allowed/denied peers and full NFS
-lifecycle before activation; a mocked manager or policy plan is not proof.
-The adapter pins the native dataset GUID and shares only the approved subtrees
-of one snapshot, each read-only with subtree checking, to `192.168.0.100`. It
-never enables `crossmnt`, changes permanent exports or exposes the whole snapshot.
-The Docker runner checks the broker's exact scope before stopping writers. Install
-the separately reviewed storage broker first, with no outstanding backup snapshots,
-then install the Docker backup runtime. Before admitting the expanded path, verify
-all real NFS mounts, writer recovery, a complete capture with replicas, and a
-selective restore that includes the newly mounted roots. Peer/client-IP replacement
-requires reviewed source changes.
-
-The storage broker checks the local thin pool and verifies the origin, owner,
-and exact LV ID. It opens the socket on demand for one read-only capture. The
-Docker runner checks the partition table and ext4 UUID. On the Docker host,
-ext4 journal replay is limited to a disposable 1 GiB copy-on-write overlay;
-the remote snapshot and the live filesystem remain untouched. No filesystem
-freeze is issued. Unknown holders, a missing receipt, or an interrupted detach
-leave the capture for inspection. Do not remove `/mnt/games/home-lab-backup/state-attachment`
-or reuse `/dev/nbd15` until the exact snapshot, mapping, readers, and writer
-recovery have been verified. Clean captures detach before publication and release
-both snapshots after Restic marks the capture complete.
-
-New ZFS snapshots require an ONLINE pool by default. The root-controlled
-`zfs_backup_snapshot_allow_degraded_capture` option explicitly permits DEGRADED
-backup-first capture; it does not report the pool as healthy. In both modes the
-pool must be writable and report no known data errors. Failed observations,
-FAULTED/UNAVAIL/SUSPENDED states, overmounted or nested source roots and less than 20 GiB
-available on the source dataset still refuse creation. The worker rechecks these
-conditions at creation; callers cannot request their own exception. Existing
-owned sources remain available for safe recovery/cleanup if admission later fails.
-This initial reserve is not a bound on later shared-dataset churn. Native backup
-read errors remain fatal to completion; degraded admission is not permission to
-repair, clear errors, scrub or reconfigure the pool.
-
-`home-lab-restic-snapshot-cleanup.timer` inspects at boot/hourly under the native
-capture/repository locks. Active capture/maintenance defers cleanup. It detects
-orphaned native Restic source readers, refuses any retained production owner, and
-requires successful journal recovery plus native Nextcloud readiness before
-abandoning failed snapshots aged **72 hours**. Automatic retries do not reopen
-expired inputs; an already active reader is not killed at the cutoff. It discards only the matching
-unqualified retry set, never marks it complete, and leaves other snapshots,
-original data and intentional stopped states alone. Completed captures can clean
-up immediately. Unknown provenance, failed recovery, busy snapshots, inaccessible
-hosts or mismatched state retain evidence and fail the unit for inspection.
-
-Expiry is therefore a safe cleanup target, **not** an unconditional hard TTL.
-The shared-dataset snapshot retains overwritten/deleted blocks from all of
-`storage/docker`, not just Nextcloud. Inspect native ZFS space usage and failed
-cleanup units; delivery of an external notification is not configured by this
-interface. Dedicated dataset isolation remains a separately approved migration.
+`home-lab-borgmatic-daily.service` guards against active or failed applies with
+`ConditionPathExists=!/var/lib/home-lab/apply.lock` and holds
+`/var/lib/home-lab/host.lock` exclusively (read-only FD, 300s timeout) across
+`create`, `prune compact check`, repository group permissions (`g+rX,o=`), and
+`last-success.json` publication. Retention keeps 7 daily, 4 weekly, and 6
+monthly archives, with weekly repository checks, biweekly archive checks, and
+monthly data checks (`check_last: 3`).
 
 ZHA's native network backup must be present/fresh in protected `zigbee.db`.
 The separately approved `configure-radio-backups.yml` interface enables native
@@ -1514,23 +1232,29 @@ nor an old adoption report is permission to repeat an import.
 
 ## Operation ownership and cleanup
 
-`/var/lib/iac-ansible-production.lock` serializes production host mutation;
-backup writers use `/run/lock/home-lab-backup.lock`. The `apply_lock` module emits
-`apply_lock_owner_sha256` only after successful guarded acquisition or explicit
-adoption. Shared backup admission consumes that identity and rechecks the live
-owner; callers must not reconstruct it, override it or resume past acquisition.
-The non-cacheable output is cleared on every lock invocation, including refusal,
-check mode and release; it is not a durable receipt. Existing release inputs and
-success-only placement are unchanged. Never delete an owner just because its
-controller has gone: inspect its process and journal first.
+Two primitives coordinate host mutations under `/var/lib/home-lab/` (`0700`, `root:root`):
+
+- `/var/lib/home-lab/host.lock`: kernel `flock` file for live mutual exclusion
+  across systemd units (`home-lab-borgmatic-daily.service`,
+  `home-lab-docker-image-prune.service`), `vfio-recover.py`, and `apply_lock`.
+  Kernel locks release automatically on process exit or reboot.
+- `/var/lib/home-lab/apply.lock`: single regular `0600` latch file created
+  atomically (`O_CREAT|O_EXCL`) by `apply_lock` during mutating Ansible plays
+  and unlinked atomically on play success. Systemd units guard against it
+  natively with `ConditionPathExists=!/var/lib/home-lab/apply.lock`.
+
+Never delete `/var/lib/home-lab/apply.lock` just because its controller has gone:
+inspect its contents, owning process, and journal first.
 [`clear-failed-apply-lock.yml`](../ansible/playbooks/clear-failed-apply-lock.yml)
-removes only one separately inspected terminal owner. Supply its exact
+removes only one separately inspected terminal lock file (defaulting to
+`docker-host`; pass `-e iac_failed_lock_host=proxmox` for an inspected Proxmox
+lock). Supply its exact
 `iac_failed_lock_expected_operation` and review a check run before confirming
 clearance with `iac_lock_clear_confirmed=true`. Manual controller records default
 to `iac_failed_lock_expected_controller=ansible-deploy`; for an inspected scheduled
 controller record, explicitly set `iac_failed_lock_expected_controller=root` in
 both the check and confirmed run. First verify the owning process/service is
-terminal and resolve any journal or source before-image; never clear a live owner.
+terminal and resolve any journal or source before-image; never clear a live lock.
 
 Controller caches and `.local/` / `.reconcile/` are scratch, not evidence. Before
 removing ignored state, confirm no live owner/journal remains, every active

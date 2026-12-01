@@ -3,6 +3,7 @@ Description=Home Lab Borgmatic daily backup, prune, compact, and check
 After=network-online.target docker.service
 Wants=network-online.target
 RequiresMountsFor={{ borgmatic_backup_games_mountpoint }} {{ borgmatic_backup_nfs_mountpoint }}
+ConditionPathExists=!{{ borgmatic_backup_apply_lock_path }}
 
 [Service]
 Type=oneshot
@@ -18,11 +19,10 @@ CacheDirectoryMode=0700
 Environment="BORG_BASE_DIR=/var/cache/borgmatic"
 Environment="BORGMATIC_STATE_DIR={{ borgmatic_backup_state_dir }}"
 Environment="BORGMATIC_EXPORTS_DIR={{ borgmatic_backup_exports_dir }}"
-# Run create separately so Nextcloud maintenance mode exits before prune/compact/check.
-ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 create --stats
-ExecStart=/usr/bin/borgmatic --config {{ borgmatic_backup_config_path }} --verbosity 1 prune compact check
-ExecStartPost=/usr/bin/chmod -R g+rX,o= {{ borgmatic_backup_games_repository_path }}
-ExecStartPost={{ borgmatic_backup_libexec_dir }}/borgmatic-hooks record-success
+# Run create separately so Nextcloud maintenance mode exits before prune/compact/check,
+# while holding host.lock read-only (never creating it under the mirror group) across
+# backup, prune/compact/check, repository permissions, and success-stamp publication.
+ExecStart=/usr/bin/bash -ec 'test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 && test ! -e "$2" && test ! -L "$2" && /usr/bin/borgmatic --config "$3" --verbosity 1 create --stats && /usr/bin/borgmatic --config "$3" --verbosity 1 prune compact check && /usr/bin/chmod -R g+rX,o= "$4" && "$5" record-success' -- {{ borgmatic_backup_host_lock_path }} {{ borgmatic_backup_apply_lock_path }} {{ borgmatic_backup_config_path }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_libexec_dir }}/borgmatic-hooks
 TimeoutStartSec=6h
 KillSignal=SIGINT
 NoNewPrivileges=true
@@ -32,6 +32,6 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
-ReadOnlyPaths=/etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
+ReadOnlyPaths={{ borgmatic_backup_lock_dir }} /etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
 # SQLite WAL databases need writable -shm sidecars during online .dump.
 ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /srv/home-lab-state /run/docker.sock

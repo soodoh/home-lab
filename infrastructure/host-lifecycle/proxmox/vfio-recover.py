@@ -15,14 +15,10 @@ import sys
 from typing import Callable, Protocol
 
 POLICY_PATH = Path("/etc/home-lab/vfio-recovery.json")
-OPERATION_LOCK = Path("/var/lib/home-lab/reconciliation/operation.lock")
+OPERATION_LOCK = Path("/var/lib/home-lab/host.lock")
 VFIO_LOCK = Path("/run/lock/home-lab-vfio-recovery.lock")
 RETAINED_OWNERS = (
-    Path("/var/lib/iac-ansible-production.lock"),
-    Path("/var/lib/home-lab/reconciliation/apply.lock"),
-    Path("/var/lib/home-lab/reconciliation/owner.lock"),
-    Path("/var/lib/home-lab/reconciliation/nix.lock"),
-    Path("/var/lib/home-lab/firewall-transaction/active.json"),
+    Path("/var/lib/home-lab/apply.lock"),
 )
 QM_PATH = Path("/usr/sbin/qm")
 NATIVE_ENV = {"LC_ALL": "C.UTF-8", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}

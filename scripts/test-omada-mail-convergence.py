@@ -363,6 +363,85 @@ class MailConvergenceTests(unittest.TestCase):
             self.run_role(state, desired=desired, success=False)
             self.assertEqual(state.requests, [])
 
+    def test_role_main_loads_distinct_plan_and_apply_env_credentials_without_session_files(self):
+        age_keygen = shutil.which("age-keygen")
+        sops_bin = shutil.which("sops")
+        if not age_keygen or not sops_bin:
+            self.skipTest("age-keygen and sops are required to exercise omada_mail/tasks/main.yml")
+        state = Controller()
+        state.in_sync()
+        with self.controller(state) as endpoint:
+            domain_file = self.work / "domain.json"
+            domain_file.write_text(json.dumps({"omada_domain": {
+                "endpoint": endpoint, "controller_version": "6.3.0.45", "site_name": "Fixture home",
+            }}))
+            age_key = self.work / "omada-mail-age.key"
+            subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
+            age_key.chmod(0o600)
+            recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
+            plain = self.work / "omada-mail.json"
+            sops_file = self.work / "omada-mail.sops.json"
+            plain.write_text(json.dumps(DESIRED))
+            subprocess.run(
+                [sops_bin, "--encrypt", "--age", recipient, "--input-type", "json", "--output-type", "json",
+                 "--output", str(sops_file), str(plain)],
+                cwd=self.work, check=True, capture_output=True,
+            )
+            plain.unlink()
+
+            playbook = self.work / "main-play.json"
+            playbook.write_text(json.dumps([{
+                "hosts": "localhost", "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "omada_mail_controller_root": str(ROOT),
+                    "omada_mail_domain_file": str(domain_file),
+                    "omada_mail_sops_file": str(sops_file),
+                    "omada_mail_ca_path": str(self.cert),
+                    "omada_mail_observe_only": True,
+                },
+                "tasks": [{"ansible.builtin.import_role": {"name": "omada_mail"}}],
+            }]))
+            base_env = {
+                **os.environ,
+                "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
+                "SOPS_AGE_KEY_FILE": str(age_key),
+                "OMADA_URL": endpoint,
+            }
+            # Identical plan and apply usernames, multiline credentials, or missing SOPS_AGE_KEY_FILE
+            # must be refused before any controller request.
+            for label, extra in (
+                ("same_user", {"OMADA_PLAN_USERNAME": "same-user", "OMADA_PLAN_PASSWORD": LOGIN_PASSWORD,
+                               "OMADA_APPLY_USERNAME": "same-user", "OMADA_APPLY_PASSWORD": "distinct-apply-password"}),
+                ("newline_password", {"OMADA_PLAN_USERNAME": "fixture-admin", "OMADA_PLAN_PASSWORD": f"{LOGIN_PASSWORD}\n",
+                                      "OMADA_APPLY_USERNAME": "fixture-apply", "OMADA_APPLY_PASSWORD": "distinct-apply-password"}),
+                ("missing_sops_key", {"SOPS_AGE_KEY_FILE": "",
+                                      "OMADA_PLAN_USERNAME": "fixture-admin", "OMADA_PLAN_PASSWORD": LOGIN_PASSWORD,
+                                      "OMADA_APPLY_USERNAME": "fixture-apply", "OMADA_APPLY_PASSWORD": "distinct-apply-password"}),
+            ):
+                with self.subTest(case=label):
+                    refused = subprocess.run(
+                        ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+                        cwd=ROOT, capture_output=True, text=True,
+                        env={**base_env, **extra},
+                    )
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertEqual(state.requests, [])
+
+            # Distinct plan vs apply env credentials succeed cleanly in observe mode using plan credentials.
+            ok = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+                cwd=ROOT, capture_output=True, text=True,
+                env={**base_env,
+                     "OMADA_PLAN_USERNAME": "fixture-admin", "OMADA_PLAN_PASSWORD": LOGIN_PASSWORD,
+                     "OMADA_APPLY_USERNAME": "fixture-apply", "OMADA_APPLY_PASSWORD": "distinct-apply-password"},
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn("smtp_update_required", ok.stdout)
+            self.assertNotIn(LOGIN_PASSWORD, ok.stdout + ok.stderr)
+            self.assertNotIn(TOKEN, ok.stdout + ok.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

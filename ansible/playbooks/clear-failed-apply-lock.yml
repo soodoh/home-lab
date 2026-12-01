@@ -1,114 +1,144 @@
 ---
 - name: Clear one separately inspected failed production apply lock
-  hosts: docker-host
+  hosts: "{{ iac_failed_lock_host | default('docker-host') }}"
   gather_facts: false
   any_errors_fatal: true
   vars:
     iac_failed_lock_expected_controller: ansible-deploy
+    iac_failed_lock_path: "{{ apply_lock_path | default(compose_native_apply_lock_path | default('/var/lib/home-lab/apply.lock')) }}"
+    iac_failed_lock_host_lock_path: "{{ apply_lock_host_lock_path | default('/var/lib/home-lab/host.lock') }}"
   tasks:
     - name: Require exact failed-lock clearance inputs
       ansible.builtin.assert:
         that:
+          - inventory_hostname in ['docker-host', 'proxmox']
+          - ansible_play_hosts_all | length == 1
           - ansible_check_mode or (iac_lock_clear_confirmed | default(false) | ansible.builtin.bool)
           - iac_failed_lock_expected_operation | default('') is match('^[a-z0-9_-]+$')
           - iac_failed_lock_expected_controller in ['ansible-deploy', 'root']
         fail_msg: >-
-          Failed production lock clearance requires confirmation and the exact inspected controller and non-transactional operation.
+          Failed production lock clearance requires a single reviewed host, confirmation, and the exact inspected controller and operation.
 
     - name: Inspect the failed production apply lock
       ansible.builtin.stat:
-        path: "{{ item }}"
+        path: "{{ iac_failed_lock_path }}"
+        follow: false
         get_checksum: false
         get_mime: false
       become: true
-      register: iac_failed_lock_paths
-      loop:
-        - "{{ compose_native_apply_lock_path }}"
-        - "{{ compose_native_apply_lock_path }}/owner"
+      register: iac_failed_lock_stat
 
-    - name: Inspect failed production lock contents
-      ansible.builtin.find:
-        paths: "{{ compose_native_apply_lock_path }}"
-        hidden: true
-        recurse: false
-        file_type: any
-      become: true
-      register: iac_failed_lock_entries
-      when: iac_failed_lock_paths.results[0].stat.isdir | default(false)
-
-    - name: Read the exact failed-lock owner record
+    - name: Read the failed-lock metadata
       ansible.builtin.slurp:
-        src: "{{ compose_native_apply_lock_path }}/owner"
+        src: "{{ iac_failed_lock_path }}"
       become: true
-      register: iac_failed_lock_owner
+      register: iac_failed_lock_content
       no_log: true
-      when: iac_failed_lock_paths.results[1].stat.isreg | default(false)
+      when: iac_failed_lock_stat.stat.isreg | default(false)
 
-    - name: Require the exact inspected failed lock and owner
+    - name: Require the exact inspected failed lock file
       ansible.builtin.assert:
         that:
-          - iac_failed_lock_paths.results[0].stat.isdir | default(false)
-          - iac_failed_lock_paths.results[0].stat.pw_name == 'root'
-          - iac_failed_lock_paths.results[0].stat.mode == '0700'
-          - iac_failed_lock_paths.results[1].stat.isreg | default(false)
-          - iac_failed_lock_paths.results[1].stat.pw_name == 'root'
-          - iac_failed_lock_paths.results[1].stat.mode == '0600'
-          - iac_failed_lock_entries.matched == 1
+          - iac_failed_lock_stat.stat.isreg | default(false)
+          - not (iac_failed_lock_stat.stat.islnk | default(false))
+          - iac_failed_lock_stat.stat.nlink == 1
+          - iac_failed_lock_stat.stat.pw_name == 'root'
+          - iac_failed_lock_stat.stat.gr_name == 'root'
+          - iac_failed_lock_stat.stat.mode == '0600'
           - >-
             'controller=' ~ iac_failed_lock_expected_controller in
-            (iac_failed_lock_owner.content | b64decode).splitlines()
+            (iac_failed_lock_content.content | b64decode).splitlines()
           - >-
             'operation=' ~ iac_failed_lock_expected_operation in
-            (iac_failed_lock_owner.content | b64decode).splitlines()
+            (iac_failed_lock_content.content | b64decode).splitlines()
           - >-
-            (iac_failed_lock_owner.content | b64decode).splitlines()
+            (iac_failed_lock_content.content | b64decode).splitlines()
             | select('match', '^started=[0-9]{4}-[0-9]{2}-[0-9]{2}T')
             | list
             | length == 1
-        fail_msg: "Production lock identity or contents differ from the reviewed failed operation."
+        fail_msg: "Production lock identity differs from the reviewed failed operation."
       no_log: true
 
-    - name: Report the exact failed-lock clearance plan
+    - name: Report failed-lock clearance plan in check mode
       ansible.builtin.debug:
         msg:
-          lock_path: "{{ compose_native_apply_lock_path }}"
+          host: "{{ inventory_hostname }}"
+          lock_path: "{{ iac_failed_lock_path }}"
           controller: "{{ iac_failed_lock_expected_controller }}"
           operation: "{{ iac_failed_lock_expected_operation }}"
-          entry_count: 1
       changed_when: true
       when: ansible_check_mode
 
-    - name: Atomically detach and clear only the inspected failed lock
+    - name: Ensure host lock directory exists with root-only permissions
+      ansible.builtin.file:
+        path: "{{ iac_failed_lock_host_lock_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      become: true
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Inspect existing host flock file before clearing failed apply lock
+      ansible.builtin.stat:
+        path: "{{ iac_failed_lock_host_lock_path }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+      become: true
+      register: iac_failed_host_lock_stat
+      when: not ansible_check_mode
+
+    - name: Refuse unsafe existing host flock file metadata
+      ansible.builtin.assert:
+        that:
+          - not (iac_failed_host_lock_stat.stat.islnk | default(false))
+          - not (iac_failed_host_lock_stat.stat.exists | default(false)) or iac_failed_host_lock_stat.stat.isreg | default(false)
+          - not (iac_failed_host_lock_stat.stat.exists | default(false)) or iac_failed_host_lock_stat.stat.nlink == 1
+          - not (iac_failed_host_lock_stat.stat.exists | default(false)) or iac_failed_host_lock_stat.stat.uid == 0
+          - not (iac_failed_host_lock_stat.stat.exists | default(false)) or iac_failed_host_lock_stat.stat.gid == 0
+          - not (iac_failed_host_lock_stat.stat.exists | default(false)) or iac_failed_host_lock_stat.stat.mode == '0600'
+        fail_msg: "Host flock path must be absent or a root-owned mode-0600 regular file with a single link."
+      when: not ansible_check_mode
+
+    - name: Ensure host flock file exists with root-only 0600 permissions
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ iac_failed_lock_host_lock_path }}"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+        follow: false
+      become: true
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Atomically re-verify and remove only the inspected failed production apply lock
       ansible.builtin.command:
         argv:
           - /usr/bin/flock
           - --exclusive
           - --nonblock
           - --
-          - "{{ borgmatic_backup_lock_path | default('/run/lock/home-lab-backup.lock') }}"
+          - "{{ iac_failed_lock_host_lock_path }}"
           - /usr/bin/bash
           - -c
           - >-
             set -euo pipefail;
             lock=$1;
-            expected_operation=$2;
-            expected_controller=$3;
-            owner="$lock/owner";
-            test "$(/usr/bin/stat --format='%U:%G:%a:%F' -- "$lock")" = 'root:root:700:directory';
-            test "$(/usr/bin/stat --format='%U:%G:%a:%h:%F' -- "$owner")" = 'root:root:600:1:regular file';
-            test "$(/usr/bin/find "$lock" -mindepth 1 -maxdepth 1 -printf x | /usr/bin/wc -c)" -eq 1;
-            /usr/bin/grep --fixed-strings --line-regexp -- "controller=$expected_controller" "$owner" >/dev/null;
-            /usr/bin/grep --fixed-strings --line-regexp -- "operation=$expected_operation" "$owner" >/dev/null;
-            test "$(/usr/bin/grep --extended-regexp --count '^started=[0-9]{4}-[0-9]{2}-[0-9]{2}T' "$owner")" -eq 1;
-            tombstone="${lock}.cleared.$$";
-            test ! -e "$tombstone";
-            /usr/bin/mv --no-target-directory -- "$lock" "$tombstone";
-            /usr/bin/rm -- "$tombstone/owner";
-            /usr/bin/rmdir -- "$tombstone"
+            expected_controller=$2;
+            expected_operation=$3;
+            test "$(/usr/bin/stat --format='%U:%G:%a:%h:%F' -- "$lock")" = 'root:root:600:1:regular file';
+            /usr/bin/grep --fixed-strings --line-regexp -- "controller=$expected_controller" "$lock" >/dev/null;
+            /usr/bin/grep --fixed-strings --line-regexp -- "operation=$expected_operation" "$lock" >/dev/null;
+            test "$(/usr/bin/grep --extended-regexp --count '^started=[0-9]{4}-[0-9]{2}-[0-9]{2}T' "$lock")" -eq 1;
+            /usr/bin/rm -- "$lock"
           - clear-failed-apply-lock
-          - "{{ compose_native_apply_lock_path }}"
-          - "{{ iac_failed_lock_expected_operation }}"
+          - "{{ iac_failed_lock_path }}"
           - "{{ iac_failed_lock_expected_controller }}"
+          - "{{ iac_failed_lock_expected_operation }}"
       become: true
       changed_when: true
       when: not ansible_check_mode

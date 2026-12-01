@@ -33,7 +33,7 @@ resource "proxmox_hardware_mapping_usb" "device" {
   map = [{
     id   = each.value.vendor_device
     node = local.node
-    # Bluetooth is matched by vendor/device ID; only serial adapters have sealed ports.
+    # Bluetooth is matched by vendor/device ID; only serial adapters have pinned ports.
     path = each.key == "bluetooth" ? null : local.serial_usb_paths[each.value.mapping]
   }]
 }

@@ -10,42 +10,168 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_yaml(rel_path: str):
+    return yaml.safe_load((ROOT / rel_path).read_text(encoding='utf-8'))
+
+
+def _sample_pool(mirror_count: int = 6):
+    mirrors = {}
+    for index in range(mirror_count):
+        leaves = {
+            f'/dev/disk/by-id/wwn-fixture-{index}-{member}': {
+                'vdev_type': 'disk',
+                'guid': str(100 + index * 10 + member),
+                'state': 'ONLINE',
+                'read_errors': '0',
+                'write_errors': '0',
+                'checksum_errors': '0',
+            }
+            for member in range(2)
+        }
+        mirrors[f'mirror-{index}'] = {
+            'vdev_type': 'mirror',
+            'class': 'normal',
+            'guid': str(index + 10),
+            'state': 'ONLINE',
+            'vdevs': leaves,
+        }
+    return {
+        'pools': {
+            'storage': {
+                'name': 'storage',
+                'pool_guid': '1234567890',
+                'state': 'ONLINE',
+                'error_count': '0',
+                'vdevs': {
+                    'storage': {
+                        'vdev_type': 'root',
+                        'vdevs': mirrors,
+                    }
+                },
+            }
+        }
+    }
+
 
 class NativeObservationTests(unittest.TestCase):
     """Real Ansible assertions only: no role execution, SSH, NSS or native host calls."""
 
-    def test_protected_response_assertions_fail_closed_without_printing_input(self):
-        loader = "const fs=require('node:fs'), y=require('js-yaml'); process.stdout.write(JSON.stringify(y.load(fs.readFileSync(process.argv[1], 'utf8'))));"
-        loaded = subprocess.run(['node', '-e', loader,
-                                 str(ROOT / 'ansible/roles/proxmox_observe/tasks/main.yml')],
-                                cwd=ROOT, capture_output=True, text=True, check=True)
-        tasks = json.loads(loaded.stdout)
-        selected = [task for task in tasks if 'ansible.builtin.assert' in task and
-                    'proxmox_observe_protected.stdout' in json.dumps(task)]
-        self.assertEqual(len(selected), 4)
-        self.assertTrue(all(task.get('no_log') is True for task in selected))
-        service_assert = next(task for task in tasks if task['name'] == 'Verify required services are loaded and active')
-        owners = json.loads(subprocess.run(['node', '-e', loader,
-            str(ROOT / 'ansible/roles/proxmox_observe/tasks/owners.yml')],
-            cwd=ROOT, capture_output=True, text=True, check=True).stdout)
-        owner_assert = next(task for task in owners if task['name'] == 'Refuse a retained operation owner without reconciling it')
-        access_record = {'expectedCount': 3, 'observedCount': 3, 'matches': True, 'status': 'complete'}
-        hardware_record = {'expectedCount': 3, 'observedCount': 3, 'matches': True, 'status': 'complete'}
-        valid = {'protectedAccess': access_record, 'protectedHardware': hardware_record}
-        cases = [
-            ('valid', json.dumps(valid), '', 0, True),
-            ('malformed', 'SYNTHETIC_PRIVATE_SENTINEL', '', 0, False),
-            ('extra-field', json.dumps({**valid, 'private': 'SYNTHETIC_PRIVATE_SENTINEL'}), '', 0, False),
-            ('missing-domain', json.dumps({'protectedAccess': access_record}), '', 0, False),
-            ('unavailable', json.dumps({**valid, 'protectedAccess': {'expectedCount': 3, 'observedCount': None,
-                                                                  'matches': None, 'status': 'unavailable'}}), '', 0, False),
-            ('hardware-drift', json.dumps({**valid, 'protectedHardware': {**hardware_record, 'matches': False,
-                                                                        'observedCount': 2}}), '', 0, False),
-            ('oversized', 'SYNTHETIC_PRIVATE_SENTINEL' * 200, '', 0, False),
-            ('stderr', json.dumps(valid), 'SYNTHETIC_PRIVATE_SENTINEL', 0, False),
-            ('nonzero', json.dumps(valid), '', 1, False),
+    def test_native_proxmox_observe_assertions_fail_closed_without_printing_input(self):
+        main_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/main.yml')
+        owner_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/owners.yml')
+        ssh_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/ssh.yml')
+        access_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/access.yml')
+        hardware_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/hardware.yml')
+
+        service_assert = next(t for t in main_tasks if t['name'] == 'Verify required services are loaded and active')
+        owner_assert = next(t for t in owner_tasks if t['name'] == 'Refuse a retained operation owner without reconciling it')
+        ssh_asserts = [t for t in ssh_tasks if 'ansible.builtin.assert' in t]
+        access_asserts = [t for t in access_tasks if 'ansible.builtin.assert' in t]
+        hw_eval = [t for t in hardware_tasks if 'ansible.builtin.assert' in t]
+
+        self.assertEqual(len(ssh_asserts), 3)
+        self.assertEqual(len(access_asserts), 2)
+        self.assertEqual(len(hw_eval), 6)
+        self.assertTrue(all(t.get('no_log') is True for t in ssh_asserts + access_asserts + hw_eval))
+
+        sentinel = 'SYNTHETIC_PRIVATE_SENTINEL'
+        expected_hw = json.loads((ROOT / 'infrastructure/tofu/proxmox/expected-hardware.json').read_text(encoding='utf-8'))
+        access_policy = json.loads((ROOT / 'infrastructure/tofu/proxmox-access/access.json').read_text(encoding='utf-8'))
+        expected_acls = [
+            {
+                'ugid': f"{access_policy['tokens'][acl['token']]['user_id']}!{access_policy['tokens'][acl['token']]['token_name']}",
+                'path': acl['path'],
+                'roleid': acl['role_id'],
+                'propagate': 1 if acl.get('propagate', True) else 0,
+                'type': 'token',
+            }
+            for acl in access_policy['acls'].values()
         ]
+        base_vars = {
+            'proxmox_observe_node': 'proxmox',
+            'proxmox_observe_pool': 'storage',
+            'proxmox_observe_expected_mirror_count': 6,
+            'proxmox_observe_permitted_root_key_fingerprint': 'SHA256:fixture-fingerprint',
+            'proxmox_observe_desired_hardware': expected_hw,
+            'proxmox_observe_access_policy': access_policy,
+            'proxmox_observe_services': {'results': [{'item': 'nfs-server.service', 'stdout_lines': ['LoadState=loaded', 'ActiveState=active']}]},
+            'proxmox_observe_owners': {'results': [{'item': '/synthetic/apply.lock', 'stat': {'exists': False}}]},
+            'proxmox_observe_root_key_link': {'stat': {'exists': True, 'islnk': True, 'uid': 0, 'gid': 0, 'lnk_target': '/etc/pve/priv/authorized_keys'}},
+            'proxmox_observe_pve_root_key': {'stat': {'exists': True, 'isreg': True, 'islnk': False, 'nlink': 1, 'uid': 0, 'gr_name': 'www-data', 'mode': '0600'}},
+            'proxmox_observe_root_key_fingerprints': {'rc': 0, 'stderr': '', 'stdout_lines': ['256 SHA256:fixture-fingerprint root@proxmox (ED25519)']},
+            'proxmox_observe_sshd_root': {'rc': 0, 'stderr': '', 'stdout_lines': ['permitrootlogin no', 'pubkeyauthentication no']},
+            'proxmox_observe_absent_keys': {'results': [{'item': '/root/.ssh/authorized_keys2', 'stat': {'exists': False}}]},
+            'proxmox_observe_tokens': {'results': [{'item': {'key': 'plan'}, 'rc': 0, 'stderr': '', 'stdout': json.dumps({'privsep': 1})}]},
+            'proxmox_observe_acls': {'rc': 0, 'stderr': '', 'stdout': json.dumps(expected_acls)},
+            'proxmox_observe_vm_config': {'rc': 0, 'stderr': '', 'stdout_lines': [f"scsi1: {expected_hw['gamesDiskIdentity']},iothread=1,ssd=1"]},
+            'proxmox_observe_usb_udev': {'results': [
+                {'item': m, 'rc': 0, 'stderr': '', 'stdout_lines': ['DEVTYPE=usb_device', f"ID_SERIAL_SHORT={m['serial']}"]}
+                for m in expected_hw['usbMappings']
+            ]},
+            'proxmox_observe_pve_usb_mappings': {'results': [
+                {'item': expected_hw['usbMappings'][0], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': [f"id=10c4:ea60,node=proxmox,path={expected_hw['usbMappings'][0]['port']}"]})},
+                {'item': expected_hw['usbMappings'][1], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': [{'id': '10c4:ea60', 'node': 'proxmox', 'path': expected_hw['usbMappings'][1]['port']}]})},
+            ]},
+            'proxmox_observe_pool_json': {'rc': 0, 'stderr': '', 'stdout': json.dumps(_sample_pool())},
+            'proxmox_observe_pool_readonly': {'rc': 0, 'stderr': '', 'stdout': 'off'},
+        }
+
+        degraded_pool = _sample_pool()
+        degraded_pool['pools']['storage']['state'] = 'DEGRADED'
+        pool_with_spare = _sample_pool()
+        pool_with_spare['pools']['storage']['spares'] = {'/dev/disk/by-id/wwn-spare': {'vdev_type': 'disk', 'state': 'AVAIL'}}
+        pool_with_leaf_err = _sample_pool()
+        pool_with_leaf_err['pools']['storage']['vdevs']['storage']['vdevs']['mirror-0']['vdevs']['/dev/disk/by-id/wwn-fixture-0-0']['checksum_errors'] = '1'
+        pool_with_missing_err = _sample_pool()
+        del pool_with_missing_err['pools']['storage']['vdevs']['storage']['vdevs']['mirror-0']['vdevs']['/dev/disk/by-id/wwn-fixture-0-0']['read_errors']
+
+        cases = [
+            ('valid', {}, True),
+            ('service-inactive', {'proxmox_observe_services': {'results': [{'item': 'nfs-server.service', 'stdout_lines': ['LoadState=loaded', 'ActiveState=inactive']}]}}, False),
+            ('retained-owner', {'proxmox_observe_owners': {'results': [{'item': '/synthetic/apply.lock', 'stat': {'exists': True}}]}}, False),
+            ('ssh-wrong-fingerprint', {'proxmox_observe_root_key_fingerprints': {'rc': 0, 'stderr': '', 'stdout_lines': [f'256 {sentinel} root (ED25519)']}}, False),
+            ('ssh-pve-key-symlink', {'proxmox_observe_pve_root_key': {'stat': {'exists': True, 'isreg': False, 'islnk': True, 'nlink': 1, 'uid': 0, 'gr_name': 'www-data', 'mode': '0600'}}}, False),
+            ('ssh-root-pubkey-enabled', {'proxmox_observe_sshd_root': {'rc': 0, 'stderr': '', 'stdout_lines': ['permitrootlogin no', 'pubkeyauthentication yes']}}, False),
+            ('ssh-extra-key-present', {'proxmox_observe_absent_keys': {'results': [{'item': '/root/.ssh/authorized_keys2', 'stat': {'exists': True}}]}}, False),
+            ('token-no-privsep', {'proxmox_observe_tokens': {'results': [{'item': {'key': 'plan'}, 'rc': 0, 'stderr': '', 'stdout': json.dumps({'privsep': 0, 'leak': sentinel})}]}}, False),
+            ('acl-escalated', {'proxmox_observe_acls': {'rc': 0, 'stderr': '', 'stdout': json.dumps(expected_acls + [{'ugid': 'root@pam!tofu-plan', 'path': '/', 'roleid': 'Administrator', 'propagate': 1, 'type': 'token'}])}}, False),
+            ('acl-missing', {'proxmox_observe_acls': {'rc': 0, 'stderr': '', 'stdout': json.dumps(expected_acls[:-1])}}, False),
+            ('acl-wrong-type', {'proxmox_observe_acls': {'rc': 0, 'stderr': '', 'stdout': json.dumps([{**expected_acls[0], 'type': 'user'}, *expected_acls[1:]])}}, False),
+            ('acl-invalid-propagate', {'proxmox_observe_acls': {'rc': 0, 'stderr': '', 'stdout': json.dumps([
+                {**acl, 'propagate': 'invalid'} if acl['propagate'] == 0 else acl for acl in expected_acls
+            ])}}, False),
+            ('games-disk-drift', {'proxmox_observe_vm_config': {'rc': 0, 'stderr': '', 'stdout_lines': [f'scsi1: /dev/disk/by-id/{sentinel},ssd=1']}}, False),
+            ('desired-hardware-bad-port', {'proxmox_observe_desired_hardware': {**expected_hw, 'usbMappings': [{**expected_hw['usbMappings'][0], 'port': '../evil'}, expected_hw['usbMappings'][1]]}}, False),
+            ('usb-serial-drift', {'proxmox_observe_usb_udev': {'results': [
+                {'item': expected_hw['usbMappings'][0], 'rc': 0, 'stderr': '', 'stdout_lines': ['DEVTYPE=usb_device', f'ID_SERIAL_SHORT={sentinel}']},
+            ]}}, False),
+            ('usb-pve-mapping-port-drift', {'proxmox_observe_pve_usb_mappings': {'results': [
+                {'item': expected_hw['usbMappings'][0], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': ['id=10c4:ea60,node=proxmox,path=9-9']})},
+                {'item': expected_hw['usbMappings'][1], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': [{'id': '10c4:ea60', 'node': 'proxmox', 'path': expected_hw['usbMappings'][1]['port']}]})},
+            ]}}, False),
+            ('usb-pve-mapping-duplicate-key', {'proxmox_observe_pve_usb_mappings': {'results': [
+                {'item': expected_hw['usbMappings'][0], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': [f"node=evil,id=10c4:ea60,node=proxmox,path={expected_hw['usbMappings'][0]['port']}"]})},
+                {'item': expected_hw['usbMappings'][1], 'rc': 0, 'stderr': '',
+                 'stdout': json.dumps({'map': [{'id': '10c4:ea60', 'node': 'proxmox', 'path': expected_hw['usbMappings'][1]['port']}]})},
+            ]}}, False),
+            ('pool-degraded', {'proxmox_observe_pool_json': {'rc': 0, 'stderr': '', 'stdout': json.dumps(degraded_pool)}}, False),
+            ('pool-unexpected-spare', {'proxmox_observe_pool_json': {'rc': 0, 'stderr': '', 'stdout': json.dumps(pool_with_spare)}}, False),
+            ('pool-leaf-checksum-error', {'proxmox_observe_pool_json': {'rc': 0, 'stderr': '', 'stdout': json.dumps(pool_with_leaf_err)}}, False),
+            ('pool-leaf-missing-error-counter', {'proxmox_observe_pool_json': {'rc': 0, 'stderr': '', 'stdout': json.dumps(pool_with_missing_err)}}, False),
+            ('pool-nonzero-rc', {'proxmox_observe_pool_json': {'rc': 1, 'stderr': sentinel, 'stdout': sentinel}}, False),
+        ]
+
+        all_tasks = [service_assert, owner_assert, *ssh_asserts, *access_asserts, *hw_eval]
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)
             config = directory / 'ansible.cfg'
@@ -53,40 +179,22 @@ class NativeObservationTests(unittest.TestCase):
             environment = {**os.environ, 'ANSIBLE_CONFIG': str(config), 'ANSIBLE_NOCOLOR': '1',
                            'ANSIBLE_LOCAL_TEMP': str(directory / 'tmp'), 'ANSIBLE_STDOUT_CALLBACK': 'default',
                            'ANSIBLE_LOG_PATH': str(directory / 'ansible.log')}
-            for label, stdout, stderr, rc, success in cases:
+            playbook = directory / 'assertions.json'
+            for label, overrides, success in cases:
                 with self.subTest(case=label):
-                    play = [{'name': 'Isolated response assertion fixture', 'hosts': 'localhost',
+                    play = [{'name': 'Isolated native observation assertions', 'hosts': 'localhost',
                              'connection': 'local', 'gather_facts': False,
-                             'vars': {'proxmox_observe_protected': {'stdout': stdout, 'stderr': stderr, 'rc': rc}},
-                             'tasks': selected}]
-                    playbook = directory / 'assertions.json'
+                             'vars': {**base_vars, **overrides},
+                             'tasks': all_tasks}]
                     playbook.write_text(json.dumps(play))
                     result = subprocess.run(['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(playbook)],
                                             cwd=directory, env=environment, capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode == 0, success, label + '\n' + result.stdout + result.stderr)
-                    self.assertNotIn('SYNTHETIC_PRIVATE_SENTINEL', result.stdout + result.stderr)
-            for state, load, owner, success in [('active', 'loaded', False, True),
-                                                ('inactive', 'loaded', False, False),
-                                                ('active', 'not-found', False, False),
-                                                ('active', 'loaded', True, False)]:
-                with self.subTest(service=state, load=load, retained_owner=owner):
-                    variables = {
-                        'proxmox_observe_services': {'results': [{'item': 'nfs-server.service', 'stdout_lines':
-                            ['LoadState=' + load, 'ActiveState=' + state, 'SubState=exited']}]},
-                        'proxmox_observe_owners': {'results': [{'item': '/synthetic/apply.lock', 'stat': {'exists': owner}}]},
-                    }
-                    playbook.write_text(json.dumps([{'hosts': 'localhost', 'connection': 'local',
-                        'gather_facts': False, 'vars': variables, 'tasks': [service_assert, owner_assert]}]))
-                    result = subprocess.run(['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(playbook)],
-                                            cwd=directory, env=environment, capture_output=True, text=True, timeout=30)
-                    self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-            self.assertNotIn('SYNTHETIC_PRIVATE_SENTINEL', (directory / 'ansible.log').read_text())
+                    self.assertNotIn(sentinel, result.stdout + result.stderr)
+            self.assertNotIn(sentinel, (directory / 'ansible.log').read_text())
 
     def test_native_package_inventory_assertions_and_redaction(self):
-        loader = "const fs=require('node:fs'), y=require('js-yaml'); process.stdout.write(JSON.stringify(y.load(fs.readFileSync(process.argv[1], 'utf8'))));"
-        tasks = json.loads(subprocess.run(['node', '-e', loader,
-            str(ROOT / 'ansible/roles/proxmox_package_observe/tasks/main.yml')],
-            cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+        tasks = _load_yaml('ansible/roles/proxmox_package_observe/tasks/main.yml')
         # Exercise actual assertions/reporting, never package_facts or host commands.
         selected = [tasks[3], tasks[5], tasks[6]]
         self.assertTrue(all(task.get('no_log') is True for task in selected[:-1]))
@@ -129,10 +237,7 @@ class NativeObservationTests(unittest.TestCase):
             self.assertNotIn(sentinel, (directory / 'ansible.log').read_text())
 
     def test_native_package_scope_requires_an_explicit_choice(self):
-        loader = "const fs=require('node:fs'), y=require('js-yaml'); process.stdout.write(JSON.stringify(y.load(fs.readFileSync(process.argv[1], 'utf8'))));"
-        tasks = json.loads(subprocess.run(['node', '-e', loader,
-            str(ROOT / 'ansible/roles/proxmox_package_maintenance/tasks/main.yml')],
-            cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+        tasks = _load_yaml('ansible/roles/proxmox_package_maintenance/tasks/main.yml')
         selected = tasks[:2]
         self.assertTrue(all('ansible.builtin.assert' in task for task in selected))
         cases = [(['fixture-app=1.2-3'], False, True),

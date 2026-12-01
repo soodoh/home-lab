@@ -75,36 +75,6 @@ proxmox_maintenance_policy:
     active: true
     enabled: true
 
-# Existing sealed host inputs supply identities/credentials, never runner artifacts.
-# Keep this policy aligned with the separately managed PVE access declarations.
-proxmox_observe_protected_spec:
-  conventionalKeyPolicy: single-inert-pve-root-key
-  permittedRootKeyFingerprint: SHA256:Je+jcqxxdCTlcMc8sZToiF3oZrLIJ+N6mxNhiosUIXw
-  node: proxmox
-  pool: storage
-  protectedAccessExpectedCount: 3
-  pveAccessBindings:
-    - principal: apply
-      primaryAcl: /
-      privilegeSeparation: true
-      role: HomeLabTofuApply
-      additionalAcls:
-        - path: /nodes/proxmox
-          role: HomeLabTofuApplyNodeModify
-          propagate: true
-    - principal: plan
-      primaryAcl: /
-      privilegeSeparation: true
-      role: HomeLabTofuPlan
-      additionalAcls:
-        - path: /vms/100
-          role: HomeLabTofuPlanDiskInspect
-        - path: /storage/local
-          role: HomeLabTofuPlanStorageInspect
-          propagate: false
-        - path: /storage/local-lvm
-          role: HomeLabTofuPlanStorageInspect
-          propagate: false
-        - path: /storage/storage
-          role: HomeLabTofuPlanStorageInspect
-          propagate: false
+proxmox_observe_node: proxmox
+proxmox_observe_pool: storage
+proxmox_observe_permitted_root_key_fingerprint: SHA256:Je+jcqxxdCTlcMc8sZToiF3oZrLIJ+N6mxNhiosUIXw

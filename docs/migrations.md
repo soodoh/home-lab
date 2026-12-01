@@ -59,14 +59,6 @@ production ownership. Preserve independent custody of the host decryption identi
 
 ## CI operational integration
 
-Wire the useful dormant controller tests into CI:
-
-- `scripts/controller/test-gost-relay-boundary.test.cjs`;
-- `scripts/controller/test-mindwtr-service.test.cjs`;
-- `scripts/controller/test-traefik-ingress.test.cjs`;
-- `scripts/controller/test-traefik-tailnet.test.cjs`;
-- the controller-only cases in `scripts/controller/test-proxmox-controller-observer.py`.
-
 Keep native APT cases separately opt-in: they require the approved, isolated Linux
 fixture, not a deployment host. Source/configuration tests do not replace live
 application access or negative-path qualification.

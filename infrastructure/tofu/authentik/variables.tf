@@ -4,16 +4,18 @@ variable "authentik_enable_management" {
   default     = false
 }
 
-variable "authentik_client_secrets_path" {
-  type        = string
-  description = "Absolute path to a mode-0600 JSON decrypted into this run's private temporary directory."
-  default     = ""
+variable "authentik_client_secrets" {
+  type        = any
+  description = "Decrypted Authentik OAuth/LDAP client secrets passed in memory by Terragrunt sops_decrypt_file."
+  default     = null
+  sensitive   = true
 }
 
-variable "authentik_signing_keys_path" {
-  type        = string
-  description = "Absolute path to mode-0600 signing-key JSON decrypted into this run's private temporary directory."
-  default     = ""
+variable "authentik_signing_keys" {
+  type        = any
+  description = "Decrypted Authentik signing certificate private keys passed in memory by Terragrunt sops_decrypt_file."
+  default     = null
+  sensitive   = true
 }
 
 variable "authentik_url" {
