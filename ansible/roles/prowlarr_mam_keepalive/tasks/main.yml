@@ -11,9 +11,16 @@
       - prowlarr_mam_keepalive_randomized_delay is match('^[0-9]+[smhd]$')
     fail_msg: Native Prowlarr MAM keepalive policy is incomplete or unsafe.
 
+- name: Ensure curl and jq prerequisites are installed for Prowlarr keepalive
+  ansible.builtin.apt:
+    name: [curl, jq]
+    state: present
+    install_recommends: false
+  become: true
+
 - name: Install native Prowlarr MAM keepalive helper
   ansible.builtin.copy:
-    src: prowlarr-mam-keepalive.py
+    src: prowlarr-mam-keepalive.sh
     dest: "{{ prowlarr_mam_keepalive_helper_path }}"
     owner: root
     group: root
