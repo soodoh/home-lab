@@ -188,14 +188,10 @@ inaccessible inventory, wrong identity or ambiguous ancestry) fail closed.
 For routine observation use
 `ansible-playbook ansible/playbooks/observe-backups.yml -e restic_backup_admission=routine`.
 Writer exclusion, interruption journals, unknown ownership, tool identities,
-policy/scope and freshness checks remain blockers in both modes. Convergence
-revalidates admission under the exact acquired production owner; that exception
-never admits another owner's lock. A fresh observation is current-run input,
-not standing approval. A successful strict operation publishes the post-change
-capture cutoff before releasing its exact acquired owner, even if no changes
-were reported. Routine admission then requires a newer complete local capture.
-Matching copies prove coverage of a capture, not of subsequent application writes.
-Git revert restores configuration,
+policy/scope and freshness checks remain blockers in both modes. Convergence revalidates backup admission while holding the production apply
+lock; that exception never admits another owner's lock. A fresh observation is
+current-run input, not standing approval. Matching copies prove coverage of a
+capture, not of subsequent application writes. Git revert restores configuration,
 **not data**.
 
 Unknown locks, interruption journals, mounts, keys, owners, service counts or
@@ -855,12 +851,14 @@ not qualify a real Moonlight audio/video/input session.
 
 `home-lab-docker-image-prune.timer` runs weekly on Sunday at 04:00 host-local
 Pacific time, with up to 30 minutes of randomized delay and persistent catch-up.
-Under the production and backup locks, it delegates to native
-`docker image prune --all --force`: all images unreferenced by any container
-are eligible, regardless of age. If an active backup holds the backup lock,
-pruning defers cleanly (`docker_image_prune=deferred reason=backup_lock_active`)
-without acquiring production ownership; a missing backup lock or an existing
-production or reconciliation lock still fails closed with an explicit refusal. Containers, volumes and build cache are not
+The systemd unit guards against active or failed applies via
+`ConditionPathExists=!/var/lib/home-lab/apply.lock` and coordinates with live
+backups via `flock --exclusive --nonblock --conflict-exit-code 0 /var/lib/home-lab/host.lock`
+before running native `docker image prune --all --force`: all images
+unreferenced by any container are eligible, regardless of age. If an active
+backup holds `/var/lib/home-lab/host.lock`, pruning defers cleanly with exit 0;
+if `/var/lib/home-lab/apply.lock` exists, systemd skips the unit without
+touching the lock. Containers, volumes and build cache are not
 pruned. Missing deployment images are pulled by digest from their registry;
 unused images are not a rollback archive. Registry availability is required
 for a cache miss, and restoring an older image does not restore application data.
@@ -1045,13 +1043,11 @@ See [local controller setup](deployment-access.md#host-local-scheduled-deploymen
 
 Focused tests are `python3 scripts/test-compose-upgrade-admission.py` and
 `python3 scripts/test-compose-source-selection.py` (source selection and controller
-installation admission). `python3 scripts/test-apply-lock-clearance.py` checks
-clearance inputs locally; CI also exercises root-owned manual and scheduled lock
-clearance on synthetic paths with `HOME_LAB_LOCK_TEST_DISPOSABLE=true`.
-CI also runs `scripts/test-deployment-interfaces.py` as root with
-`HOME_LAB_LOCK_TEST_DISPOSABLE=true` on disposable Linux: it exercises native
-acquisition/adoption, shared admission, selected-source wiring, managed publication
-and the Wolf image-update lifecycle through their caller-facing interfaces. Native
+installation admission). CI runs `scripts/test-deployment-interfaces.py` as root with
+`HOME_LAB_LOCK_TEST_DISPOSABLE=true` on disposable Linux: it exercises single-file
+apply locking and clearance, shared admission, selected-source wiring, managed publication,
+native `docker_maintenance` unit locking, and the Wolf image-update lifecycle through their
+caller-facing interfaces. Native
 file operations and a synthetic Unix socket exercise admission, recreation ordering
 and failure retention with controlled Docker responses. The isolated
 `ansible/tests/wolf-image-restart.yml` fixture also exercises the changed image-only
@@ -1513,23 +1509,29 @@ nor an old adoption report is permission to repeat an import.
 
 ## Operation ownership and cleanup
 
-`/var/lib/iac-ansible-production.lock` serializes production host mutation;
-backup writers use `/run/lock/home-lab-backup.lock`. The `apply_lock` module emits
-`apply_lock_owner_sha256` only after successful guarded acquisition or explicit
-adoption. Shared backup admission consumes that identity and rechecks the live
-owner; callers must not reconstruct it, override it or resume past acquisition.
-The non-cacheable output is cleared on every lock invocation, including refusal,
-check mode and release; it is not a durable receipt. Existing release inputs and
-success-only placement are unchanged. Never delete an owner just because its
-controller has gone: inspect its process and journal first.
+Two primitives coordinate host mutations under `/var/lib/home-lab/` (`0700`, `root:root`):
+
+- `/var/lib/home-lab/host.lock`: kernel `flock` file for live mutual exclusion
+  across systemd units (`home-lab-borgmatic-daily.service`,
+  `home-lab-docker-image-prune.service`), `vfio-recover.py`, and `apply_lock`.
+  Kernel locks release automatically on process exit or reboot.
+- `/var/lib/home-lab/apply.lock`: single regular `0600` latch file created
+  atomically (`O_CREAT|O_EXCL`) by `apply_lock` during mutating Ansible plays
+  and unlinked atomically on play success. Systemd units guard against it
+  natively with `ConditionPathExists=!/var/lib/home-lab/apply.lock`.
+
+Never delete `/var/lib/home-lab/apply.lock` just because its controller has gone:
+inspect its contents, owning process, and journal first.
 [`clear-failed-apply-lock.yml`](../ansible/playbooks/clear-failed-apply-lock.yml)
-removes only one separately inspected terminal owner. Supply its exact
+removes only one separately inspected terminal lock file (defaulting to
+`docker-host`; pass `-e iac_failed_lock_host=proxmox` for an inspected Proxmox
+lock). Supply its exact
 `iac_failed_lock_expected_operation` and review a check run before confirming
 clearance with `iac_lock_clear_confirmed=true`. Manual controller records default
 to `iac_failed_lock_expected_controller=ansible-deploy`; for an inspected scheduled
 controller record, explicitly set `iac_failed_lock_expected_controller=root` in
 both the check and confirmed run. First verify the owning process/service is
-terminal and resolve any journal or source before-image; never clear a live owner.
+terminal and resolve any journal or source before-image; never clear a live lock.
 
 Controller caches and `.local/` / `.reconcile/` are scratch, not evidence. Before
 removing ignored state, confirm no live owner/journal remains, every active

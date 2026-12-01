@@ -1,7 +1,7 @@
 ---
 # Close an Owner-bound mutation window: flush any handlers notified inside the
 # lock, verify Compose state (unless the caller already verified it inside the
-# lock), and release ownership with any required post-change capture cutoff.
+# lock), and release production ownership after verified convergence.
 - name: Flush notified handlers under production ownership before verification
   ansible.builtin.meta: flush_handlers
 

@@ -6,7 +6,7 @@
       - ansible_connection == 'ssh'
       - ansible_become | bool
       - ansible_check_mode or proxmox_sata_power_apply_confirmed | default(false) | bool
-      - ansible_check_mode or proxmox_sata_power_install_owner | default('') is match('^[0-9a-f]{64}$')
+      - ansible_check_mode or apply_lock_acquired | default(false) | bool
     quiet: true
 
 - name: Read motherboard controller identities without changing hardware
@@ -52,18 +52,23 @@
          proxmox_sata_power_paths.results[1].stat.mode in ['0644', '0600'])
     quiet: true
 
-- name: Read the exact acquired owner before installing persistence
+- name: Verify the active production apply lock before installing persistence
   ansible.builtin.stat:
-    path: /var/lib/iac-ansible-production.lock/owner
+    path: /var/lib/home-lab/apply.lock
     follow: false
-    checksum_algorithm: sha256
+    get_checksum: false
     get_mime: false
   register: proxmox_sata_power_owner
   when: not ansible_check_mode
 
-- name: Require the acquired owner still matches its protected file
+- name: Require a protected regular apply lock file before mutation
   ansible.builtin.assert:
-    that: proxmox_sata_power_owner.stat.checksum | default('') == proxmox_sata_power_install_owner
+    that:
+      - proxmox_sata_power_owner.stat.isreg | default(false)
+      - not (proxmox_sata_power_owner.stat.islnk | default(false))
+      - proxmox_sata_power_owner.stat.uid == 0
+      - proxmox_sata_power_owner.stat.gid == 0
+      - proxmox_sata_power_owner.stat.mode == '0600'
     quiet: true
   when: not ansible_check_mode
 

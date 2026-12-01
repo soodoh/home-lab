@@ -99,10 +99,9 @@ entire intended change, then explicitly approve application. After observing act
 Compose state and running the read-only recipient preflight, the playbook runs
 inside the owner-bound transaction: it acquires the existing Docker-host production
 lock, reobserves Compose, completes strict under-lock backup admission (including a
-fresh local capture), converges SMTP, reobserves Compose, and publishes the
-post-change capture cutoff on release. Prepare a fresh provider session right before
-apply so its one-hour lifetime covers the under-lock local capture as well as SMTP
-convergence. Do not run OpenTofu notification changes, account subscription changes
+fresh local capture), converges SMTP, reobserves Compose, and releases the
+production lock. Export distinct `OMADA_PLAN_*` and `OMADA_APPLY_*` credentials
+in your private controller shell before apply. Do not run OpenTofu notification changes, account subscription changes
 or manual controller edits concurrently. A reread refuses already-visible edits,
 but cannot eliminate the final read/write race.
 

@@ -7,10 +7,7 @@
     get_mime: false
     get_attributes: false
   loop:
-    - /var/lib/iac-ansible-production.lock
-    - /var/lib/home-lab/reconciliation/apply.lock
-    - /var/lib/home-lab/reconciliation/owner.lock
-    - /var/lib/home-lab/reconciliation/nix.lock
+    - /var/lib/home-lab/apply.lock
   register: proxmox_observe_owners
 
 - name: Refuse a retained operation owner without reconciling it

@@ -23,20 +23,12 @@
       vars:
         apply_lock_action: acquire
         apply_lock_operation: sata-power-policy-convergence
-        apply_lock_guard_path: /var/lib/home-lab/reconciliation/operation.lock
-    - name: Bind persistence to the exact acquired owner
-      ansible.builtin.set_fact:
-        proxmox_sata_power_install_owner: '{{ apply_lock_owner_sha256 }}'
-        cacheable: false
-      when: not ansible_check_mode
   roles:
     - role: proxmox_sata_power
   post_tasks:
-    - name: Release only the exact successful persistence owner
+    - name: Release storage-host ownership after verified persistence
       ansible.builtin.import_role:
         name: apply_lock
       vars:
         apply_lock_action: release
         apply_lock_operation: sata-power-policy-convergence
-        apply_lock_guard_path: /var/lib/home-lab/reconciliation/operation.lock
-        apply_lock_expected_owner_sha256: "{{ proxmox_sata_power_install_owner | default('') }}"
