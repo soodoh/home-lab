@@ -23,7 +23,7 @@ The desired deployment network policy is limited to:
 | --- | --- | --- |
 | Owner and administrator devices | Docker host | TCP 22, private ingress 443, and direct Omada TLS 8043 |
 | Owner and administrator devices | Proxmox host | TCP 22 and TCP 8006 |
-| Docker host | Proxmox host | TCP 8006, plus separately activated snapshot-only TCP 2444; SSH remains denied |
+| Docker host | Proxmox host | TCP 8006; SSH remains denied |
 
 Snapshot control is a systemd socket-activated bounded JSON worker, not a login
 or general network proxy. The listener pins the Proxmox Tailscale IPv4 and binds

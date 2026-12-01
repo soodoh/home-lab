@@ -18,7 +18,7 @@ override_data {
   values = { node_id = "nProxmoxTestCNTRL" }
 }
 
-run "backup_host_receives_only_snapshot_rpc_not_ssh" {
+run "docker_host_receives_only_pve_api_not_ssh" {
   command = plan
 
   variables {
@@ -30,7 +30,7 @@ run "backup_host_receives_only_snapshot_rpc_not_ssh" {
       for rule in jsondecode(tailscale_acl.policy[0].acl).ssh : rule
       if contains(rule.src, "tag:docker-host")
     ]) == 0
-    error_message = "Snapshot RPC must not authorize any machine-originated SSH login."
+    error_message = "Docker host must not authorize any machine-originated SSH login."
   }
 
   assert {
@@ -39,24 +39,24 @@ run "backup_host_receives_only_snapshot_rpc_not_ssh" {
       if test.src == "tag:docker-host" && test.dst == ["tag:proxmox"] &&
       toset(test.deny) == toset(["root", "ansible-deploy", "proxmox", "docker"])
     ]) == 1
-    error_message = "Live policy validation must deny all SSH deployment identities from the backup host."
+    error_message = "Live policy validation must deny all SSH deployment identities from the Docker host."
   }
 
   assert {
     condition = length([
       for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
       if grant.src == ["tag:docker-host"] && grant.dst == ["tag:proxmox"] &&
-      toset(grant.ip) == toset(["tcp:2444", "tcp:2445", "tcp:8006"])
+      toset(grant.ip) == toset(["tcp:8006"])
     ]) == 1
-    error_message = "Only snapshot control and read-only block data may be added to the PVE API grant."
+    error_message = "Docker host may reach only the Proxmox API port (TCP 8006)."
   }
 
   assert {
     condition = length([
       for test in jsondecode(tailscale_acl.policy[0].acl).tests : test
-      if test.src == "tag:docker-host" && contains(try(test.accept, []), "tag:proxmox:2444") &&
-      contains(try(test.accept, []), "tag:proxmox:2445") && contains(try(test.deny, []), "tag:proxmox:22") && contains(try(test.deny, []), "tag:proxmox:8007")
+      if test.src == "tag:docker-host" && contains(try(test.accept, []), "tag:proxmox:8006") &&
+      contains(try(test.deny, []), "tag:proxmox:22") && contains(try(test.deny, []), "tag:proxmox:8007")
     ]) == 1
-    error_message = "The live network policy must admit snapshot RPC while denying SSH and unrelated ports."
+    error_message = "The live network policy must admit only PVE API while denying SSH and unrelated ports."
   }
 }
