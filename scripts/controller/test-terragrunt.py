@@ -304,6 +304,164 @@ class TerragruntTests(unittest.TestCase):
         self.assertEqual(inputs["indexer_secrets"], {"2": {"api_key": "idx-secret"}})
         self.assertFalse(any(fake_repo.rglob("*.tfvars.json")))
 
+    def test_authentik_sops_decrypt_in_memory_and_readability_hook(self) -> None:
+        if not shutil.which("age-keygen") or not shutil.which("sops"):
+            self.skipTest("age-keygen and sops are required for SOPS decryption test")
+
+        fake_repo = self.work / "authentik-repo"
+        auth_dir = fake_repo / "infrastructure" / "tofu" / "authentik"
+        auth_dir.mkdir(parents=True)
+        shutil.copy2(TOFU_DIR / "root.hcl", fake_repo / "infrastructure" / "tofu" / "root.hcl")
+        shutil.copy2(TOFU_DIR / "authentik" / "terragrunt.hcl", auth_dir / "terragrunt.hcl")
+
+        key_file = self.work / "auth-age.key"
+        subprocess.run(["age-keygen", "-o", str(key_file)], text=True, capture_output=True, check=True)
+        os.chmod(key_file, 0o600)
+        recipient = next(
+            line.split(":", 1)[1].strip()
+            for line in key_file.read_text(encoding="utf-8").splitlines()
+            if "public key:" in line.lower()
+        )
+        (fake_repo / ".sops.yaml").write_text(
+            f"creation_rules:\n  - path_regex: .*\\.sops\\.json$\n    age: {recipient}\n",
+            encoding="utf-8",
+        )
+        client_payload = {
+            "schemaVersion": 2,
+            "oauthProviders": {"47": {"client_secret": "s" * 64}},
+            "ldap": {"bind_password": "b" * 48, "certificate_private_key": "-----BEGIN PRIVATE KEY-----\nfake"},
+        }
+        signing_payload = {
+            "schemaVersion": 1,
+            "certificates": {"vaultwarden-oidc": {"private_key": "-----BEGIN PRIVATE KEY-----\nfake"}},
+        }
+        for name, payload in (("client-secrets.sops.json", client_payload), ("signing-keys.sops.json", signing_payload)):
+            target = auth_dir / name
+            target.write_text(json.dumps(payload), encoding="utf-8")
+            subprocess.run(
+                ["sops", "--config", str(fake_repo / ".sops.yaml"), "--encrypt", "--in-place", str(target)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+        disabled = self._run_tg(
+            ["render", "--working-dir", str(auth_dir), "--format", "json"],
+            env_extra={"SOPS_AGE_KEY_FILE": str(key_file)},
+            check=True,
+        )
+        disabled_doc = json.loads(disabled.stdout)
+        self.assertEqual(disabled_doc["inputs"], {})
+        self.assertFalse(disabled_doc["terraform"]["before_hook"]["check_authentik_secret_readability"]["if"])
+
+        enabled = self._run_tg(
+            ["render", "--working-dir", str(auth_dir), "--format", "json"],
+            env_extra={
+                "SOPS_AGE_KEY_FILE": str(key_file),
+                "TF_VAR_authentik_enable_management": "true",
+                "AUTHENTIK_URL": "https://auth.diloreto.com",
+                "AUTHENTIK_TOKEN": "synthetic-authentik-token",
+            },
+            check=True,
+        )
+        enabled_doc = json.loads(enabled.stdout)
+        self.assertEqual(enabled_doc["inputs"]["authentik_url"], "https://auth.diloreto.com")
+        self.assertEqual(enabled_doc["inputs"]["authentik_token"], "synthetic-authentik-token")
+        self.assertEqual(enabled_doc["inputs"]["authentik_client_secrets"], client_payload)
+        self.assertEqual(enabled_doc["inputs"]["authentik_signing_keys"], signing_payload)
+        self.assertTrue(enabled_doc["terraform"]["before_hook"]["check_authentik_secret_readability"]["if"])
+        self.assertEqual(
+            enabled_doc["terraform"]["before_hook"]["check_authentik_secret_readability"]["commands"],
+            ["plan", "apply", "refresh", "import"],
+        )
+        self.assertFalse(enabled_doc["terraform"]["before_hook"]["forbid_conflicting_authentik_provider_env"]["if"])
+        self.assertFalse(enabled_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["if"])
+        self.assertFalse(any(fake_repo.rglob("*.tfvars.json")))
+
+        conflicting = self._run_tg(
+            ["render", "--working-dir", str(auth_dir), "--format", "json"],
+            env_extra={
+                "SOPS_AGE_KEY_FILE": str(key_file),
+                "TF_VAR_authentik_enable_management": "true",
+                "AUTHENTIK_URL": "https://auth.diloreto.com",
+                "AUTHENTIK_TOKEN": "token-a",
+                "TF_VAR_authentik_token": "token-b",
+            },
+            check=True,
+        )
+        conflicting_doc = json.loads(conflicting.stdout)
+        self.assertTrue(conflicting_doc["terraform"]["before_hook"]["forbid_conflicting_authentik_provider_env"]["if"])
+
+        missing_key = self._run_tg(
+            ["render", "--working-dir", str(auth_dir), "--format", "json"],
+            env_extra={"TF_VAR_authentik_enable_management": "true"},
+            check=True,
+        )
+        missing_key_doc = json.loads(missing_key.stdout)
+        self.assertEqual(missing_key_doc["inputs"], {})
+        self.assertTrue(missing_key_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["if"])
+        self.assertEqual(
+            missing_key_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["commands"],
+            ["plan", "refresh", "import"],
+        )
+
+        # Non-input-evaluating commands must not decrypt SOPS files even when management and key are set.
+        self._run_tg(
+            ["hcl", "validate", "--working-dir", str(auth_dir)],
+            env_extra={
+                "TF_VAR_authentik_enable_management": "true",
+                "SOPS_AGE_KEY_FILE": str(self.work / "nonexistent-age.key"),
+            },
+            check=True,
+        )
+
+    def test_omada_export_before_hook_gates_on_management_flag(self) -> None:
+        disabled = self._run_tg(
+            ["render", "--working-dir", str(TOFU_DIR / "omada"), "--format", "json"],
+            check=True,
+        )
+        disabled_hooks = json.loads(disabled.stdout)["terraform"]["before_hook"]
+        self.assertFalse(disabled_hooks["export_omada_state"]["if"])
+        self.assertFalse(disabled_hooks["require_omada_export_path"]["if"])
+        self.assertFalse(disabled_hooks["require_omada_management_env"]["if"])
+        self.assertEqual(disabled_hooks["export_omada_state"]["commands"], ["plan", "refresh", "import"])
+
+        missing_path = self._run_tg(
+            ["render", "--working-dir", str(TOFU_DIR / "omada"), "--format", "json"],
+            env_extra={"TF_VAR_omada_enable_management": "true"},
+            check=True,
+        )
+        missing_hooks = json.loads(missing_path.stdout)["terraform"]["before_hook"]
+        self.assertTrue(missing_hooks["require_omada_export_path"]["if"])
+        self.assertFalse(missing_hooks["require_omada_management_env"]["if"])
+        self.assertFalse(missing_hooks["export_omada_state"]["if"])
+
+        export_target = str(self.work / "omada-export.json")
+        missing_flag = self._run_tg(
+            ["render", "--working-dir", str(TOFU_DIR / "omada"), "--format", "json"],
+            env_extra={"TF_VAR_omada_export_path": export_target},
+            check=True,
+        )
+        missing_flag_hooks = json.loads(missing_flag.stdout)["terraform"]["before_hook"]
+        self.assertTrue(missing_flag_hooks["require_omada_management_env"]["if"])
+        self.assertFalse(missing_flag_hooks["export_omada_state"]["if"])
+
+        enabled = self._run_tg(
+            ["render", "--working-dir", str(TOFU_DIR / "omada"), "--format", "json"],
+            env_extra={
+                "TF_VAR_omada_enable_management": "true",
+                "TF_VAR_omada_export_path": export_target,
+            },
+            check=True,
+        )
+        enabled_hooks = json.loads(enabled.stdout)["terraform"]["before_hook"]
+        hook_enabled = enabled_hooks["export_omada_state"]
+        self.assertFalse(enabled_hooks["require_omada_export_path"]["if"])
+        self.assertFalse(enabled_hooks["require_omada_management_env"]["if"])
+        self.assertTrue(hook_enabled["if"])
+        self.assertIn("--domain-file", hook_enabled["execute"])
+        self.assertIn(export_target, hook_enabled["execute"])
+
 
 if __name__ == "__main__":
     unittest.main()

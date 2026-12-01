@@ -53,23 +53,6 @@ checksum_source = "mise-versions"
 url = "https://github.com/gruntwork-io/terragrunt/releases/download/v1.2.3/terragrunt_darwin_arm64.tar.gz"
 url_api = "https://api.github.com/repos/gruntwork-io/terragrunt/releases/assets/792174753"
 
-[[tools."aqua:hairyhenderson/gomplate"]]
-version = "5.3.1"
-backend = "aqua:hairyhenderson/gomplate"
-specifiers = ["5.3.1"]
-
-[tools."aqua:hairyhenderson/gomplate"."platforms.linux-x64"]
-checksum = "sha256:2a618bfb02a54dd3c76d92ae4375ccc1f33eeb0545d6565ea7c3388359cb93f8"
-checksum_source = "mise-versions"
-url = "https://github.com/hairyhenderson/gomplate/releases/download/v5.3.1/gomplate_linux-amd64"
-url_api = "https://api.github.com/repos/hairyhenderson/gomplate/releases/assets/665811362"
-
-[tools."aqua:hairyhenderson/gomplate"."platforms.macos-arm64"]
-checksum = "sha256:5323cadb7db2c5b14e63e5d5196eaa0bb5d43a53d1fde7a69287f86949870720"
-checksum_source = "mise-versions"
-url = "https://github.com/hairyhenderson/gomplate/releases/download/v5.3.1/gomplate_darwin-arm64"
-url_api = "https://api.github.com/repos/hairyhenderson/gomplate/releases/assets/665811273"
-
 [[tools."aqua:jqlang/jq"]]
 version = "1.8.2"
 backend = "aqua:jqlang/jq"

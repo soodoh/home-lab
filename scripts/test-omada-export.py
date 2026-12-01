@@ -263,6 +263,88 @@ class OmadaExportTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "invalid WAN port bindings"):
             EXPORTER.normalize_port_forward(value)
 
+    def test_cli_domain_file_refuses_mismatched_endpoint_and_in_repo_output(self) -> None:
+        import os
+        import tempfile
+        from unittest import mock
+
+        domain_file = ROOT / "infrastructure" / "tofu" / "omada" / "domain.auto.tfvars.json"
+        endpoint, host, site, network = EXPORTER.load_domain(domain_file)
+        self.assertTrue(endpoint.startswith("https://"))
+        self.assertTrue(host and site and network)
+
+        with tempfile.TemporaryDirectory(prefix="omada-export-cli-") as directory:
+            out = Path(directory) / "export.json"
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": "https://wrong.example.invalid",
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "reviewed Omada endpoint"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(out)])
+
+            in_repo = ROOT / "omada-export-forbidden.json"
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "outside Git"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(in_repo)])
+
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "absolute non-symlink"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", ""])
+
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "must already exist"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(Path(directory) / "missing" / "export.json")])
+
+            shared_dir = Path(directory) / "shared"
+            shared_dir.mkdir(mode=0o755)
+            shared_dir.chmod(0o755)
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "mode-0700"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(shared_dir / "export.json")])
+
+            priv_dir = Path(directory) / "priv"
+            priv_dir.mkdir(mode=0o700)
+            priv_dir.chmod(0o700)
+            bad_mode_target = priv_dir / "existing-bad-mode.json"
+            bad_mode_target.write_text("{}", encoding="utf-8")
+            bad_mode_target.chmod(0o644)
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "owned mode-0600 regular file"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(bad_mode_target)])
+
+            hardlink_target = priv_dir / "hardlinked.json"
+            hardlink_target.write_text("{}", encoding="utf-8")
+            hardlink_target.chmod(0o600)
+            os.link(hardlink_target, priv_dir / "hardlinked-alias.json")
+            with mock.patch.dict(os.environ, {
+                "OMADA_URL": endpoint,
+                "OMADA_USERNAME": "u",
+                "OMADA_PASSWORD": "p",
+            }, clear=True):
+                with self.assertRaisesRegex(SystemExit, "single link"):
+                    EXPORTER.main(["--domain-file", str(domain_file), "--output", str(hardlink_target)])
+
 
 if __name__ == "__main__":
     unittest.main()

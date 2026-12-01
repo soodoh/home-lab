@@ -3,11 +3,9 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import threading
 import unittest
@@ -15,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HELPER = ROOT / "ansible/roles/prowlarr_mam_keepalive/files/prowlarr-mam-keepalive.py"
+HELPER = ROOT / "ansible/roles/prowlarr_mam_keepalive/files/prowlarr-mam-keepalive.sh"
 
 
 class StubProwlarr:
@@ -31,6 +29,7 @@ class StubProwlarr:
         redirect_to=None,
         drop_connection=False,
         oversized_indexer_body=False,
+        empty_indexer_body=False,
     ):
         self.indexers = indexers
         self.search_results = [{"title": "sample"}] if search_results is None else search_results
@@ -41,6 +40,7 @@ class StubProwlarr:
         self.redirect_to = redirect_to
         self.drop_connection = drop_connection
         self.oversized_indexer_body = oversized_indexer_body
+        self.empty_indexer_body = empty_indexer_body
         self.requests = []
 
     def __enter__(self):
@@ -70,7 +70,9 @@ class StubProwlarr:
                     self.end_headers()
                     return
                 if self.path == "/api/v1/indexer":
-                    if stub.oversized_indexer_body:
+                    if stub.empty_indexer_body:
+                        body = b""
+                    elif stub.oversized_indexer_body:
                         body = b"[" + (b" " * (2 * 1024 * 1024)) + b"]"
                     else:
                         body = json.dumps(stub.indexers).encode()
@@ -124,7 +126,7 @@ class ProwlarrMamKeepaliveTest(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            [sys.executable, str(HELPER)],
+            ["bash", str(HELPER)],
             check=False,
             env=env,
             capture_output=True,
@@ -175,7 +177,7 @@ class ProwlarrMamKeepaliveTest(unittest.TestCase):
             with StubProwlarr(indexers=indexers, search_status=403, expected_key="synthetic-secret-value") as stub:
                 res = self.run_helper(stub.url, key_file)
                 self.assertEqual(res.returncode, 1)
-                self.assertIn("http_403", res.stderr)
+                self.assertIn("http_403 indexer=8", res.stderr)
                 self.assertNotIn("synthetic-secret-value", res.stdout + res.stderr)
 
     def test_refuses_missing_or_symlink_api_key_file(self):
@@ -212,9 +214,10 @@ class ProwlarrMamKeepaliveTest(unittest.TestCase):
             self.assertNotIn("invalid-secret", res.stdout + res.stderr)
 
             key_file.write_text("synthetic-key", encoding="utf-8")
-            res = self.run_helper("file:///etc/passwd", key_file)
-            self.assertEqual(res.returncode, 1)
-            self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=invalid_url")
+            for bad_url in ("file:///etc/passwd", "https://prowlarr.ts.diloreto.com bad"):
+                res = self.run_helper(bad_url, key_file)
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=invalid_url")
 
             with StubProwlarr(indexers=[], drop_connection=True) as stub:
                 res = self.run_helper(stub.url, key_file)
@@ -270,36 +273,62 @@ class ProwlarrMamKeepaliveTest(unittest.TestCase):
                 self.assertIn("/api/v1/search?indexerIds=8&type=search&limit=1", paths)
                 self.assertIn("/api/v1/search?indexerIds=11&type=search&limit=1", paths)
 
-    def test_refuses_directory_and_enforces_shared_deadline(self):
-        spec = importlib.util.spec_from_file_location("prowlarr_mam_keepalive", HELPER)
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+            with StubProwlarr(
+                indexers=indexers,
+                search_results_by_id={8: [], 11: []},
+            ) as stub:
+                res = self.run_helper(stub.url, key_file)
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(
+                    res.stderr.strip(),
+                    "prowlarr_mam_keepalive=failed reason=empty_search_result indexer=8; empty_search_result indexer=11",
+                )
 
+    def test_refuses_directory_fifo_nul_key_and_enforces_deadline(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "not-a-file"
             directory.mkdir()
-            with self.assertRaises(ValueError) as raised:
-                module.read_api_key(directory)
-            self.assertEqual(str(raised.exception), "api_key_unavailable")
-
             fifo = Path(tmp) / "pipe"
             os.mkfifo(fifo)
-            with self.assertRaises(ValueError) as raised:
-                module.read_api_key(fifo)
-            self.assertEqual(str(raised.exception), "api_key_unavailable")
+            for candidate in (directory, fifo):
+                res = self.run_helper("http://127.0.0.1:1", candidate)
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=api_key_unavailable")
 
-        with StubProwlarr(indexers=[], transient_statuses=[503, 503]) as stub:
-            with self.assertRaises(ValueError) as raised:
-                module.refresh_myanonamouse(
-                    stub.url,
-                    "synthetic-key",
-                    timeout=5.0,
-                    retry_delays=(10.0, 10.0),
-                    total_deadline=0.2,
-                )
-            self.assertEqual(str(raised.exception), "deadline_exceeded")
-            self.assertEqual(len(stub.requests), 1)
+            nul_key = Path(tmp) / "nul-key"
+            nul_key.write_bytes(b"synthetic\x00key")
+            res = self.run_helper("http://127.0.0.1:1", nul_key)
+            self.assertEqual(res.returncode, 1)
+            self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=api_key_invalid")
+
+            valid_key = Path(tmp) / "valid-key"
+            valid_key.write_text("synthetic-key", encoding="utf-8")
+            with StubProwlarr(indexers=[], transient_statuses=[503, 503]) as stub:
+                res = self.run_helper(stub.url, valid_key, extra_env={"PROWLARR_TOTAL_DEADLINE": "1"})
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=deadline_exceeded")
+                self.assertEqual(len(stub.requests), 1)
+
+            bad_ids = [
+                {"id": -5, "implementation": "MyAnonamouse", "enable": True},
+                {"id": 0, "implementation": "MyAnonamouse", "enable": True},
+                {"id": 1e20, "implementation": "MyAnonamouse", "enable": True},
+            ]
+            with StubProwlarr(indexers=bad_ids) as stub:
+                res = self.run_helper(stub.url, valid_key)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), "prowlarr_mam_keepalive=skipped reason=no_enabled_indexer")
+                self.assertEqual([path for path, _ in stub.requests], ["/api/v1/indexer"])
+
+            with StubProwlarr(indexers=None) as stub:
+                res = self.run_helper(stub.url, valid_key)
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=invalid_indexer_list")
+
+            with StubProwlarr(indexers=[], empty_indexer_body=True) as stub:
+                res = self.run_helper(stub.url, valid_key)
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stderr.strip(), "prowlarr_mam_keepalive=failed reason=invalid_json")
 
 
 if __name__ == "__main__":

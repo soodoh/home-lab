@@ -13,8 +13,8 @@ locals {
   system_settings               = var.authentik_enable_management ? local.desired.systemSettings : {}
   signing_certificates          = var.authentik_enable_management ? local.desired.signingCertificates : {}
   existing_signing_certificates = { for key, certificate in local.signing_certificates : key => certificate if certificate.pk != null }
-  signing_keys = var.authentik_enable_management ? jsondecode(file(var.authentik_signing_keys_path)) : {
-    schemaVersion = 1
+  signing_keys = var.authentik_enable_management && var.authentik_signing_keys != null ? var.authentik_signing_keys : {
+    schemaVersion = 0
     certificates  = {}
   }
 
@@ -66,10 +66,10 @@ check "authentication_ownership" {
 check "signing_key_custody" {
   assert {
     condition = !var.authentik_enable_management || (
-      local.signing_keys.schemaVersion == 1 &&
-      toset(keys(local.signing_keys.certificates)) == toset(keys(local.signing_certificates)) &&
-      alltrue([for certificate in values(local.signing_keys.certificates) :
-        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", certificate.private_key))
+      try(local.signing_keys.schemaVersion, null) == 1 &&
+      try(toset(keys(local.signing_keys.certificates)), toset([])) == toset(keys(local.signing_certificates)) &&
+      alltrue([for certificate in values(try(local.signing_keys.certificates, {})) :
+        can(regex("^-----BEGIN (RSA |EC )?PRIVATE KEY-----", try(certificate.private_key, "")))
       ])
     )
     error_message = "Every managed signing certificate must have private key material from the protected SOPS signing-key input."
@@ -268,7 +268,7 @@ resource "authentik_certificate_key_pair" "signing" {
   name = each.value.name
   # Preserve each native PEM export; the pinned reader appends one newline.
   certificate_data = "${file("${path.module}/${each.value.certificate_file}")}\n"
-  key_data         = "${local.signing_keys.certificates[each.key].private_key}\n"
+  key_data         = "${try(local.signing_keys.certificates[each.key].private_key, "")}\n"
 
   lifecycle {
     precondition {

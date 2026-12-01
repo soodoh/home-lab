@@ -1,6 +1,7 @@
 mock_provider "proxmox" {}
 
 variables {
+  enable_imports           = false
   proxmox_access_api_token = "owner@pve!owner-plan=synthetic-test-token"
 }
 

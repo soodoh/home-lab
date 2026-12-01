@@ -1,6 +1,7 @@
 mock_provider "tailscale" {}
 
 variables {
+  enable_imports              = false
   tailscale_enable_management = true
   tailscale_servers = {
     docker_host = { name = "docker-host.example.ts.net", node_id = "nDockerTestCNTRL" }

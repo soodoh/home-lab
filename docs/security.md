@@ -12,7 +12,7 @@ owner Proxmox apply credentials. The plan-token storage-read exception grants
 `Datastore.Allocate` only at the three existing storage IDs: PVE requires it for
 configuration reads and snippet visibility, but it also permits volume/snippet
 deletion. Treat the plan credential as mutating, not read-only. Changes require
-independent owner risk approval and sealed access expectation alignment;
+independent owner risk approval;
 declarations and observation do not themselves authorize a grant change.
 Native snippet uploads retain Tailscale SSH without deployment keys; pre-pin the
 provider's exact
@@ -87,11 +87,11 @@ See the [delivery audit](compose-secrets.md) for native readers and caveats. Sta
 root-only ACME stores; both production stores and account private keys are in
 the encrypted complete backup. Staging stores remain excluded. Production TLS and tailnet grants do not prove CI/application authentication
 or UDP/HTTP3 negative paths; verify these
-against current live state before relying on them. The non-AWS helper
-reads exported provider variables without prompting and creates disposable
-per-run credential files. Do not keep those files across sessions. Proxmox disk
+against current live state before relying on them. Non-AWS provider runs read
+capability-specific environment variables directly in the private controller
+shell without writing plaintext credential files to disk. Proxmox disk
 and USB identities are reviewed in Git; fresh read-only host observation must
-match them and the host's sealed hardware inputs before planning Proxmox changes.
+match them before planning Proxmox changes.
 
 The repository may contain public age recipients, public certificates and CA
 certificates when they are trust inputs rather than proof of a completed action.
@@ -308,7 +308,7 @@ handshake, so a private hostname or relay authentication alone is insufficient.
 
 ## Recovery material
 
-Restic passwords, Proton credentials, age identities and encrypted recovery bundles
+Borg passphrases, Proton credentials, age identities and encrypted recovery bundles
 belong in independent protected storage. Bundle metadata contains only identities
 freshly observed from the selected live repository chain. It does not contain or
 hash historical Git receipts.

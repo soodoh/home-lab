@@ -8,11 +8,11 @@ import IDs and desired values are not proof that adoption has completed. Follow
 [operations](operations.md) for fresh observation, complete saved-plan review,
 separate apply approval and a subsequent no-op plan.
 
-Run `python3 scripts/test-tofu-roots.py authentik` for native offline behavioral checks. OpenTofu's
-mock-provider framework cannot execute imports, so the small test adapter omits
-only `imports.tf` from a disposable copy; it tests unchanged resource declarations
-with synthetic fixtures and no inherited provider credentials. These tests do not
-replace the live, remote-backed import plan.
+Run `tofu -chdir=infrastructure/tofu/authentik test` (after `tofu init -backend=false`)
+for native offline behavioral checks. `.tftest.hcl` sets `enable_imports = false`
+so OpenTofu's mock-provider framework tests unchanged resource declarations
+with synthetic fixtures directly in place. These tests do not replace the live,
+remote-backed import plan.
 
 ## Directory and onboarding
 
@@ -114,8 +114,8 @@ outside this root; a change to their recipient policy requires separate approval
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `uchiyomi-oidc.pem`,
 `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate material
 whose private keys are authoritative in the separately encrypted
-`signing-keys.sops.json`, decrypted only into the current private controller
-session through `TF_VAR_authentik_signing_keys_path`. The provider's private-key
+`signing-keys.sops.json`, decrypted in memory by Terragrunt's native
+`sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key
 read must succeed before planning; its reader silently omits key data on an
 unsuccessful private-key export, which would otherwise cause a false update.
 Keep remote state, saved plans and all decrypted inputs protected. Configuration

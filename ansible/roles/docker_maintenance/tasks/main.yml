@@ -2,90 +2,37 @@
 - name: Validate native Docker image-prune policy
   ansible.builtin.assert:
     that:
-      - docker_maintenance_prune_helper_path == '/usr/local/libexec/home-lab-docker-image-prune'
       - docker_maintenance_prune_service == 'home-lab-docker-image-prune.service'
       - docker_maintenance_prune_timer == 'home-lab-docker-image-prune.timer'
-      - docker_maintenance_reconciliation_locks | length > 0
-      - >-
-        docker_maintenance_reconciliation_locks | unique | length ==
-        docker_maintenance_reconciliation_locks | length
+      - docker_maintenance_apply_lock_path is match('^/')
+      - docker_maintenance_host_lock_path is match('^/')
     fail_msg: Native Docker maintenance policy is incomplete or unsafe.
 
-- name: Install coordinated native Docker image-prune helper
-  ansible.builtin.copy:
-    dest: "{{ docker_maintenance_prune_helper_path }}"
+- name: Ensure host lock directory exists with root-only permissions
+  ansible.builtin.file:
+    path: "{{ docker_maintenance_host_lock_path | dirname }}"
+    state: directory
     owner: root
     group: root
-    mode: "0755"
-    content: |
-      #!/usr/bin/env bash
-      set -euo pipefail
-      umask 077
+    mode: "0700"
+  become: true
 
-      apply_lock={{ docker_maintenance_apply_lock_path | quote }}
-      backup_lock={{ docker_maintenance_backup_lock_path | quote }}
-      success=false
-      owned=false
-      staging=
-      owner_sha256=
+- name: Ensure host flock file exists with root-only 0600 permissions
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ docker_maintenance_host_lock_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+    follow: false
+  become: true
+  when: not ansible_check_mode
 
-      cleanup() {
-        status=$?
-        trap - EXIT HUP INT TERM
-        if [[ -n $staging && -d $staging ]]; then
-          /usr/bin/rm --force -- "$staging/owner"
-          /usr/bin/rmdir -- "$staging"
-        fi
-        if [[ $owned == true && $success == true ]]; then
-          owner="$apply_lock/owner"
-          [[ $(/usr/bin/stat --format='%U:%G:%a:%F' -- "$apply_lock") == 'root:root:700:directory' ]]
-          [[ $(/usr/bin/stat --format='%U:%G:%a:%h:%F' -- "$owner") == 'root:root:600:1:regular file' ]]
-          [[ $(/usr/bin/sha256sum "$owner" | /usr/bin/cut --delimiter=' ' --fields=1) == "$owner_sha256" ]]
-          tombstone="${apply_lock}.released.$$"
-          [[ ! -e $tombstone ]]
-          /usr/bin/mv --no-target-directory -- "$apply_lock" "$tombstone"
-          /usr/bin/rm -- "$tombstone/owner"
-          /usr/bin/rmdir -- "$tombstone"
-        elif [[ $owned == true ]]; then
-          /usr/bin/printf '%s\n' 'Docker image prune failed; production ownership retained.' >&2
-        fi
-        exit "$status"
-      }
-      trap cleanup EXIT HUP INT TERM
-
-      if [[ ! -f $backup_lock || -L $backup_lock ]]; then
-        /usr/bin/printf '%s\n' 'docker_image_prune=refused reason=backup_lock_missing' >&2
-        exit 1
-      fi
-      exec 9< "$backup_lock"
-      if ! /usr/bin/flock --exclusive --nonblock 9; then
-        /usr/bin/printf '%s\n' 'docker_image_prune=deferred reason=backup_lock_active'
-        exit 0
-      fi
-      {% for path in docker_maintenance_reconciliation_locks %}
-      if [[ -e {{ path | quote }} || -L {{ path | quote }} ]]; then
-        /usr/bin/printf '%s\n' 'docker_image_prune=refused reason=reconciliation_lock_present' >&2
-        exit 1
-      fi
-      {% endfor %}
-      if [[ -e $apply_lock || -L $apply_lock ]]; then
-        /usr/bin/printf '%s\n' 'docker_image_prune=refused reason=production_lock_present' >&2
-        exit 1
-      fi
-
-      staging=$(/usr/bin/mktemp --directory "${apply_lock}.acquiring.XXXXXXXXXX")
-      /usr/bin/printf 'controller=systemd\noperation=docker-image-prune\nstarted=%s\n' \
-        "$(/usr/bin/date --utc +%Y-%m-%dT%H:%M:%SZ)" >"$staging/owner"
-      /usr/bin/chown root:root "$staging" "$staging/owner"
-      /usr/bin/chmod 0700 "$staging"
-      /usr/bin/chmod 0600 "$staging/owner"
-      owner_sha256=$(/usr/bin/sha256sum "$staging/owner" | /usr/bin/cut --delimiter=' ' --fields=1)
-      /usr/bin/mv --no-target-directory -- "$staging" "$apply_lock"
-      staging=
-      owned=true
-
-      /usr/bin/docker image prune --all --force
-      success=true
+- name: Remove obsolete custom Docker image-prune helper script
+  ansible.builtin.file:
+    path: /usr/local/libexec/home-lab-docker-image-prune
+    state: absent
   become: true
 
 - name: Install native Docker image-prune service
@@ -99,10 +46,13 @@
       Description=Prune unused Home Lab Docker images
       After=docker.service
       Requires=docker.service
+      ConditionPathExists=!{{ docker_maintenance_apply_lock_path }}
 
       [Service]
       Type=oneshot
-      ExecStart={{ docker_maintenance_prune_helper_path }}
+      ExecStart=/usr/bin/flock --exclusive --nonblock --conflict-exit-code 0 {{ docker_maintenance_host_lock_path }} \
+        /usr/bin/bash -ec 'test ! -e "$1" && test ! -L "$1" || exit 0; exec /usr/bin/docker image prune --all --force' \
+        -- {{ docker_maintenance_apply_lock_path }}
       UMask=0077
       NoNewPrivileges=true
       PrivateTmp=true

@@ -69,6 +69,10 @@
     group: "{{ item.group }}"
     mode: "{{ item.mode }}"
   loop:
+    - path: "{{ borgmatic_backup_lock_dir }}"
+      owner: root
+      group: root
+      mode: "0700"
     - path: /etc/borgmatic
       owner: root
       group: root
@@ -105,6 +109,17 @@
       owner: root
       group: root
       mode: "0700"
+
+- name: Ensure host flock file exists with root-only 0600 permissions
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ borgmatic_backup_host_lock_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+    follow: false
+  when: not ansible_check_mode
 
 - name: Check whether Borg passphrase file already exists
   ansible.builtin.stat:

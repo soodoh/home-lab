@@ -429,7 +429,7 @@ class NativeVfioTests(unittest.TestCase):
         self.assertEqual(before, PROTOCOL.descriptor_set())
         native_stat = os.stat
         def denied(path, *args, **kwargs):
-            if path == "active.json": raise PermissionError("synthetic inspection denial")
+            if path == VFIO.RETAINED_OWNERS[0].name: raise PermissionError("synthetic inspection denial")
             return native_stat(path, *args, **kwargs)
         with patch.object(VFIO.os, "stat", side_effect=denied): self.refused(backend, mutexes)
 

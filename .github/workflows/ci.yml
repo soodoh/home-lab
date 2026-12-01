@@ -68,8 +68,8 @@ jobs:
       - name: Enforce disposable-controller boundaries
         run: python scripts/check-source-boundaries.py
 
-      - name: Validate Compose image policy
-        run: python scripts/check-compose-image-pins.py
+      - name: Validate Compose, ingress, and service contracts with Conftest
+        run: infrastructure/policy/test-contracts.sh
 
       - name: Validate Renovate configuration natively
         env:
@@ -94,14 +94,12 @@ jobs:
         run: |
           python scripts/test-borgmatic-backup.py
           python scripts/test-proxmox-reboot.py
-          python scripts/test-wolf-security.py
           python scripts/test-wolf-start.py
           python scripts/test-compose-mounts.py
           python scripts/test-qbittorrent-password.py
           python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
-          python scripts/test-provider-preflight.py
 
       - name: Run native source validators
         env:
@@ -146,8 +144,20 @@ jobs:
             export TF_DATA_DIR
             tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
             tofu -chdir="$root" validate
-            if [[ $root == infrastructure/tofu/authentik-access ]]; then
-              tofu -chdir="$root" test
+            if [[ -d $root/tests ]]; then
+              tofu_test_cmd=(
+                env -i
+                "PATH=$PATH"
+                "HOME=$HOME"
+                "AWS_REGION=us-east-1"
+                "TF_IN_AUTOMATION=true"
+                "TF_DATA_DIR=$TF_DATA_DIR"
+              )
+              if [[ -n ${TF_PLUGIN_CACHE_DIR:-} ]]; then
+                tofu_test_cmd+=("TF_PLUGIN_CACHE_DIR=$TF_PLUGIN_CACHE_DIR")
+              fi
+              tofu_test_cmd+=(tofu "-chdir=$root" test -no-color)
+              "${tofu_test_cmd[@]}"
             fi
             # Native lock refresh must not add unpacked hashes for either supported platform.
             # Extra upstream ZIP hashes for unrelated platforms do not invalidate existing locks.
@@ -161,11 +171,10 @@ jobs:
             cmp "$work/lock-before" "$work/lock-after"
           done
 
-      - name: Test native Proxmox ownership declarations
+      - name: Test native Proxmox cloud-init observations
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
-          python scripts/test-tofu-roots.py proxmox proxmox-access proxmox-firewall
           ansible-playbook -i 'localhost,' -c local \
             ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
 
@@ -179,14 +188,9 @@ jobs:
           python scripts/test-omada-export.py
           python scripts/test-omada-mail.py
           shellcheck scripts/check-omada-mail
-          python scripts/controller/test-local-provider-credentials.py
-          python scripts/controller/test-proxmox-hardware-identities.py
-          python scripts/controller/test-proxmox-access-bindings.py
+          python scripts/controller/test-proxmox-controller-observer.py
           python scripts/controller/test-authentik-tofu-foundation.py
-          python scripts/controller/test-tofu-roots-runner.py
-          python scripts/test-tofu-roots.py authentik
           python scripts/controller/test-authentik-secret-readability.py
-          python scripts/controller/test-compose-with-sops.py
 
       - name: Validate infrastructure policy
         run: |
@@ -219,14 +223,14 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
-      - name: Set up pinned gomplate and SOPS with mise
+      - name: Set up pinned SOPS with mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
           version: 2026.11.15
-          install_args: "--locked aqua:getsops/sops aqua:hairyhenderson/gomplate"
+          install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
         run: |
@@ -244,7 +248,6 @@ jobs:
         run: |
           sudo env HOME_LAB_SYSTEMD_TEST_DISPOSABLE=true "$(command -v python)" scripts/test-compose-schedule-systemd.py
           sudo env HOME_LAB_LOCK_TEST_DISPOSABLE=true PATH="$PATH" "$(command -v python)" scripts/test-deployment-interfaces.py
-          sudo env HOME_LAB_LOCK_TEST_DISPOSABLE=true PATH="$PATH" "$(command -v python)" scripts/test-apply-lock-clearance.py
 
       - name: Test the candidate Docker collection against a real inert container
         env:
@@ -325,15 +328,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ffmpeg rsync nftables iproute2
 
-      - name: Set up pinned OpenTofu with mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
-        env:
-          MISE_GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
-        with:
-          version: 2026.11.15
-          install_args: "--locked aqua:opentofu/opentofu"
-
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 
@@ -352,7 +346,6 @@ jobs:
           ansible-playbook -i 'docker-host,' -c local \
             ansible/tests/wolf-image-restart.yml --become -e wolf_image_restart_runtime_test=true
           ansible-playbook -i 'localhost,' -c local ansible/tests/wolf-firewall.yml
-          python scripts/test-tofu-roots.py tailscale
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.

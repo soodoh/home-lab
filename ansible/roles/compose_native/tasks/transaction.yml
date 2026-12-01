@@ -2,7 +2,7 @@
 # Unified Owner-bound mutation interface for Docker-host playbooks.
 # Callers supply compose_native_apply_operation, compose_native_transaction_role
 # (and optional compose_native_transaction_tasks_from / change_class / automated);
-# ownership, under-lock backup admission, observation, and cutoff release stay
+# ownership, under-lock backup admission, observation, and lock release stay
 # behind this single seam.
 - name: Enter the owner-bound mutation window
   ansible.builtin.import_tasks: begin-transaction.yml

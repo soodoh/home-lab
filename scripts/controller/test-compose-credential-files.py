@@ -274,22 +274,14 @@ class NativeFileRendering(unittest.TestCase):
                 production[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
             production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
             production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
-            production["OPENFIT_SECRET"] = "synthetic-$openfit-secret"
+            production["OPENFIT_SECRET"] = "sec$HOME'quote\\slash"
             production["OPENFIT_ADMIN_USER"] = "openfit-admin@example.invalid"
-            production["OPENFIT_ADMIN_PASSWORD"] = 'synthetic-$pw-"quoted"'
+            production["OPENFIT_ADMIN_PASSWORD"] = 'pw"with$dollar\\slash # hash'
             oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
                 "47": {"client_secret": "s" * 64}, "uchiyomi": {"client_secret": "u" * 64},
                 "uchiyomi-x": {"client_secret": "x" * 64}}}
             cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
-            tasks = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/credentials.yml").read_text())
-            # Sandbox privileged ownership on production.env copy for non-root execution.
-            for t in tasks[1]["block"]:
-                if t.get("name") == "Install Compose interpolation environment file":
-                    t["ansible.builtin.copy"].update(owner=uid, group=gid)
-            tasks.append({"name": "Expose only the recreation decision", "ansible.builtin.debug": {"msg": "credential_files_changed={{ compose_native_credentials_changed }}"}})
-            tasks_path = work / "tasks.yml"
-            tasks_path.write_text(yaml.safe_dump(tasks, sort_keys=False))
             inputs_dir = work / "inputs"
             inputs_dir.mkdir(mode=0o700)
             environment_path = work / "production.env"
@@ -298,26 +290,25 @@ class NativeFileRendering(unittest.TestCase):
                 "vars": {
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
-                    "compose_native_controller_python": sys.executable,
                     "compose_native_controller_root": str(ROOT),
-                    "compose_native_implementation_root": str(ROOT),
+                    "compose_native_credentials_dir": str(work),
                     "compose_native_credentials": credentials,
                     "compose_native_credential_inputs_dir": str(inputs_dir),
-                    "compose_native_sops_binary": "sops",
-                    "compose_native_gomplate_binary": "gomplate",
                     "compose_native_runtime_env_path": str(environment_path),
+                    "compose_native_runtime_env_owner": uid,
+                    "compose_native_runtime_env_group": gid,
                 },
                 "tasks": [
-                    {"name": "Run native file tasks", "ansible.builtin.include_tasks": str(tasks_path)},
+                    {"name": "Run native file tasks", "ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "credentials"}},
                 ],
             }]
             playbook_path = work / "playbook.yml"
             playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
 
-            def render(values, expected_status=0):
+            def render(values, oidc=None, cli=None, expected_status=0):
                 (inputs_dir / "production.json").write_text(json.dumps(values))
-                (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets))
-                (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
+                (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets if oidc is None else oidc))
+                (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy if cli is None else cli))
                 environment = os.environ.copy()
                 environment.update(ANSIBLE_CONFIG=str(ROOT / "ansible/ansible.cfg"), ANSIBLE_LOCAL_TEMP=str(work / "ansible"), ANSIBLE_NOCOLOR="1")
                 result = subprocess.run(
@@ -325,11 +316,11 @@ class NativeFileRendering(unittest.TestCase):
                     cwd=ROOT, env=environment, capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode, expected_status, "Synthetic native Ansible rendering failed: " + result.stdout + result.stderr)
-                return result.stdout
+                return result.stdout + result.stderr
 
             desired = json.loads((ROOT / "infrastructure/tofu/authentik/desired.json").read_text())
             first = render(production)
-            self.assertIn("credential_files_changed=True", first)
+            self.assertNotRegex(first, r"changed=0\s")
             for item in credentials["files"]:
                 path = Path(item["path"])
                 self.assertEqual(path.stat().st_mode & 0o777, int(item["mode"], 8))
@@ -350,7 +341,20 @@ class NativeFileRendering(unittest.TestCase):
             cli = yaml.safe_load((work / "cli-proxy-api-config.yaml").read_text())
             self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
             self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
-            self.assertIn("BETTER_AUTH_SECRET='synthetic-\\$openfit-secret'", (work / "openfit.env").read_text())
+            self.assertIn("BETTER_AUTH_SECRET=`sec\\$HOME'quote\\slash`", (work / "openfit.env").read_text())
+            bun_bin = shutil.which("bun")
+            if bun_bin:
+                bun_work = work / "bun-check"
+                bun_work.mkdir()
+                shutil.copyfile(work / "openfit.env", bun_work / ".env")
+                bun_out = subprocess.run(
+                    [bun_bin, "-e", "console.log(JSON.stringify([process.env.BETTER_AUTH_SECRET, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD]))"],
+                    cwd=bun_work, capture_output=True, text=True, check=True,
+                ).stdout
+                self.assertEqual(
+                    json.loads(bun_out),
+                    [production["OPENFIT_SECRET"], production["OPENFIT_ADMIN_USER"], production["OPENFIT_ADMIN_PASSWORD"]],
+                )
             config_env_keys = set(
                 re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=", (ROOT / "services/config.env").read_text())
             )
@@ -358,35 +362,154 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual(kept, config_env_keys | set(BINDINGS["sops_environment_keys"]) | {"VAULTWARDEN_SSO_CLIENT_ID"})
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             second = render(production)
-            self.assertIn("credential_files_changed=False", second)
             self.assertRegex(second, r"changed=0\s")
             raw_path = work / "sonarr-api-key"
             inode = raw_path.stat().st_ino
             production["SONARR_API_KEY"] = "synthetic-replacement"
             third = render(production)
-            self.assertIn("credential_files_changed=True", third)
+            self.assertRegex(third, r"changed=2\s")
             self.assertEqual(raw_path.read_text(), "synthetic-replacement")
             self.assertNotEqual(raw_path.stat().st_ino, inode)
-            for key, invalid in [
-                ("WIREGUARD_ADDRESSES", "10.2.0.2/32,2a07:b944::2:2/128"),
-                ("WIREGUARD_ADDRESSES", "2a07:b944::2:2/128"),
-                ("WIREGUARD_ADDRESSES", "bad-address"),
-                ("WIREGUARD_PRIVATE_KEY", "bad-key"),
-                ("WIREGUARD_COMICS_ADDRESSES", "bad-address"),
-                ("WIREGUARD_COMICS_PRIVATE_KEY", "bad-key"),
-                ("WIREGUARD_SHELFMARK_ADDRESSES", "bad-address"),
-                ("WIREGUARD_SHELFMARK_PRIVATE_KEY", "bad-key"),
-            ]:
-                credential = next(item for item in credentials["files"] if item.get("key") == key)
-                before = Path(credential["path"]).read_bytes()
-                render({**production, key: invalid}, expected_status=2)
-                self.assertEqual(Path(credential["path"]).read_bytes(), before)
+            invalid_cases = [
+                ("ipv6_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}, None, None, "2a07", "WIREGUARD_ADDRESSES"),
+                ("netmask_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/255.255.255.255"}, None, None, "255.255", "WIREGUARD_ADDRESSES"),
+                ("bad_prefix_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/08"}, None, None, "10.2.0.2/08", "WIREGUARD_ADDRESSES"),
+                ("bad_wg_key", {**production, "WIREGUARD_PRIVATE_KEY": "secret-not-a-wg-key"}, None, None, "secret-not-a-wg-key", "WIREGUARD_PRIVATE_KEY"),
+                ("bad_comics_addr", {**production, "WIREGUARD_COMICS_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_COMICS_ADDRESSES"),
+                ("bad_comics_key", {**production, "WIREGUARD_COMICS_PRIVATE_KEY": "bad-key"}, None, None, "bad-key", "WIREGUARD_COMICS_PRIVATE_KEY"),
+                ("bad_shelfmark_addr", {**production, "WIREGUARD_SHELFMARK_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_SHELFMARK_ADDRESSES"),
+                ("bad_shelfmark_key", {**production, "WIREGUARD_SHELFMARK_PRIVATE_KEY": "bad-key"}, None, None, "bad-key", "WIREGUARD_SHELFMARK_PRIVATE_KEY"),
+                ("dup_oidc_id", {**production, "VAULTWARDEN_SSO_CLIENT_ID": "dup-id-secret"}, None, None, "dup-id-secret", None),
+                ("dup_oidc_secret", {**production, "VAULTWARDEN_SSO_CLIENT_SECRET": "dup-secret-val"}, None, None, "dup-secret-val", None),
+                ("bad_oidc_schema", production, {**oidc_secrets, "schemaVersion": 1}, None, "", None),
+                ("short_oidc_secret", production, {**oidc_secrets, "oauthProviders": {**oidc_secrets["oauthProviders"], "47": {"client_secret": "too-short-secret"}}}, None, "too-short-secret", None),
+                ("multiline_raw", {**production, "SONARR_API_KEY": "line1\nsecret-line2"}, None, None, "secret-line2", "SONARR_API_KEY"),
+                ("trailing_nl_raw", {**production, "SONARR_API_KEY": "secret-trailing-nl\n"}, None, None, "secret-trailing-nl", "SONARR_API_KEY"),
+                ("bad_aws_key", {**production, "TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID": "lowercase-secret"}, None, None, "lowercase-secret", None),
+                ("unquotable_openfit", {**production, "OPENFIT_SECRET": "both'and`secret"}, None, None, "both'and`secret", None),
+                ("trailing_backslash_openfit", {**production, "OPENFIT_ADMIN_PASSWORD": "trailing-backslash-secret\\"}, None, None, "trailing-backslash-secret", None),
+            ]
+            for label, bad_prod, bad_oidc, bad_cli, leaked, watch_key in invalid_cases:
+                with self.subTest(case=label):
+                    watched = Path(next(item["path"] for item in credentials["files"] if item.get("key") == watch_key)) if watch_key else None
+                    before = watched.read_bytes() if watched else None
+                    output = render(bad_prod, oidc=bad_oidc, cli=bad_cli, expected_status=2)
+                    self.assertIn("compose_credentials=refused", output)
+                    if leaked:
+                        self.assertNotIn(leaked, output)
+                    if watched is not None:
+                        self.assertEqual(watched.read_bytes(), before)
             # Unsafe existing file metadata must be refused before any rewriting.
             raw_path.chmod(0o644)
+            (inputs_dir / "production.json").write_text(json.dumps(production))
+            (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets))
+            (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
             refused = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
                 cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"}, capture_output=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(raw_path.stat().st_mode & 0o777, 0o644)
+
+    def test_community_sops_end_to_end_decryption_and_compose_validation(self):
+        age_keygen = shutil.which("age-keygen")
+        sops_bin = shutil.which("sops")
+        if not age_keygen or not sops_bin:
+            self.skipTest("Native SOPS decryption test requires age-keygen and sops")
+        with tempfile.TemporaryDirectory(prefix="native-sops-e2e-") as directory:
+            work = Path(directory)
+            uid, gid = str(os.getuid()), str(os.getgid())
+            age_key = work / "age.key"
+            subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
+            age_key.chmod(0o600)
+            recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
+
+            production = {key: f"synthetic-{key}@example.invalid" for key in BINDINGS["sops_environment_keys"]}
+            production.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in BINDINGS["files"] if "key" in item})
+            for prefix in ("WIREGUARD", "WIREGUARD_COMICS", "WIREGUARD_SHELFMARK"):
+                production[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
+                production[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
+            production["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
+            production["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
+            production["OPENFIT_SECRET"] = "synthetic-$openfit-secret"
+            production["OPENFIT_ADMIN_USER"] = "openfit-admin@example.invalid"
+            production["OPENFIT_ADMIN_PASSWORD"] = "synthetic-$openfit-pw"
+            oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
+                "47": {"client_secret": "s" * 64}, "uchiyomi": {"client_secret": "u" * 64},
+                "uchiyomi-x": {"client_secret": "x" * 64}}}
+            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
+
+            def encrypt(name: str, payload: dict, fmt: str) -> Path:
+                plain = work / f"plain-{name}.{fmt}"
+                enc = work / f"{name}.sops.{fmt}"
+                plain.write_text(json.dumps(payload) if fmt == "json" else yaml.safe_dump(payload))
+                subprocess.run(
+                    [sops_bin, "--encrypt", "--age", recipient, "--input-type", fmt, "--output-type", fmt, "--output", str(enc), str(plain)],
+                    cwd=work, check=True, capture_output=True,
+                )
+                plain.unlink()
+                return enc
+
+            prod_sops = encrypt("production", production, "yaml")
+            oidc_sops = encrypt("client-secrets", oidc_secrets, "json")
+            cli_sops = encrypt("cli-proxy-api", cli_proxy, "yaml")
+
+            creds_dir = work / "creds"
+            creds_dir.mkdir(mode=0o700)
+            credentials = copy.deepcopy(BINDINGS)
+            for item in credentials["files"]:
+                item.update(path=str(creds_dir / Path(item["path"]).name), owner=uid, group=gid)
+            env_file = work / "production.env"
+            playbook = [{
+                "name": "Exercise community.sops credential rendering", "hosts": "localhost", "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_controller_root": str(ROOT),
+                    "compose_native_credentials_dir": str(creds_dir),
+                    "compose_native_credentials": credentials,
+                    "compose_native_sops_file": str(prod_sops),
+                    "compose_native_authentik_sops_file": str(oidc_sops),
+                    "compose_native_cli_proxy_sops_file": str(cli_sops),
+                    "compose_native_sops_binary": sops_bin,
+                    "compose_native_sops_age_keyfile": str(age_key),
+                    "compose_native_runtime_env_path": str(env_file),
+                    "compose_native_runtime_env_owner": uid,
+                    "compose_native_runtime_env_group": gid,
+                },
+                "tasks": [
+                    {"name": "Decrypt and render credentials natively", "ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "credentials"}},
+                ],
+            }]
+            playbook_path = work / "sops-playbook.yml"
+            playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
+            env = {**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(work / "ansible"), "ANSIBLE_NOCOLOR": "1"}
+            result = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
+                cwd=ROOT, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((creds_dir / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
+            self.assertEqual((creds_dir / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
+            self.assertNotIn("s" * 64, result.stdout + result.stderr)
+
+            # Also exercise the check-compose-with-sops.yml playbook (both normal and --check) against synthetic SOPS files.
+            for extra_flags in ([], ["--check"]):
+                check_result = subprocess.run(
+                    [
+                        "ansible-playbook", "-i", "localhost,", "-c", "local",
+                        *extra_flags,
+                        str(ROOT / "ansible/playbooks/check-compose-with-sops.yml"),
+                        "-e", f"ansible_python_interpreter={shutil.which('python3')}",
+                        "-e", f"compose_native_sops_file={prod_sops}",
+                        "-e", f"compose_native_authentik_sops_file={oidc_sops}",
+                        "-e", f"compose_native_cli_proxy_sops_file={cli_sops}",
+                        "-e", f"compose_native_sops_binary={sops_bin}",
+                        "-e", f"compose_native_sops_age_keyfile={age_key}",
+                    ],
+                    cwd=ROOT, env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(check_result.returncode, 0, check_result.stdout + check_result.stderr)
+                self.assertIn("compose_configuration=valid", check_result.stdout)
+                self.assertNotIn("s" * 64, check_result.stdout + check_result.stderr)
 
     def test_converge_prunes_only_retired_regular_credential_files(self):
         with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:

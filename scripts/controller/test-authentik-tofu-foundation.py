@@ -2,11 +2,8 @@
 
 import copy
 import json
-import os
 from pathlib import Path
 import subprocess
-import sys
-import tempfile
 import unittest
 
 import yaml
@@ -351,144 +348,6 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
                 capture_output=True, check=True,
             ).stdout.decode()
             self.assertRegex(key_text, r"Public-Key: \(3072 bit\)")
-
-
-
-class AuthentikPlanInputTests(unittest.TestCase):
-    """Execute the real preparation command; fake only SOPS and provider reads."""
-
-    def setUp(self):
-        self.workspace = tempfile.TemporaryDirectory(prefix="authentik-input-test-")
-        self.addCleanup(self.workspace.cleanup)
-        self.work = Path(self.workspace.name)
-        self.bin = self.work / "bin"
-        self.bin.mkdir()
-        self.session = self.work / "session"
-        self.session.mkdir(mode=0o700)
-        self.key = self.work / "age-key"
-        self.key.write_text("synthetic-age-identity")
-        self.key.chmod(0o600)
-        self.clients = {"schemaVersion": 2, "oauthProviders": {
-            key: {"client_secret": "synthetic-secret-" + key} for key in DESIRED["oauthProviders"]
-        }, "ldap": {"bind_password": "s" * 64, "certificate_private_key": "-----BEGIN PRIVATE KEY-----synthetic"}}
-        self.signers = {"schemaVersion": 1, "certificates": {
-            key: {"private_key": "-----BEGIN PRIVATE KEY-----synthetic"} for key in DESIRED["signingCertificates"]
-        }}
-        self.readability_calls = []
-        self.readability_should_fail = False
-        self.environment = {
-            "TF_VAR_authentik_enable_management": "true", "AUTHENTIK_URL": "https://auth.diloreto.com",
-            "AUTHENTIK_TOKEN": "synthetic-token", "SOPS_AGE_KEY_FILE": str(self.key),
-            "TF_VAR_authentik_client_secrets_path": str(self.session / "clients.json"),
-            "TF_VAR_authentik_signing_keys_path": str(self.session / "signers.json"),
-        }
-
-    def _load_preflight(self):
-        from importlib.machinery import SourceFileLoader
-        import importlib.util
-        path = REPO / "scripts" / "provider-preflight"
-        spec = importlib.util.spec_from_loader("provider_preflight", SourceFileLoader("provider_preflight", str(path)))
-        assert spec and spec.loader
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-
-    def prepare(self, expected=0):
-        preflight = self._load_preflight()
-        self.readability_calls.clear()
-
-        def fake_decrypt(path, _age_key):
-            return copy.deepcopy(self.clients if path.name.startswith("client-secrets") else self.signers)
-
-        def fake_readability(_url, _token, _desired, _repo_root):
-            self.readability_calls.append(True)
-            if self.readability_should_fail:
-                raise SystemExit("simulated unreadable provider")
-
-        if expected == 0:
-            preflight.prepare_authentik(
-                self.environment,
-                repo_root=REPO,
-                sops_decryptor=fake_decrypt,
-                readability_checker=fake_readability,
-            )
-        else:
-            with self.assertRaises((ValueError, SystemExit, OSError)):
-                preflight.prepare_authentik(
-                    self.environment,
-                    repo_root=REPO,
-                    sops_decryptor=fake_decrypt,
-                    readability_checker=fake_readability,
-                )
-
-    def test_publishes_exact_private_inputs_and_refuses_reuse(self):
-        self.prepare()
-        self.assertTrue(self.readability_calls)
-        for name, expected in (("clients.json", self.clients), ("signers.json", self.signers)):
-            target = self.session / name
-            self.assertEqual(json.loads(target.read_text()), expected)
-            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
-        self.prepare(expected=1)
-        self.assertEqual(sorted(p.name for p in self.session.iterdir()), ["clients.json", "signers.json"])
-        self.assertEqual(json.loads((self.session / "clients.json").read_text()), self.clients)
-
-    def test_refuses_unprotected_age_identity_or_session(self):
-        self.key.chmod(0o644)
-        self.prepare(expected=1)
-        self.key.chmod(0o600)
-        link = self.work / "linked-key"
-        link.symlink_to(self.key)
-        self.environment["SOPS_AGE_KEY_FILE"] = str(link)
-        self.prepare(expected=1)
-        self.environment["SOPS_AGE_KEY_FILE"] = str(self.key)
-        self.session.chmod(0o755)
-        self.prepare(expected=1)
-        self.assertEqual(list(self.session.iterdir()), [])
-        self.assertFalse(self.readability_calls)
-        self.session.chmod(0o700)
-        os.utime(self.session, (0, 0))
-        self.prepare(expected=1)
-        self.assertFalse(self.readability_calls)
-
-    def test_invalid_authority_and_unreadable_provider_leave_no_plaintext(self):
-        original = copy.deepcopy(self.clients)
-        self.clients["oauthProviders"].pop(next(iter(self.clients["oauthProviders"])))
-        self.prepare(expected=1)
-        self.assertEqual(list(self.session.iterdir()), [])
-        self.assertFalse(self.readability_calls)
-        self.clients = original
-        self.readability_should_fail = True
-        self.prepare(expected=1)
-        self.assertTrue(self.readability_calls)
-        self.assertEqual(list(self.session.iterdir()), [])
-
-    def test_cli_authentik_never_leaks_secrets_to_stdout_or_stderr(self):
-        fake_sops = self.bin / "sops"
-        fake_sops.write_text(
-            f"#!{sys.executable}\n"
-            "import os, sys\n"
-            "sys.stderr.write('leaked synthetic-secret PRIVATE KEY ' + 's' * 64 + '\\n')\n"
-            "raise SystemExit(1)\n"
-        )
-        fake_sops.chmod(0o755)
-        env = {
-            **self.environment,
-            "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
-            "HOME": str(self.work),
-            "TMPDIR": str(self.work),
-        }
-        result = subprocess.run(
-            [str(REPO / "scripts" / "provider-preflight"), "authentik"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("provider_preflight=authentik status=refused", result.stderr)
-        combined = result.stdout + result.stderr
-        for secret in ("synthetic-secret", "synthetic-token", "PRIVATE KEY", "s" * 64):
-            self.assertNotIn(secret, combined)
 
 
 if __name__ == "__main__":

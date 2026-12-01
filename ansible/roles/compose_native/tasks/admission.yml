@@ -1,9 +1,9 @@
 ---
-- name: Require identity from successful production ownership
+- name: Require active production ownership before backup admission
   ansible.builtin.assert:
     that:
-      - apply_lock_owner_sha256 | default('') is match('^[0-9a-f]{64}$')
-    fail_msg: Backup admission requires identity from successful lock acquisition or explicit adoption.
+      - apply_lock_acquired | default(false) | bool
+    fail_msg: Backup admission requires an active production apply lock.
   when: not ansible_check_mode
 
 - name: Establish fresh Borgmatic protection before strict changes
@@ -13,8 +13,8 @@
   when:
     - not ansible_check_mode
     - compose_native_change_class == 'data'
-    - (compose_native_admission_result | default({})).get('owner') != apply_lock_owner_sha256
-      or not (compose_native_admission_result | default({})).get('strict', false)
+    - not ((compose_native_admission_result | default({})).get('admitted', false) | bool)
+      or not ((compose_native_admission_result | default({})).get('strict', false) | bool)
 
 - name: Admit the reviewed change against Borgmatic backup freshness
   ansible.builtin.import_role:
@@ -24,13 +24,12 @@
     borgmatic_backup_observe_admission: "{{ 'routine' if compose_native_change_class == 'routine' else 'strict' }}"
   when: not ansible_check_mode
 
-- name: Record successful admission for this acquired owner only
+- name: Record successful backup admission for this transaction
   ansible.builtin.set_fact:
     compose_native_admission_result:
-      owner: "{{ apply_lock_owner_sha256 }}"
+      admitted: true
       strict: >-
         {{ compose_native_change_class == 'data'
-           or ((compose_native_admission_result | default({})).get('owner') == apply_lock_owner_sha256
-               and (compose_native_admission_result | default({})).get('strict', false)) }}
+           or ((compose_native_admission_result | default({})).get('strict', false) | bool) }}
     cacheable: false
   when: not ansible_check_mode

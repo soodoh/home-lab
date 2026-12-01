@@ -23,12 +23,11 @@ Personal addresses/usernames and all credentials originate in
 [`production.sops.yaml`](../secrets/production.sops.yaml) except where a separate
 authority is explicitly declared. Vaultwarden and Uchiyomi OIDC secrets come from
 [`Authentik client secrets`](../infrastructure/tofu/authentik/client-secrets.sops.json).
-[`credentials.json`](../services/credentials.json) and its JSON Schema
-[`credentials.schema.json`](../services/credentials.schema.json) declare native file
+[`credentials.json`](../services/credentials.json) declares native file
 delivery, actual host permissions and remaining SOPS interpolation inputs.
-[`scripts/render-compose-credentials.py`](../scripts/render-compose-credentials.py)
-decrypts SOPS inputs, validates them against JSON Schema, and renders templates via
-`gomplate` (both standalone and when invoked by Ansible). Vaultwarden's secret
+[`ansible/roles/compose_native/tasks/credentials.yml`](../ansible/roles/compose_native/tasks/credentials.yml)
+decrypts SOPS inputs natively via `community.sops`, validates all bindings and
+values before writing, and renders templates via Ansible `copy`/`template`. Vaultwarden's secret
 retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
 is removed, but its encrypted source is neither deleted nor revoked.
 `production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
@@ -139,7 +138,7 @@ stored `Config.Env`. [O1–O5]
 Direct credential variables are removed from `services/openfit.yml`, and the
 pinned image contains no `.env.production.local`, `.env.local` or
 `.env.production` file shadowing `/app/.env`. Because Bun expands `$`
-references even inside single-quoted values, `services/data/credentials/openfit.env.tmpl`
+references even inside single-quoted values, `services/data/credentials/openfit.env.j2`
 escapes literal `$` as `\$` and wraps values in single quotes (falling back to
 backticks if a value contains `'`), verified against the real Bun runtime.
 Missing/empty default dotenv files can be ignored: qualify required-key loading,
@@ -221,7 +220,7 @@ These are not included as additional passwords/API keys in the count:
   separate owners. This inventory does not imply those systems are secret-free.
 - MyAnonamouse sessions are not stored in SOPS or converged by Compose/OpenTofu.
   Mousehole (`https://mousehole.ts.diloreto.com`) and Prowlarr each maintain a
-  separate UI-managed MAM session persisted in Restic-backed state
+  separate UI-managed MAM session persisted in Borgmatic-backed state
   (`/srv/home-lab-state/mousehole-data` and `/srv/home-lab-state/prowlarr-data`);
   see [MAM sessions](operations.md#mam-sessions-mousehole-and-prowlarr).
 - The previous whole-source dotenv export also included SOPS keys **not injected by Compose**:
@@ -245,7 +244,7 @@ These are not included as additional passwords/API keys in the count:
    dotenv export with an explicit set of still-required interpolation fields.
    Migrating Compose declarations while leaving plaintext credential duplicates
    in `production.env` only solves part of the exposure. Update
-   [`check-compose-with-sops.py`](../scripts/check-compose-with-sops.py) and its
+   [`check-compose-with-sops.yml`](../ansible/playbooks/check-compose-with-sops.yml) and its
    behavior tests to use the same source split; preserve the single Authentik
    authority for Vaultwarden OIDC.
 3. **Declare and provision least-privilege mounts.** Add secret files to the owning
@@ -270,8 +269,8 @@ These are not included as additional passwords/API keys in the count:
    Compose handles image/model/environment changes with `recreate: auto`.
    Approval must cover affected consumers and any native dependency recreation,
    not an unconditional project-wide restart.
-5. **Resolve recovery before removing dotenv copies.** The current Restic
-   files-from list and recovery `common_paths` now declare both `production.env`
+5. **Resolve recovery before removing dotenv copies.** The Borgmatic
+   `source_directories` list now declares both `production.env`
    and `/etc/docker-compose/credentials`. Recyclarr's read-only `secrets.yml` is
    backed up at its host credential-file source, not its container target.
    Qualify a fresh complete backup chain and private restore after activation;

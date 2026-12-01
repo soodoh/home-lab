@@ -2,6 +2,7 @@
 Description=Converge CI-qualified routine Compose images after the scheduled backup chain
 Wants=network-online.target
 After=network-online.target home-lab-borgmatic-daily.service
+ConditionPathExists=!{{ compose_schedule_apply_lock_path | default('/var/lib/home-lab/apply.lock') }}
 
 [Service]
 Type=oneshot
