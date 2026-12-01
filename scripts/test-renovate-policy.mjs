@@ -156,7 +156,7 @@ async function verifyPolicy(dep, manager, packageFile, updateType, automatic) {
 }
 
 for (const [file, expected] of [
-  ['controller/requirements-ci.txt', ['ansible-lint', 'yamllint']],
+  ['controller/requirements-ci.txt', ['ansible-lint', 'jsonschema', 'yamllint']],
   ['controller/requirements-fixtures.txt', ['requests']],
 ]) {
   const ciPackages = pip.extractPackageFile(readRepository(file)).deps;
