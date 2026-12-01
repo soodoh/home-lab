@@ -16,6 +16,10 @@ mock_provider "authentik" {
   }
 }
 
+variables {
+  enable_imports = false
+}
+
 run "disabled_root_has_no_provider_objects" {
   command = plan
 

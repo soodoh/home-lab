@@ -144,8 +144,20 @@ jobs:
             export TF_DATA_DIR
             tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
             tofu -chdir="$root" validate
-            if [[ $root == infrastructure/tofu/authentik-access ]]; then
-              tofu -chdir="$root" test
+            if [[ -d $root/tests ]]; then
+              tofu_test_cmd=(
+                env -i
+                "PATH=$PATH"
+                "HOME=$HOME"
+                "AWS_REGION=us-east-1"
+                "TF_IN_AUTOMATION=true"
+                "TF_DATA_DIR=$TF_DATA_DIR"
+              )
+              if [[ -n ${TF_PLUGIN_CACHE_DIR:-} ]]; then
+                tofu_test_cmd+=("TF_PLUGIN_CACHE_DIR=$TF_PLUGIN_CACHE_DIR")
+              fi
+              tofu_test_cmd+=(tofu "-chdir=$root" test -no-color)
+              "${tofu_test_cmd[@]}"
             fi
             # Native lock refresh must not add unpacked hashes for either supported platform.
             # Extra upstream ZIP hashes for unrelated platforms do not invalidate existing locks.
@@ -159,11 +171,10 @@ jobs:
             cmp "$work/lock-before" "$work/lock-after"
           done
 
-      - name: Test native Proxmox ownership declarations
+      - name: Test native Proxmox cloud-init observations
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
-          python scripts/test-tofu-roots.py proxmox proxmox-access proxmox-firewall
           ansible-playbook -i 'localhost,' -c local \
             ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
 
@@ -179,8 +190,6 @@ jobs:
           shellcheck scripts/check-omada-mail
           python scripts/controller/test-proxmox-controller-observer.py
           python scripts/controller/test-authentik-tofu-foundation.py
-          python scripts/controller/test-tofu-roots-runner.py
-          python scripts/test-tofu-roots.py authentik
           python scripts/controller/test-authentik-secret-readability.py
 
       - name: Validate infrastructure policy
@@ -319,15 +328,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ffmpeg rsync nftables iproute2
 
-      - name: Set up pinned OpenTofu with mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
-        env:
-          MISE_GITHUB_TOKEN: ${{ github.token }}
-          MISE_LOCKED_VERIFY_PROVENANCE: "1"
-        with:
-          version: 2026.11.15
-          install_args: "--locked aqua:opentofu/opentofu"
-
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 
@@ -346,7 +346,6 @@ jobs:
           ansible-playbook -i 'docker-host,' -c local \
             ansible/tests/wolf-image-restart.yml --become -e wolf_image_restart_runtime_test=true
           ansible-playbook -i 'localhost,' -c local ansible/tests/wolf-firewall.yml
-          python scripts/test-tofu-roots.py tailscale
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
