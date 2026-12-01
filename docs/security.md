@@ -12,7 +12,7 @@ owner Proxmox apply credentials. The plan-token storage-read exception grants
 `Datastore.Allocate` only at the three existing storage IDs: PVE requires it for
 configuration reads and snippet visibility, but it also permits volume/snippet
 deletion. Treat the plan credential as mutating, not read-only. Changes require
-independent owner risk approval and sealed access expectation alignment;
+independent owner risk approval;
 declarations and observation do not themselves authorize a grant change.
 Native snippet uploads retain Tailscale SSH without deployment keys; pre-pin the
 provider's exact
@@ -91,7 +91,7 @@ against current live state before relying on them. Non-AWS provider runs read
 capability-specific environment variables directly in the private controller
 shell without writing plaintext credential files to disk. Proxmox disk
 and USB identities are reviewed in Git; fresh read-only host observation must
-match them and the host's sealed hardware inputs before planning Proxmox changes.
+match them before planning Proxmox changes.
 
 The repository may contain public age recipients, public certificates and CA
 certificates when they are trust inputs rather than proof of a completed action.

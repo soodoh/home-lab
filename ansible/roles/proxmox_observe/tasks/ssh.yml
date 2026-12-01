@@ -1,0 +1,97 @@
+---
+- name: Inspect the root authorized_keys symlink
+  ansible.builtin.stat:
+    path: /root/.ssh/authorized_keys
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: proxmox_observe_root_key_link
+  no_log: true
+
+- name: Inspect the PVE cluster authorized_keys file
+  ansible.builtin.stat:
+    path: /etc/pve/priv/authorized_keys
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: proxmox_observe_pve_root_key
+  no_log: true
+
+- name: Verify root authorized_keys symlink and PVE key file metadata before reading
+  ansible.builtin.assert:
+    that:
+      - proxmox_observe_root_key_link.stat.exists | default(false)
+      - proxmox_observe_root_key_link.stat.islnk | default(false)
+      - proxmox_observe_root_key_link.stat.uid | default(-1) == 0
+      - proxmox_observe_root_key_link.stat.gid | default(-1) == 0
+      - proxmox_observe_root_key_link.stat.lnk_target | default('') == '/etc/pve/priv/authorized_keys'
+      - proxmox_observe_pve_root_key.stat.exists | default(false)
+      - proxmox_observe_pve_root_key.stat.isreg | default(false)
+      - not (proxmox_observe_pve_root_key.stat.islnk | default(false))
+      - proxmox_observe_pve_root_key.stat.nlink | default(0) == 1
+      - proxmox_observe_pve_root_key.stat.uid | default(-1) == 0
+      - proxmox_observe_pve_root_key.stat.gr_name | default('') == 'www-data'
+      - proxmox_observe_pve_root_key.stat.mode | default('') == '0600'
+    fail_msg: Proxmox root SSH key path or metadata differs; no repair was attempted.
+  no_log: true
+
+- name: Read the PVE root authorized_keys fingerprint
+  ansible.builtin.command:
+    argv: [/usr/bin/ssh-keygen, -lf, /etc/pve/priv/authorized_keys]
+  register: proxmox_observe_root_key_fingerprints
+  changed_when: false
+  check_mode: false
+  no_log: true
+  timeout: 20
+
+- name: Read effective sshd policy for root
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/sshd
+      - -T
+      - -C
+      - user=root,host=proxmox,addr=127.0.0.1,laddr=127.0.0.1,lport=22
+  register: proxmox_observe_sshd_root
+  changed_when: false
+  check_mode: false
+  no_log: true
+  timeout: 20
+
+- name: Verify single inert PVE root key fingerprint and disabled root SSH key auth
+  ansible.builtin.assert:
+    that:
+      - proxmox_observe_root_key_fingerprints.rc == 0
+      - proxmox_observe_root_key_fingerprints.stderr == ''
+      - proxmox_observe_root_key_fingerprints.stdout_lines | length == 1
+      - (proxmox_observe_root_key_fingerprints.stdout_lines[0].split() | length) >= 2
+      - (proxmox_observe_root_key_fingerprints.stdout_lines[0].split())[1] == proxmox_observe_permitted_root_key_fingerprint
+      - proxmox_observe_sshd_root.rc == 0
+      - proxmox_observe_sshd_root.stderr == ''
+      - "'pubkeyauthentication no' in proxmox_observe_sshd_root.stdout_lines"
+      - "'permitrootlogin no' in proxmox_observe_sshd_root.stdout_lines"
+    fail_msg: Proxmox SSH lockdown or inert root key policy differs; no repair was attempted.
+  no_log: true
+
+- name: Check that unauthorized SSH key files remain absent
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: "{{ proxmox_observe_absent_authorized_key_paths }}"
+  register: proxmox_observe_absent_keys
+  no_log: true
+
+- name: Refuse unexpected authorized_keys files
+  ansible.builtin.assert:
+    that:
+      - not (item.stat.exists | default(false))
+    fail_msg: An unexpected SSH authorized_keys file is present on Proxmox.
+    quiet: true
+  loop: "{{ proxmox_observe_absent_keys.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  no_log: true

@@ -251,7 +251,7 @@ groups and gateway; its settings are not desired state. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
 not a reason to copy live settings into Git. For Proxmox, the host observer must
-compare live disk/USB topology, sealed host expectations and
+compare live disk/USB/ZFS topology against
 [`expected-hardware.json`](../infrastructure/tofu/proxmox/expected-hardware.json)
 before plan/apply; reobserve after topology changes. For ordinary snippet plans
 and after any snippet apply, also run

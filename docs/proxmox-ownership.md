@@ -127,8 +127,8 @@ automation permission to change access. [`access.json`](../infrastructure/tofu/p
 is the desired privilege/binding authority. Token records and secrets remain in
 independent protected custody, not provider state: PVE token-metadata reads require
 `User.Modify`, which also permits token changes. The owner auditor does not receive
-that privilege solely for import. The existing host observer verifies the exact
-sealed identities and privilege separation. A token replacement is an independently
+that privilege solely for import. The existing host observer verifies token
+privilege separation and live ACL bindings against `access.json`. A token replacement is an independently
 approved credential rotation, not ordinary provider adoption.
 
 **Storage-read exception:** PVE requires `Datastore.Allocate` for storage-definition
@@ -139,11 +139,9 @@ to change ACLs. It is nevertheless a **mutating credential**: this permission al
 allows deleting volumes/snippets in those stores, not merely editing definitions.
 Do not call it read-only or assume VM protection blocks the storage API. Changing
 this exception requires explicit independent owner acceptance of that risk.
-Independently align the sealed host access expectations and reviewed observation
-bindings with approved changes; do not capture or rewrite them automatically from
-newly observed permissions. Reviewed
-`additionalAcls` must specify `propagate: false` for each scoped storage binding;
-omitting it retains the existing propagating-ACL expectation. A more-specific PVE
+Update [`access.json`](../infrastructure/tofu/proxmox-access/access.json) with
+explicitly approved changes; do not capture or rewrite it automatically from
+newly observed permissions. Scoped storage ACLs must specify `propagate: false`. A more-specific PVE
 token ACL replaces inherited role privileges: the scoped storage role must retain
 `Datastore.Audit` alongside `Datastore.Allocate`, and the node-modification role
 retains `Sys.Audit`. Otherwise the narrow grants silently remove needed read access.

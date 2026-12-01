@@ -178,8 +178,7 @@ jobs:
           python scripts/test-omada-export.py
           python scripts/test-omada-mail.py
           shellcheck scripts/check-omada-mail
-          python scripts/controller/test-proxmox-hardware-identities.py
-          python scripts/controller/test-proxmox-access-bindings.py
+          python scripts/controller/test-proxmox-controller-observer.py
           python scripts/controller/test-authentik-tofu-foundation.py
           python scripts/controller/test-tofu-roots-runner.py
           python scripts/test-tofu-roots.py authentik
