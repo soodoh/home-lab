@@ -27,6 +27,12 @@ locals {
 }
 
 terraform {
+  before_hook "require_authentik_origin" {
+    commands = ["plan", "apply", "refresh", "import"]
+    execute  = ["python3", "-c", "import sys; sys.exit('DENY: AUTHENTIK_URL must be https://auth.diloreto.com for apply or Authentik management')"]
+    if       = (local.management_enabled || get_terraform_command() == "apply") && trimsuffix(local.authentik_url, "/") != "https://auth.diloreto.com"
+  }
+
   before_hook "forbid_conflicting_authentik_provider_env" {
     commands = ["plan", "apply", "refresh", "import"]
     execute = [

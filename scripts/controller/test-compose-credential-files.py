@@ -256,6 +256,45 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual((target / "credentials.json").stat().st_mode & 0o777, 0o644)
             self.assertEqual((target / "hook.sh").stat().st_mode & 0o777, 0o755)
 
+    def test_native_rsync_preserves_incoming_source_root_mode(self):
+        with tempfile.TemporaryDirectory(prefix="compose-rsync-permission-test-") as directory:
+            work = Path(directory)
+            current = work / "current"
+            current.mkdir(mode=0o700)
+            task_dir = ROOT / "ansible/roles/compose_native/tasks"
+            deploy = yaml.safe_load((task_dir / "deploy.yml").read_text())
+            sync = next(task["block"] for task in deploy if task["name"] == "Sync committed Compose source and converge")
+            incoming_tasks = [task for task in sync if task["name"] in {
+                "Create an incoming Compose source directory on target host",
+                "Set the incoming Compose source root metadata before publication",
+            }]
+            self.assertEqual(len(incoming_tasks), 2)
+            metadata = next(task["ansible.builtin.file"] for task in incoming_tasks if "ansible.builtin.file" in task)
+            self.assertEqual((metadata["owner"], metadata["group"]), ("root", "root"))
+            metadata.update(owner=str(os.getuid()), group=str(os.getgid()))
+            publish = yaml.safe_load((task_dir / "publish.yml").read_text())
+            rsync = next(task for task in publish if task["name"] == "Publish changed Compose source via rsync")
+            playbook = work / "play.yml"
+            playbook.write_text(yaml.safe_dump([{
+                "hosts": "localhost", "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_deployment_root": str(work),
+                    "compose_native_current_dir": str(current),
+                },
+                "tasks": incoming_tasks + [rsync],
+            }], sort_keys=False))
+            result = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
+                cwd=ROOT, capture_output=True, text=True,
+                env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg")}, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            incoming, = work.glob(".incoming-*")
+            self.assertEqual(incoming.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(current.stat().st_mode & 0o777, 0o755)
+
     def test_exact_values_serialization_permissions_idempotency_and_atomic_replacement(self):
         with tempfile.TemporaryDirectory(prefix="native-credential-test-") as directory:
             work = Path(directory)
@@ -367,20 +406,50 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual(raw_path.read_text(), "synthetic-replacement")
             self.assertNotEqual(raw_path.stat().st_ino, inode)
             invalid_cases = [
-                ("ipv6_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}, None, None, "2a07", "WIREGUARD_ADDRESSES"),
-                ("bad_comics_addr", {**production, "WIREGUARD_COMICS_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_COMICS_ADDRESSES"),
-                ("bad_shelfmark_addr", {**production, "WIREGUARD_SHELFMARK_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_SHELFMARK_ADDRESSES"),
+                ("WIREGUARD_ADDRESSES", "10.2.0.2/32,2a07:b944::2:2/128"),
+                ("WIREGUARD_COMICS_ADDRESSES", "bad-address"),
+                ("WIREGUARD_SHELFMARK_ADDRESSES", "bad-address"),
+                ("WIREGUARD_PRIVATE_KEY", "short-private-key"),
+                ("WIREGUARD_COMICS_PRIVATE_KEY", "B" * 43 + "=\n"),
+                ("WIREGUARD_SHELFMARK_PRIVATE_KEY", "!" + "C" * 42 + "="),
+                ("FRIGATE_LEGACY_CAMERA_05_PW", None),
+                ("AUTHENTIK_EMAIL__FROM", None),
+                ("FRIGATE_CAM_USER", ""),
+                ("TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID", None),
+                ("TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY", ""),
+                ("OPENFIT_ADMIN_PASSWORD", "trailing-backslash\\"),
+                ("OPENFIT_SECRET", "both'and`quotes"),
             ]
-            for label, bad_prod, bad_oidc, bad_cli, leaked, watch_key in invalid_cases:
-                with self.subTest(case=label):
-                    watched = Path(next(item["path"] for item in credentials["files"] if item.get("key") == watch_key)) if watch_key else None
-                    before = watched.read_bytes() if watched else None
-                    output = render(bad_prod, oidc=bad_oidc, cli=bad_cli, expected_status=2)
+            watched = [environment_path, *(Path(item["path"]) for item in credentials["files"])]
+
+            def snapshot():
+                return [(path.read_bytes(), path.stat().st_ino) for path in watched]
+
+            before = snapshot()
+            for key, value in invalid_cases:
+                with self.subTest(key=key):
+                    candidate = {**production, "BOOKORBIT_DB_PASSWORD": "must-not-be-written"}
+                    if value is None:
+                        del candidate[key]
+                    else:
+                        candidate[key] = value
+                    output = render(candidate, expected_status=2)
                     self.assertIn("compose_credentials=refused", output)
-                    if leaked:
-                        self.assertNotIn(leaked, output)
-                    if watched is not None:
-                        self.assertEqual(watched.read_bytes(), before)
+                    self.assertNotIn("must-not-be-written", output)
+                    if value:
+                        self.assertNotIn(value.rstrip(), output)
+                    self.assertEqual(snapshot(), before)
+
+            for authority, invalid in [
+                ("oidc", {"oauthProviders": {**oidc_secrets["oauthProviders"], "uchiyomi-x": {}}}),
+                ("cli", {**cli_proxy, "MANAGEMENT_KEY": ["not-a-string"]}),
+            ]:
+                with self.subTest(authority=authority):
+                    candidate = {**production, "BOOKORBIT_DB_PASSWORD": "must-not-be-written"}
+                    output = render(candidate, expected_status=2, **{authority: invalid})
+                    self.assertIn("compose_credentials=refused", output)
+                    self.assertNotIn("must-not-be-written", output)
+                    self.assertEqual(snapshot(), before)
 
     def test_community_sops_end_to_end_decryption_and_compose_validation(self):
         age_keygen = shutil.which("age-keygen")

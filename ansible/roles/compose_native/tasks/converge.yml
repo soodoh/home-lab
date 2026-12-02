@@ -12,8 +12,8 @@
     state: present
     pull: never
     build: never
-    # Model/image changes are native; bind-file changes were handled above.
-    recreate: auto
+    # Replace every container on handoff so none retain Komodo's working-directory label.
+    recreate: "{{ 'always' if (compose_native_observed_dir | default(compose_native_current_dir)) != compose_native_current_dir else 'auto' }}"
     remove_orphans: true
     renew_anon_volumes: false
     wait: true
@@ -30,6 +30,10 @@
       - compose_native_convergence.containers | length == compose_native_expected_service_count | int
     fail_msg: Native Compose convergence did not return the expected service count.
   no_log: true
+
+- name: Use the native deployment directory for post-convergence service updates
+  ansible.builtin.set_fact:
+    compose_native_observed_dir: "{{ compose_native_current_dir }}"
 
 - name: Converge Wolf application image pins without changing host firewall policy
   ansible.builtin.include_role:

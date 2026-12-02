@@ -1,4 +1,10 @@
 ---
+- name: Require safe destination metadata before publishing Compose source
+  ansible.builtin.include_tasks: verify-paths.yml
+  vars:
+    compose_native_path_must_exist: true
+    compose_native_path_specs: "{{ [{'path': compose_native_current_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0755'}] }}"
+
 - name: Publish changed Compose source via rsync
   ansible.builtin.command:
     argv:

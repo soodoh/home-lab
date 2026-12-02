@@ -21,6 +21,11 @@ variable "authentik_signing_keys" {
 variable "authentik_url" {
   type    = string
   default = "https://authentik.invalid"
+
+  validation {
+    condition     = var.authentik_url == "https://authentik.invalid" || trimsuffix(var.authentik_url, "/") == "https://auth.diloreto.com"
+    error_message = "authentik_url must be https://auth.diloreto.com or the disabled placeholder https://authentik.invalid."
+  }
 }
 
 variable "authentik_token" {

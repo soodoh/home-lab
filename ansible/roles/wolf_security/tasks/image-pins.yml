@@ -2,7 +2,7 @@
 # Entered dynamically only after lifecycle admission when at least one pin changed.
 - name: Stop only Wolf before editing application-owned configuration
   community.docker.docker_compose_v2:
-    project_src: "{{ compose_native_current_dir }}"
+    project_src: "{{ compose_native_observed_dir | default(compose_native_current_dir) }}"
     project_name: "{{ compose_native_project_name }}"
     env_files: ["{{ compose_native_runtime_env_path }}"]
     services: [wolf]
@@ -18,7 +18,7 @@
 
 - name: Start only Wolf and wait for native Compose health
   community.docker.docker_compose_v2:
-    project_src: "{{ compose_native_current_dir }}"
+    project_src: "{{ compose_native_observed_dir | default(compose_native_current_dir) }}"
     project_name: "{{ compose_native_project_name }}"
     env_files: ["{{ compose_native_runtime_env_path }}"]
     services: [wolf]

@@ -95,3 +95,43 @@ test_sops_refuses_plaintext_secret if {
 	}
 	"sops: secrets/production.sops.yaml key API_KEY must be encrypted" in main.deny with input as [sops]
 }
+
+test_traefik_tailnet_requires_only_reviewed_tcp_bind if {
+	tfvars := {
+		"path": "infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json",
+		"contents": {"tail_ingress_ipv4": "100.116.163.42"},
+	}
+	message := "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale IPv4"
+	good := ["100.116.163.42:443:443/tcp"]
+	infra := {"path": "services/infra.yml", "contents": {"services": {"traefik-tailnet": {"ports": good}}}}
+	not message in main.deny with input as [infra, tfvars]
+	message in main.deny with input as [infra]
+	every ports in [
+		["443:443"],
+		["0.0.0.0:443:443/tcp"],
+		["192.168.1.10:443:443/tcp"],
+		array.concat(good, ["100.116.163.42:443:443/udp"]),
+	] {
+		bad := {"path": "services/infra.yml", "contents": {"services": {"traefik-tailnet": {"ports": ports}}}}
+		message in main.deny with input as [bad, tfvars]
+	}
+}
+
+test_komodo_aws_credential_env_var_refused if {
+	komodo := {
+		"path": "komodo/compose.yml",
+		"contents": {"services": {"komodo-core": {
+			"image": sprintf("example/komodo:1.0.0@sha256:%s", [sample_sha]),
+			"environment": {"AWS_SECRET_ACCESS_KEY": "synthetic"},
+		}}},
+	}
+	"compose: forbidden AWS credential env var AWS_SECRET_ACCESS_KEY in komodo-core (komodo/compose.yml)" in main.deny with input as [komodo]
+}
+
+test_sops_json_refuses_nested_plaintext_secret if {
+	sops := {
+		"path": "secrets/omada-mail.sops.json",
+		"contents": {"smtp": {"token": "plaintext-oops"}, "sops": {"version": "3.13.3"}},
+	}
+	"sops: secrets/omada-mail.sops.json key smtp must be encrypted" in main.deny with input as [sops]
+}

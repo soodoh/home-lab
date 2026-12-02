@@ -19,4 +19,7 @@ conftest test --strict --combine \
   services/data/traefik-tailnet/routes.yml \
   services/data/wolf/security.json \
   ansible/inventory/host_vars/docker-host.yml \
+  infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json \
+  infrastructure/tofu/authentik/*.sops.json \
+  secrets/*.sops.json \
   secrets/*.sops.yaml

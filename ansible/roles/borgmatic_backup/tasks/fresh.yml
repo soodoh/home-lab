@@ -1,37 +1,21 @@
 ---
-- name: Create a fresh Borgmatic archive across local and NFS repositories
+- name: Create and record a fresh Borgmatic backup under the shared host lock
   ansible.builtin.command:
     argv:
-      - /usr/bin/borgmatic
-      - --config
+      - /usr/bin/bash
+      - -ec
+      - >-
+        test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 &&
+        /usr/bin/borgmatic --config "$2" --verbosity 1 create --stats &&
+        /usr/bin/chmod -R g+rX,o= "$3" && "$4" record-success
+      - --
+      - "{{ borgmatic_backup_host_lock_path }}"
       - "{{ borgmatic_backup_config_path }}"
-      - --verbosity
-      - "1"
-      - create
-      - --stats
+      - "{{ borgmatic_backup_games_repository_path }}"
+      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks"
   environment:
     BORG_BASE_DIR: /var/cache/borgmatic
     BORGMATIC_STATE_DIR: "{{ borgmatic_backup_state_dir }}"
     BORGMATIC_EXPORTS_DIR: "{{ borgmatic_backup_exports_dir }}"
-  become: true
-  changed_when: true
-
-- name: Ensure local games Borg repository remains group-readable for Proton mirror
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/chmod
-      - -R
-      - g+rX,o=
-      - "{{ borgmatic_backup_games_repository_path }}"
-  become: true
-  changed_when: true
-
-- name: Record successful fresh Borgmatic backup timestamp
-  ansible.builtin.command:
-    argv:
-      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks"
-      - record-success
-  environment:
-    BORGMATIC_STATE_DIR: "{{ borgmatic_backup_state_dir }}"
   become: true
   changed_when: true
