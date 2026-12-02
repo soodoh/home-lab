@@ -861,14 +861,17 @@ All services except Nextcloud remain online during capture:
   Vaultwarden, OpenFit, Home Assistant, Zigbee/ZHA, Sonarr, Radarr, Prowlarr,
   Seerr, SABnzbd, Frigate, Karaoke Eternal, Shelfmark, and Jellyfin while their
   live `.db*` files are excluded from raw directory scans.
-- **Remaining application exports** handled by `borgmatic-hooks`
-  (`commands:` scoped to `when: [create]`) stage into `/var/lib/borgmatic/exports`:
-  - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups;
+- **Remaining application exports** run via native Borgmatic `commands:`
+  (`before`/`after: configuration`, scoped to `when: [create]`):
   - Mosquitto `SIGUSR1` persistence flush;
-  - Nextcloud maintenance mode (`occ maintenance:mode --on`, draining active
-    cron) across its MariaDB logical dump, with guaranteed rollback on exit or
-    error (`create` runs in a separate step before `prune compact check` so
-    maintenance mode exits as soon as archival finishes).
+  - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups
+    (`borgmatic-hooks export-suwayomi`) staged into `/var/lib/borgmatic/exports`;
+  - Nextcloud maintenance mode (`occ maintenance:mode --on` / `--off`) around
+    its MariaDB logical dump (`borgmatic-hooks dump-nextcloud`) and archive
+    creation, with Borgmatic's `after: configuration` hook disabling maintenance
+    mode and removing `/var/lib/borgmatic/exports` on both success and failure
+    (`create` runs before `prune compact check` so maintenance mode exits as
+    soon as archival finishes).
 - **Live state and media paths** (Nextcloud data, public Uchiyomi downloads,
   Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores, Compose
   source and credentials) are read directly by Borg. Mindwtr's `.locks`
