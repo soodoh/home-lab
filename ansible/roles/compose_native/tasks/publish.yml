@@ -1,56 +1,19 @@
 ---
-# Own managed publication and its additional bind-mount recreation obligation.
-# Callers consume only the recreation summary, never the mount observations.
-- name: Observe managed bind mount consumers before publication
-  ansible.builtin.script:
-    cmd: >-
-      {{ compose_native_implementation_root }}/scripts/compose-mounts.py
-      --project {{ compose_native_project_name }}
-      --source-root {{ compose_native_current_dir }}
-      --credentials-root {{ compose_native_credentials_dir | quote }}
-    executable: /usr/bin/python3
+- name: Publish changed Compose source via rsync
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/rsync
+      - --archive
+      - --checksum
+      - --delete
+      - --delay-updates
+      - --out-format=%n
+      - "{{ compose_native_incoming_source.path }}/"
+      - "{{ compose_native_current_dir }}/"
   become: true
-  changed_when: false
-  register: compose_native_mounts_before
-  no_log: true
-
-- name: Publish changed Compose source
+  register: compose_native_rsync
+  changed_when: compose_native_rsync.stdout_lines | length > 0
   when: compose_native_source_changed | bool
-  block:
-    - name: Refuse an unresolved previous Compose source tree
-      ansible.builtin.stat:
-        path: "{{ compose_native_previous_dir }}"
-        follow: false
-        get_checksum: false
-        get_mime: false
-      become: true
-      register: compose_native_previous_source
-      failed_when: compose_native_previous_source.stat.exists | default(false)
-
-    - name: Preserve the current source during convergence
-      ansible.builtin.command:
-        argv:
-          - /usr/bin/cp
-          - --archive
-          - --no-target-directory
-          - --
-          - "{{ compose_native_current_dir }}"
-          - "{{ compose_native_previous_dir }}"
-      become: true
-      changed_when: true
-
-    - name: Publish source while preserving unchanged file and directory mounts
-      ansible.builtin.command:
-        argv:
-          - /usr/bin/rsync
-          - --archive
-          - --checksum
-          - --delete
-          - --delay-updates
-          - "{{ compose_native_incoming_source.path }}/"
-          - "{{ compose_native_current_dir }}/"
-      become: true
-      changed_when: true
 
 - name: Provision native credential files and minimal interpolation inputs
   ansible.builtin.include_tasks: credentials.yml
@@ -103,31 +66,83 @@
   no_log: true
   when: not (compose_native_automated | bool)
 
-- name: Observe managed bind mount consumers after publication
-  ansible.builtin.script:
-    cmd: >-
-      {{ compose_native_implementation_root }}/scripts/compose-mounts.py
-      --project {{ compose_native_project_name }}
-      --source-root {{ compose_native_current_dir }}
-      --credentials-root {{ compose_native_credentials_dir | quote }}
-    executable: /usr/bin/python3
-  become: true
-  changed_when: false
-  register: compose_native_mounts_after
-  no_log: true
-
-- name: Initialize explicit bind mount recreation set
+- name: Compute managed host paths changed during publication
   ansible.builtin.set_fact:
+    compose_native_changed_mount_paths: >-
+      {{
+        (compose_native_changed_cred_paths | default([]))
+        + (
+            (compose_native_rsync.stdout_lines | default([]))
+            | select('match', '^services/data/')
+            | reject('match', '/$')
+            | map('regex_replace', '^', compose_native_current_dir ~ '/')
+            | list
+          )
+      }}
     compose_native_recreate_services: []
-
-- name: Select only declared consumers of changed bind mounts
-  ansible.builtin.set_fact:
-    compose_native_recreate_services: "{{ compose_native_recreate_services + [item.key] }}"
-  loop: "{{ (compose_native_mounts_before.stdout | from_json) | dict2items }}"
-  when:
-    - item.key in compose_native_new_services.stdout_lines
-    - item.value != (compose_native_mounts_after.stdout | from_json)[item.key]
+    cacheable: false
   no_log: true
+
+- name: Identify running services mounting any changed config or credential file
+  when: compose_native_changed_mount_paths | length > 0
+  block:
+    - name: List active project container IDs
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - ps
+          - --all
+          - --quiet
+          - --filter
+          - "label=com.docker.compose.project={{ compose_native_project_name }}"
+          - --filter
+          - label=com.docker.compose.oneoff=False
+      become: true
+      register: compose_native_container_ids
+      changed_when: false
+      no_log: true
+
+    - name: Inspect bind mounts of active project containers
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/docker', 'inspect', '--format', compose_native_mount_inspect_fmt]
+             + compose_native_container_ids.stdout_lines }}
+      vars:
+        compose_native_mount_inspect_fmt: >-
+          {% raw %}{"service":{{index .Config.Labels "com.docker.compose.service" | json}},"mounts":{{json .Mounts}}}{% endraw %}
+      become: true
+      register: compose_native_container_mounts
+      changed_when: false
+      no_log: true
+      when: compose_native_container_ids.stdout_lines | length > 0
+
+    - name: Select services whose read-only bind mounts match a changed path
+      ansible.builtin.set_fact:
+        compose_native_recreate_services: >-
+          {{
+            (compose_native_container_mounts.stdout_lines | default([]) | map('from_json') | list)
+            | selectattr('service', 'in', compose_native_new_services.stdout_lines)
+            | list
+          }}
+        cacheable: false
+      no_log: true
+
+    - name: Filter selected services to those mounting changed paths
+      ansible.builtin.set_fact:
+        compose_native_recreate_services: >-
+          {%- set matched = [] -%}
+          {%- for entry in compose_native_recreate_services -%}
+            {%- for mount in entry.mounts | selectattr('Type', 'equalto', 'bind') | rejectattr('RW') -%}
+              {%- for changed in compose_native_changed_mount_paths -%}
+                {%- if changed == mount.Source or changed.startswith(mount.Source ~ '/') -%}
+                  {%- set _ = matched.append(entry.service) -%}
+                {%- endif -%}
+              {%- endfor -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ matched | unique | sort }}
+        cacheable: false
+      no_log: true
 
 - name: Recreate only consumers of changed managed bind mounts
   community.docker.docker_compose_v2:

@@ -5,7 +5,7 @@
 - name: Observe current backup admission before converging Shelfmark settings
   ansible.builtin.import_playbook: observe-backups.yml
 
-- name: Converge Shelfmark connection and acquisition settings under production ownership
+- name: Converge Shelfmark connection and acquisition settings
   hosts: docker-host
   gather_facts: true
   gather_subset: ["!all", min]
@@ -18,11 +18,6 @@
       when: not ansible_check_mode
 
   tasks:
-    - name: Converge Shelfmark consumer settings inside the owner-bound transaction
+    - name: Converge Shelfmark consumer settings
       ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: transaction
-      vars:
-        compose_native_apply_operation: shelfmark-connections
-        compose_native_change_class: data
-        compose_native_transaction_role: shelfmark
+        name: shelfmark

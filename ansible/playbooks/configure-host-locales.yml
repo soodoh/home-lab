@@ -1,11 +1,5 @@
 ---
-- name: Observe current host state before configuring locales
-  ansible.builtin.import_playbook: observe-hosts.yml
-
-- name: Observe current backup admission before configuring locales
-  ansible.builtin.import_playbook: observe-backups.yml
-
-- name: Configure only Docker host locales under production ownership
+- name: Configure only Docker host locales
   hosts: docker-host
   gather_facts: true
   gather_subset: ["!all", min]
@@ -18,11 +12,6 @@
       when: not ansible_check_mode
 
   tasks:
-    - name: Converge host locale availability inside the owner-bound transaction
+    - name: Converge host locale availability
       ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: transaction
-      vars:
-        compose_native_apply_operation: host-locales
-        compose_native_change_class: data
-        compose_native_transaction_role: host_locales
+        name: host_locales

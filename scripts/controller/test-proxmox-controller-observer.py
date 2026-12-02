@@ -63,13 +63,11 @@ class NativeObservationTests(unittest.TestCase):
 
     def test_native_proxmox_observe_assertions_fail_closed_without_printing_input(self):
         main_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/main.yml')
-        owner_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/owners.yml')
         ssh_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/ssh.yml')
         access_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/access.yml')
         hardware_tasks = _load_yaml('ansible/roles/proxmox_observe/tasks/hardware.yml')
 
         service_assert = next(t for t in main_tasks if t['name'] == 'Verify required services are loaded and active')
-        owner_assert = next(t for t in owner_tasks if t['name'] == 'Refuse a retained operation owner without reconciling it')
         ssh_asserts = [t for t in ssh_tasks if 'ansible.builtin.assert' in t]
         access_asserts = [t for t in access_tasks if 'ansible.builtin.assert' in t]
         hw_eval = [t for t in hardware_tasks if 'ansible.builtin.assert' in t]
@@ -135,7 +133,6 @@ class NativeObservationTests(unittest.TestCase):
         cases = [
             ('valid', {}, True),
             ('service-inactive', {'proxmox_observe_services': {'results': [{'item': 'nfs-server.service', 'stdout_lines': ['LoadState=loaded', 'ActiveState=inactive']}]}}, False),
-            ('retained-owner', {'proxmox_observe_owners': {'results': [{'item': '/synthetic/apply.lock', 'stat': {'exists': True}}]}}, False),
             ('ssh-wrong-fingerprint', {'proxmox_observe_root_key_fingerprints': {'rc': 0, 'stderr': '', 'stdout_lines': [f'256 {sentinel} root (ED25519)']}}, False),
             ('ssh-pve-key-symlink', {'proxmox_observe_pve_root_key': {'stat': {'exists': True, 'isreg': False, 'islnk': True, 'nlink': 1, 'uid': 0, 'gr_name': 'www-data', 'mode': '0600'}}}, False),
             ('ssh-root-pubkey-enabled', {'proxmox_observe_sshd_root': {'rc': 0, 'stderr': '', 'stdout_lines': ['permitrootlogin no', 'pubkeyauthentication yes']}}, False),
@@ -171,7 +168,7 @@ class NativeObservationTests(unittest.TestCase):
             ('pool-nonzero-rc', {'proxmox_observe_pool_json': {'rc': 1, 'stderr': sentinel, 'stdout': sentinel}}, False),
         ]
 
-        all_tasks = [service_assert, owner_assert, *ssh_asserts, *access_asserts, *hw_eval]
+        all_tasks = [service_assert, *ssh_asserts, *access_asserts, *hw_eval]
         with tempfile.TemporaryDirectory() as name:
             directory = Path(name)
             config = directory / 'ansible.cfg'

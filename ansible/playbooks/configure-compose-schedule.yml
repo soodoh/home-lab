@@ -5,17 +5,12 @@
   gather_subset: ["!all", min]
   any_errors_fatal: true
   pre_tasks:
-    - name: Refuse unapproved installation inputs before acquiring ownership
+    - name: Refuse unapproved installation inputs
       ansible.builtin.import_role:
         name: compose_schedule
         tasks_from: validate
 
   tasks:
-    - name: Converge the local controller and schedule inside the owner-bound transaction
+    - name: Converge the local controller and schedule
       ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: transaction
-      vars:
-        compose_native_apply_operation: compose-schedule-convergence
-        compose_native_change_class: data
-        compose_native_transaction_role: compose_schedule
+        name: compose_schedule

@@ -5,20 +5,31 @@
   gather_subset: ["!all", min]
   any_errors_fatal: true
   tasks:
-    - name: Stage committed source and converge native Docker host state inside the owner-bound transaction
+    - name: Stage committed source and converge native Docker host state
       block:
-        - name: Stage committed Compose source before entering the owner-bound transaction
+        - name: Stage committed Compose source before convergence
           ansible.builtin.include_role:
             name: compose_native
             tasks_from: stage-source
 
-        - name: Enter the owner-bound mutation window for native site convergence
+        - name: Observe active Compose state before convergence
           ansible.builtin.import_role:
             name: compose_native
-            tasks_from: begin-transaction
+            tasks_from: observe
+
+        - name: Establish fresh Borgmatic backup before full site convergence
+          ansible.builtin.import_role:
+            name: borgmatic_backup
+            tasks_from: fresh
+          when: not ansible_check_mode
+
+        - name: Verify Borgmatic backup freshness before site convergence
+          ansible.builtin.import_role:
+            name: borgmatic_backup
+            tasks_from: observe
           vars:
-            compose_native_apply_operation: native-site-convergence
-            compose_native_change_class: data
+            borgmatic_backup_observe_admission: strict
+          when: not ansible_check_mode
 
         - name: Converge host locale support for SSH clients
           ansible.builtin.import_role:
@@ -195,14 +206,6 @@
             tasks_from: deploy
           vars:
             compose_native_apply_confirmed: true
-
-        - name: Close the owner-bound mutation window after complete native convergence
-          ansible.builtin.import_role:
-            name: compose_native
-            tasks_from: end-transaction
-          vars:
-            compose_native_apply_operation: native-site-convergence
-            compose_native_transaction_post_observe: false
       always:
         - name: Clean up any staged controller archive after site convergence
           ansible.builtin.include_role:

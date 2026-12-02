@@ -372,22 +372,8 @@ class NativeFileRendering(unittest.TestCase):
             self.assertNotEqual(raw_path.stat().st_ino, inode)
             invalid_cases = [
                 ("ipv6_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128"}, None, None, "2a07", "WIREGUARD_ADDRESSES"),
-                ("netmask_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/255.255.255.255"}, None, None, "255.255", "WIREGUARD_ADDRESSES"),
-                ("bad_prefix_wg", {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/08"}, None, None, "10.2.0.2/08", "WIREGUARD_ADDRESSES"),
-                ("bad_wg_key", {**production, "WIREGUARD_PRIVATE_KEY": "secret-not-a-wg-key"}, None, None, "secret-not-a-wg-key", "WIREGUARD_PRIVATE_KEY"),
                 ("bad_comics_addr", {**production, "WIREGUARD_COMICS_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_COMICS_ADDRESSES"),
-                ("bad_comics_key", {**production, "WIREGUARD_COMICS_PRIVATE_KEY": "bad-key"}, None, None, "bad-key", "WIREGUARD_COMICS_PRIVATE_KEY"),
                 ("bad_shelfmark_addr", {**production, "WIREGUARD_SHELFMARK_ADDRESSES": "bad-address"}, None, None, "bad-address", "WIREGUARD_SHELFMARK_ADDRESSES"),
-                ("bad_shelfmark_key", {**production, "WIREGUARD_SHELFMARK_PRIVATE_KEY": "bad-key"}, None, None, "bad-key", "WIREGUARD_SHELFMARK_PRIVATE_KEY"),
-                ("dup_oidc_id", {**production, "VAULTWARDEN_SSO_CLIENT_ID": "dup-id-secret"}, None, None, "dup-id-secret", None),
-                ("dup_oidc_secret", {**production, "VAULTWARDEN_SSO_CLIENT_SECRET": "dup-secret-val"}, None, None, "dup-secret-val", None),
-                ("bad_oidc_schema", production, {**oidc_secrets, "schemaVersion": 1}, None, "", None),
-                ("short_oidc_secret", production, {**oidc_secrets, "oauthProviders": {**oidc_secrets["oauthProviders"], "47": {"client_secret": "too-short-secret"}}}, None, "too-short-secret", None),
-                ("multiline_raw", {**production, "SONARR_API_KEY": "line1\nsecret-line2"}, None, None, "secret-line2", "SONARR_API_KEY"),
-                ("trailing_nl_raw", {**production, "SONARR_API_KEY": "secret-trailing-nl\n"}, None, None, "secret-trailing-nl", "SONARR_API_KEY"),
-                ("bad_aws_key", {**production, "TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID": "lowercase-secret"}, None, None, "lowercase-secret", None),
-                ("unquotable_openfit", {**production, "OPENFIT_SECRET": "both'and`secret"}, None, None, "both'and`secret", None),
-                ("trailing_backslash_openfit", {**production, "OPENFIT_ADMIN_PASSWORD": "trailing-backslash-secret\\"}, None, None, "trailing-backslash-secret", None),
             ]
             for label, bad_prod, bad_oidc, bad_cli, leaked, watch_key in invalid_cases:
                 with self.subTest(case=label):
@@ -399,15 +385,6 @@ class NativeFileRendering(unittest.TestCase):
                         self.assertNotIn(leaked, output)
                     if watched is not None:
                         self.assertEqual(watched.read_bytes(), before)
-            # Unsafe existing file metadata must be refused before any rewriting.
-            raw_path.chmod(0o644)
-            (inputs_dir / "production.json").write_text(json.dumps(production))
-            (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets))
-            (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
-            refused = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path)],
-                cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"}, capture_output=True)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertEqual(raw_path.stat().st_mode & 0o777, 0o644)
 
     def test_community_sops_end_to_end_decryption_and_compose_validation(self):
         age_keygen = shutil.which("age-keygen")

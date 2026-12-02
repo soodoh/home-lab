@@ -115,13 +115,6 @@
   become: true
   changed_when: compose_native_source_changed | bool
 
-- name: Remove the superseded source after successful convergence
-  ansible.builtin.file:
-    path: "{{ compose_native_previous_dir }}"
-    state: absent
-  become: true
-  when: compose_native_source_changed | bool
-
 - name: Report native Compose convergence
   ansible.builtin.debug:
     msg:

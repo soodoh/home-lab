@@ -29,7 +29,6 @@ borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
 borgmatic_backup_lock_dir: /var/lib/home-lab
 borgmatic_backup_host_lock_path: /var/lib/home-lab/host.lock
-borgmatic_backup_apply_lock_path: /var/lib/home-lab/apply.lock
 
 # Unprivileged Proton sync account and rclone configuration.
 borgmatic_backup_proton_user: proton-backup
