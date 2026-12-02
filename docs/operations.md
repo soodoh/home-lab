@@ -835,22 +835,21 @@ groups and the separate qBittorrent patch/digest PRs. GitHub may merge at any ho
 once the required `validate` CI check passes and the branch is up-to-date,
 without waiting for another Renovate run. Keep the
 repository's Allow auto-merge setting and strict required-check rules enabled;
-Renovate configuration alone does not enforce those platform gates. Komodo
-deployments are manual unless `morning-compose-deploy` is separately qualified
-and enabled; a push does not trigger deployment. Registry age checks are
+Renovate configuration alone does not enforce those platform gates. Komodo's
+`morning-compose-deploy` procedure deploys `main` daily at 06:00 Pacific; a push
+does not trigger deployment immediately, and manual deploys remain available in
+the Komodo UI. Registry age checks are
 best-effort: Docker Hub supports them, whereas GHCR and other registries
 without timestamps do not. The explicit
 `timestamp-optional` setting avoids indefinitely blocking those updates; it does
 **not** provide a three-day cooldown there.
 
 The 05:00 host-local Pacific Borgmatic timer runs backups independently of
-Compose deployments. Komodo's `morning-compose-deploy` procedure is declared
-for 06:00 Pacific but starts **disabled**. Bootstrap Komodo from reviewed
-source, then qualify Resource Sync, the live Compose working directory, backup
-freshness, writer exclusion and deployment admission before enabling the schedule.
+Compose deployments. Komodo's `morning-compose-deploy` procedure runs daily at
+06:00 Pacific (`schedule_enabled = true` in `komodo/resources.toml`).
 A successful backup does not trigger a deploy. The Komodo stack command checks
-Borgmatic's success stamp and takes `host.lock` for Compose `up`; it does not
-reproduce the manual Ansible admission and credential rendering.
+Borgmatic's success stamp and takes `host.lock` for Compose `pull` and `up`; it
+does not reproduce the manual Ansible admission and credential rendering.
 
 ```sh
 ansible-playbook ansible/playbooks/configure-komodo.yml --check

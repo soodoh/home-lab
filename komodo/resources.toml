@@ -48,8 +48,7 @@ tags = ["home-lab"]
 schedule_format = "Cron"
 schedule = "0 0 6 * * *"
 schedule_timezone = "America/Los_Angeles"
-# Enable only after Komodo is bootstrapped and qualified.
-schedule_enabled = false
+schedule_enabled = true
 
 [[procedure.config.stage]]
 name = "Deploy Home Lab Compose stack"
