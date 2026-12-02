@@ -264,19 +264,6 @@
       "labels": ["tooling-routine"]
     },
     {
-      "description": "Admit the natively tested SOPS release/checksum pair; host installation remains manual",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["github-release-attachments"],
-      "matchFileNames": ["ansible/roles/compose_schedule/defaults/main.yml"],
-      "matchPackageNames": ["getsops/sops"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "development and CI tooling",
-      "groupSlug": "development-ci-tooling",
-      "automerge": true,
-      "labels": ["tooling-routine"]
-    },
-
-    {
       "description": "Classify provider PRs separately from runtime constraints and Compose",
       "matchManagers": ["terraform"],
       "matchDatasources": ["terraform-provider"],
@@ -310,20 +297,9 @@
         "# renovate: datasource=(?<datasource>npm|github-tags) depName=(?<depName>[^\\s]+)\\s+(?:[A-Z_]+_VERSION|version): (?<currentValue>[^\\s]+)"
       ]
     },
-
     {
       "customType": "regex",
-      "description": "Update the SOPS release tag and Linux amd64 asset checksum together",
-      "managerFilePatterns": ["/^ansible/roles/compose_schedule/defaults/main\\.yml$/"],
-      "matchStrings": [
-        "# renovate: datasource=github-release-attachments depName=getsops/sops\\s+compose_schedule_sops_version: (?<currentValue>v[0-9.]+)\\s+compose_schedule_sops_sha256: (?<currentDigest>[a-f0-9]{64})"
-      ],
-      "depNameTemplate": "getsops/sops",
-      "datasourceTemplate": "github-release-attachments",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
+      "description": "Track Wolf spawned-application image digests",
       "managerFilePatterns": ["/^services/data/wolf/security\\.json$/"],
       "matchStrings": [
         "\"image\"\\s*:\\s*\"(?<depName>ghcr\\.io/games-on-whales/[^:\"]+):(?<currentValue>[^@\" ]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""

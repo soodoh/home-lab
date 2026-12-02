@@ -43,7 +43,6 @@
           {'path': compose_native_current_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0755'},
           {'path': compose_native_runtime_env_path, 'kind': 'file', 'uid': 0, 'gid': 0, 'mode': '0600'},
           {'path': compose_native_credentials_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0700'},
-          {'path': compose_native_artifact_identity_path | dirname, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0711'},
         ]
         + (compose_native_runtime_paths
            | selectattr('observe_when', 'defined')

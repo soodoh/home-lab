@@ -55,9 +55,7 @@
     name: bookorbit
   vars:
     bookorbit_controller_root: "{{ compose_native_controller_root }}"
-  when:
-    - "'bookorbit' in compose_native_new_services.stdout_lines"
-    - not (compose_native_automated | bool)
+  when: "'bookorbit' in compose_native_new_services.stdout_lines"
 
 - name: Verify the complete deployed model and required health before accepting source
   ansible.builtin.include_tasks: observe.yml
@@ -95,31 +93,11 @@
   no_log: true
   when: compose_native_credentials_dir_stat.stat.isdir | default(false)
 
-- name: Publish the converged Compose artifact identity
-  ansible.builtin.copy:
-    content: "{{ compose_native_source_archives.results[1].stat.checksum }}\n"
-    dest: "{{ compose_native_artifact_identity_path }}"
-    owner: root
-    group: root
-    mode: "0444"
-  become: true
-
-- name: Accept the converged source archive
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/mv
-      - --force
-      - --
-      - "{{ compose_native_source_candidate_path }}"
-      - "{{ compose_native_source_archive_path }}"
-  become: true
-  changed_when: compose_native_source_changed | bool
-
 - name: Report native Compose convergence
   ansible.builtin.debug:
     msg:
       project: "{{ compose_native_project_name }}"
-      source_changed: "{{ compose_native_source_changed }}"
+      source_changed: "{{ compose_native_rsync.changed | default(false) }}"
       bind_mount_recreations: "{{ compose_native_recreate_services }}"
       services: "{{ compose_native_convergence.containers | length }}"
       remove_orphans: true

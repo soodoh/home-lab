@@ -138,10 +138,6 @@ class ComposeDelivery(unittest.TestCase):
             mount = volumes["/config/" + directory]
             self.assertTrue(mount["read_only"])
             self.assertEqual(Path(mount["source"]), ROOT / "services/data/recyclarr" / directory)
-            # Committed configuration is recovered from the captured source
-            # archive, rather than a second copy of the active checkout.
-            borgmatic_cfg = (ROOT / "ansible/roles/borgmatic_backup/templates/config.yaml.j2").read_text()
-            self.assertIn("  - /var/lib/docker-compose/source.tar", borgmatic_cfg)
             source_paths = yaml.safe_load((ROOT / "ansible/roles/compose_native/defaults/main.yml").read_text())["compose_native_source_paths"]
             self.assertTrue(any(Path(mount["source"]).relative_to(ROOT).is_relative_to(path) for path in source_paths))
         self.assertNotIn("entrypoint", service)
@@ -245,7 +241,7 @@ class NativeFileRendering(unittest.TestCase):
                         yield from nested_tasks(entry.get(section, []))
 
             deploy = yaml.safe_load((ROOT / "ansible/roles/compose_native/tasks/deploy.yml").read_text())
-            extracts = [t for t in nested_tasks(deploy) if t.get("name") == "Extract committed Compose source"]
+            extracts = [t for t in nested_tasks(deploy) if t.get("name") == "Extract committed Compose source on target host"]
             self.assertEqual(len(extracts), 1)
             task = copy.deepcopy(extracts[0])
             task["become"] = False

@@ -5,14 +5,8 @@
   gather_subset: ["!all", min]
   any_errors_fatal: true
   tasks:
-    - name: Stage committed source and converge native Docker host state
+    - name: Converge native Docker host state
       block:
-        - name: Stage committed Compose source before convergence
-          ansible.builtin.include_role:
-            name: compose_native
-            tasks_from: stage-source
-          tags: [compose]
-
         - name: Observe active Compose state before convergence
           ansible.builtin.import_role:
             name: compose_native
@@ -227,12 +221,6 @@
           ansible.builtin.import_role:
             name: komodo
           tags: [komodo, never]
-      always:
-        - name: Clean up any staged controller archive after site convergence
-          ansible.builtin.include_role:
-            name: compose_native
-            tasks_from: cleanup-staged-source
-          tags: [compose]
 
 - name: Verify the converged native Docker host state
   hosts: docker-host

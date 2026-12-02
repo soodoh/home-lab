@@ -13,7 +13,6 @@
   become: true
   register: compose_native_rsync
   changed_when: compose_native_rsync.stdout_lines | length > 0
-  when: compose_native_source_changed | bool
 
 - name: Provision native credential files and minimal interpolation inputs
   ansible.builtin.include_tasks: credentials.yml
@@ -67,10 +66,10 @@
     bookorbit_expected_media_root: >-
       {{ (lookup('ansible.builtin.file', compose_native_controller_root ~ '/services/config.env')
           | regex_search('(?m)^MEDIA_PATH=(.+)$', '\1') | first) }}
-    bookorbit_prepare_read_only: "{{ compose_native_automated | bool or compose_native_change_class != 'data' }}"
+    bookorbit_prepare_read_only: "{{ compose_native_change_class != 'data' }}"
   when: "'bookorbit' in compose_native_new_services.stdout_lines"
 
-- name: Pull missing digest-pinned images after provisioning reviewed manual configuration
+- name: Pull missing digest-pinned images after provisioning reviewed configuration
   community.docker.docker_compose_v2_pull:
     project_src: "{{ compose_native_current_dir }}"
     project_name: "{{ compose_native_project_name }}"
@@ -83,7 +82,6 @@
   environment:
     HOME: "{{ compose_native_home }}"
   no_log: true
-  when: not (compose_native_automated | bool)
 
 - name: Compute managed host paths changed during publication
   ansible.builtin.set_fact:

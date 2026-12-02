@@ -205,14 +205,12 @@
     mode: "0644"
   loop:
     - home-lab-borgmatic-daily.service
+    - home-lab-borgmatic-daily.timer
     - home-lab-borg-proton-sync.service
     - home-lab-borg-proton-sync.timer
     - home-lab-borg-proton-check.service
     - home-lab-borg-proton-check.timer
   notify: Reload systemd daemon for Borgmatic units
-
-- name: Render the Borgmatic daily timer via the shared daily-timer interface
-  ansible.builtin.import_tasks: daily-timer.yml
 
 - name: Flush systemd daemon reload before enabling timers
   ansible.builtin.meta: flush_handlers
