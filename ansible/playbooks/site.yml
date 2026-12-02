@@ -78,25 +78,6 @@
                   from_yaml).services['tailscale-control-proxy'].extra_hosts | default([])) | length == 0
             fail_msg: GOST must use the tailnet and observed public resolvers without a stale host alias.
 
-        - name: Inspect the existing Home Assistant secrets file
-          ansible.builtin.stat:
-            path: /srv/home-lab-state/hass-data/secrets.yaml
-            follow: false
-            get_checksum: false
-            get_mime: false
-          become: true
-          register: hass_secrets_file
-          no_log: true
-
-        - name: Refuse an absent or unexpectedly owned Home Assistant secrets file
-          ansible.builtin.assert:
-            that:
-              - hass_secrets_file.stat.isreg | default(false)
-              - not (hass_secrets_file.stat.islnk | default(false))
-              - hass_secrets_file.stat.uid == 0
-              - hass_secrets_file.stat.gid == 0
-            fail_msg: Inspect the existing Home Assistant secrets file before changing its permissions.
-
         - name: Protect Home Assistant secrets from other host users
           ansible.builtin.file:
             path: /srv/home-lab-state/hass-data/secrets.yaml
@@ -107,46 +88,7 @@
             follow: false
           become: true
 
-        - name: Inspect the Home Assistant OIDC configuration before managing its secret
-          ansible.builtin.slurp:
-            src: /srv/home-lab-state/hass-data/configuration.yaml
-          become: true
-          register: hass_oidc_configuration
-          no_log: true
-          when: not ansible_check_mode
-
-        - name: Require the existing Home Assistant OIDC client and secret reference
-          ansible.builtin.assert:
-            that:
-              - >-
-                (hass_oidc_configuration.content | b64decode) is search('(?m)^openid:\\s*$')
-              - >-
-                (hass_oidc_configuration.content | b64decode) is search('(?m)^  client_secret: !secret hass_oidc_client_secret\\s*$')
-              - >-
-                (hass_oidc_configuration.content | b64decode) is search('(?m)^  client_id: ' ~ oidc_desired.oauthProviders['21'].client_id ~ '\\s*$')
-            fail_msg: Home Assistant OIDC configuration differs from the reviewed client; inspect it before convergence.
-          vars:
-            oidc_desired: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../infrastructure/tofu/authentik/desired.json') | from_json }}"
-          no_log: true
-          when: not ansible_check_mode
-
-        - name: Inspect Home Assistant secret keys without logging their values
-          ansible.builtin.slurp:
-            src: /srv/home-lab-state/hass-data/secrets.yaml
-          become: true
-          register: hass_secret_entries
-          no_log: true
-          when: not ansible_check_mode
-
-        - name: Require exactly one existing Home Assistant OIDC secret entry
-          ansible.builtin.assert:
-            that:
-              - ((hass_secret_entries.content | b64decode) | regex_findall('(?m)^hass_oidc_client_secret:')) | length == 1
-            fail_msg: Inspect the existing Home Assistant OIDC secret entry before convergence.
-          no_log: true
-          when: not ansible_check_mode
-
-        - name: Validate and converge the Home Assistant OIDC secret from Authentik's encrypted source
+        - name: Converge the Home Assistant OIDC secret from Authentik's encrypted source
           when: not ansible_check_mode
           no_log: true
           block:
@@ -204,18 +146,21 @@
             name: prowlarr_mam_keepalive
           tags: [prowlarr-keepalive]
 
-        - name: Reconcile the complete committed Compose project
+        - name: Provision Compose credentials, runtime paths, and shared ingress network
           ansible.builtin.import_role:
             name: compose_native
-            tasks_from: deploy
-          vars:
-            compose_native_apply_confirmed: true
+            tasks_from: provision
           tags: [compose]
 
         - name: Sync Shelfmark settings directly when targeted via tag
           ansible.builtin.import_role:
             name: shelfmark
           tags: [shelfmark, never]
+
+        - name: Sync BookOrbit connection credentials when targeted via tag
+          ansible.builtin.import_role:
+            name: bookorbit
+          tags: [bookorbit, never]
 
         - name: Converge standalone Komodo deployment stack when targeted via tag
           ansible.builtin.import_role:

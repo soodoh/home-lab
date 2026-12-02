@@ -1,0 +1,34 @@
+---
+# Provision host-side Compose prerequisites owned by Ansible while Komodo owns
+# Git-driven Compose stack convergence.
+- name: Create protected Compose credential directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+  loop:
+    - /etc/docker-compose
+    - "{{ compose_native_credentials_dir }}"
+
+- name: Provision native credential files and minimal interpolation inputs
+  ansible.builtin.include_tasks: credentials.yml
+
+- name: Admit and provision managed application directories and certificate stores
+  ansible.builtin.include_tasks: runtime-paths.yml
+
+- name: Prune retired credential files no longer declared in services/credentials.json
+  ansible.builtin.include_tasks: prune-credentials.yml
+  when: not ansible_check_mode
+
+- name: Ensure shared komodo-ingress internal Docker network exists
+  community.docker.docker_network:
+    name: komodo-ingress
+    driver: bridge
+    internal: true
+    ipam_config:
+      - subnet: 172.26.25.0/29
+    state: present
+  become: true

@@ -203,8 +203,9 @@ terragrunt plan --working-dir "$root" -- -input=false
 terragrunt apply --working-dir "$root" -- -input=false
 ```
 
-For Omada, set `TF_VAR_omada_enable_management=true` and `OMADA_URL` to the
-reviewed `omada_domain.endpoint` when managing resources with Terragrunt.
+For Omada, set `TF_VAR_omada_enable_management=true` (the provider binds the
+reviewed `omada_domain.endpoint` from `domain.auto.tfvars.json` directly) when
+managing resources with Terragrunt.
 `desired.json` and `domain.auto.tfvars.json` define managed
 resources directly and OpenTofu state detects drift. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
@@ -342,8 +343,8 @@ view-only identity does not receive OAuth secrets, so a secret plan would otherw
 propose false updates even if the encrypted value is already live. Protect the
 plan token as a mutating credential. `infrastructure/tofu/authentik/terragrunt.hcl`
 decrypts `client-secrets.sops.json` and `signing-keys.sops.json` in memory via
-Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk). Supply `SOPS_AGE_KEY_FILE`, `AUTHENTIK_URL`, and `AUTHENTIK_TOKEN`
-in your private session; use the same SOPS revision for the saved
+Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk). Supply `SOPS_AGE_KEY_FILE` and `AUTHENTIK_TOKEN`
+in your private session (OpenTofu binds and validates `https://auth.diloreto.com` natively); use the same SOPS revision for the saved
 plan and any consumer update. [Authentik ownership](authentik-ownership.md) defines
 membership, shared stages, system defaults and the certificate-discovery boundary. The apply token remains separate. Vaultwarden's
 protected client-secret file and Home Assistant's existing `!secret` entry derive
@@ -544,27 +545,9 @@ an arbitrary live download.
 
 ### Omada SMTP and recipients
 
-[Omada mail](omada-mail.md) uses a separate SOPS authority and native Ansible
-API SMTP convergence, not Compose interpolation or an invented password-file
-reader. Recipients are derived from independently owned administrator account email
-addresses and alert subscriptions; notification PATCH does not configure them.
-Review account changes separately and require the observed destination set to match
-SOPS before SMTP convergence. Run `ansible-playbook ansible/playbooks/observe.yml --tags omada-mail`
-with a fresh private plan credential session; `converge-omada-mail.yml --check`
-also observes Compose and backup freshness. A separately approved apply uses the
-apply identity. SMTP is controller-wide; the recipient prerequisite is observed
-in the reviewed site. Notification toggles remain provider-owned and must be preserved.
-The mail role never writes notification or account documents. Serialize SMTP
-convergence against account changes, manual edits and OpenTofu notification applies;
-rereading cannot eliminate a concurrent-edit race.
-
-The API masks the SMTP token. Public-settings convergence cannot prove secret
-synchronization; an approved token-only rotation needs its explicit flag. Opt-in
-tests use the reread controller settings, not a transient desired token, and
-successful submission does not prove mailbox delivery. Keep the old token valid
-until receipt is independently verified. After failure, inspect live state and
-preserve private evidence rather than automatically rolling back. SMTP writes and
-test behavior still require live qualification on the first separately approved activation.
+Omada SMTP settings and administrator account alert recipients are managed
+directly in the Omada UI and persisted in Omada's backed-up MongoDB. Notification
+toggles remain provider-owned in OpenTofu.
 
 ### Download-client credential rotation and Arr provider ownership
 
@@ -733,24 +716,19 @@ preview Borgmatic packages, configuration, hooks, Proton sync, and systemd timer
 Repeat without `--check` after approval. This does not select the fresh capture task.
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and the Borgmatic systemd units define recurring capture, pruning, integrity
-checks, and offsite mirroring. `deploy-compose.yml` is a narrower
-Compose-only interface requiring `compose_native_apply_confirmed=true`. Prefer
-it for an independently reviewed service upgrade; use `site.yml` for full host
-convergence. The default change class is `data` (strict admission). Selecting
-`compose_native_change_class=routine` attests a compatibility review; image-only
-does not automatically mean low risk:
+checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
+stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
+SOPS credentials, provision runtime paths, and prune retired credential files
+before deploying in Komodo:
 
 ```sh
-ansible-playbook ansible/playbooks/deploy-compose.yml --check
-# From reviewed committed source, after release/data compatibility review:
-ansible-playbook ansible/playbooks/deploy-compose.yml \
-  -e compose_native_apply_confirmed=true -e compose_native_change_class=routine
+ansible-playbook ansible/playbooks/site.yml --tags compose --check
+ansible-playbook ansible/playbooks/site.yml --tags compose
 ```
 
-The host must have native rsync installed. After an interrupted publication,
-inspect live Compose state and preserve any recovery artifacts before retrying.
-[Recovery](../recovery/README.md) currently supports private staging, not
-production activation.
+After an interrupted deployment, inspect live Compose state and preserve any
+recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
+supports private staging, not production activation.
 
 ### Wolf startup and memory containment
 
@@ -886,7 +864,6 @@ All services except Nextcloud remain online during capture:
   - Omada online MongoDB dump via a pinned local `mongo` tools container;
   - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups;
   - Mosquitto `SIGUSR1` persistence flush;
-  - Jellyfin native backup archive export;
   - Nextcloud maintenance mode (`occ maintenance:mode --on`, draining active
     cron) across its MariaDB logical dump, with guaranteed rollback on exit or
     error (`create` runs in a separate step before `prune compact check` so

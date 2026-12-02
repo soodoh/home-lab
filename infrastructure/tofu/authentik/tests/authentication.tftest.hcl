@@ -372,3 +372,15 @@ run "invalid_signing_keys_fail_preconditions" {
     check.signing_key_custody,
   ]
 }
+
+run "invalid_authentik_url_refused" {
+  command = plan
+
+  variables {
+    authentik_url = "https://other.example.invalid"
+  }
+
+  expect_failures = [
+    var.authentik_url,
+  ]
+}

@@ -1,13 +1,10 @@
 ---
 # Secrets never enter Compose interpolation, Docker environment/arguments, or OpenTofu state.
-- name: Require the adopted Shelfmark identity and encrypted authorities
+- name: Require SOPS identity or caller-supplied credentials for Shelfmark
   ansible.builtin.assert:
     that:
-      - shelfmark_config_root == '/srv/home-lab-state/shelfmark-data'
       - shelfmark_sops_age_keyfile | length > 0 or (shelfmark_production_secrets is defined and shelfmark_client_secrets is defined)
-      - shelfmark_uid == 1000
-      - shelfmark_gid == 1000
-    fail_msg: Shelfmark convergence requires the adopted instance and protected SOPS identity.
+    fail_msg: Shelfmark convergence requires SOPS_AGE_KEY_FILE or caller-supplied credentials.
 
 - name: Converge native Shelfmark connection and acquisition settings
   block:

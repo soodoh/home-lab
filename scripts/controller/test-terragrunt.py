@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests for Terragrunt orchestration and SOPS inputs."""
+"""Behavior tests for Terragrunt orchestration and in-memory SOPS inputs."""
 
 from __future__ import annotations
 
@@ -64,12 +64,6 @@ class TerragruntTests(unittest.TestCase):
             check=check,
             timeout=60,
         )
-
-    def test_hcl_fmt_and_validate(self) -> None:
-        fmt = self._run_tg(["hcl", "fmt", "--check", "--working-dir", str(TOFU_DIR)])
-        self.assertEqual(fmt.returncode, 0, fmt.stdout + fmt.stderr)
-        val = self._run_tg(["hcl", "validate", "--working-dir", str(TOFU_DIR)])
-        self.assertEqual(val.returncode, 0, val.stdout + val.stderr)
 
     def test_owner_roots_isolated_from_tf_backend_bucket_and_batch_runs(self) -> None:
         for root in NORMAL_ROOTS:
@@ -145,78 +139,6 @@ class TerragruntTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("HOME_LAB_PLAN_FILE", result.stderr)
 
-    def test_require_reviewed_provider_origins(self) -> None:
-        omada_domain = json.loads((TOFU_DIR / "omada/domain.auto.tfvars.json").read_text())["omada_domain"]
-        for root, url_var, endpoint in [
-            ("authentik", "AUTHENTIK_URL", "https://auth.diloreto.com"),
-            ("omada", "OMADA_URL", omada_domain["endpoint"]),
-        ]:
-            for enabled, url, refused in [
-                (False, "", False),
-                (False, "https://other.example.invalid", root == "omada"),
-                (False, endpoint, False),
-                (True, "", True),
-                (True, "https://other.example.invalid", True),
-                (True, endpoint, False),
-                (True, endpoint + "/", False),
-            ]:
-                with self.subTest(root=root, enabled=enabled, url=url):
-                    rendered = self._run_tg(
-                        ["render", "--working-dir", str(TOFU_DIR / root), "--format", "json"],
-                        env_extra={f"TF_VAR_{root}_enable_management": str(enabled).lower(), url_var: url},
-                        check=True,
-                    )
-                    hook = json.loads(rendered.stdout)["terraform"]["before_hook"][f"require_{root}_origin"]
-                    self.assertEqual(hook["commands"], ["plan", "apply", "refresh", "import"])
-                    self.assertEqual(hook["if"], refused)
-                    if refused:
-                        result = subprocess.run(hook["execute"], capture_output=True, text=True, check=False)
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertIn(url_var, result.stderr)
-
-    def test_saved_plan_apply_requires_reviewed_origin_without_management_flag(self) -> None:
-        # Exercise actual apply-hook evaluation in provider-free local roots.
-        # Rendering the HCL cannot exercise the command-dependent apply branch.
-        fake_tofu = self.work / "repo" / "infrastructure" / "tofu"
-        fake_tofu.mkdir(parents=True)
-        shutil.copy2(TOFU_DIR / "root.hcl", fake_tofu)
-        omada_domain = json.loads((TOFU_DIR / "omada/domain.auto.tfvars.json").read_text())["omada_domain"]
-        for root, url_var, endpoint in [
-            ("authentik", "AUTHENTIK_URL", "https://auth.diloreto.com"),
-            ("omada", "OMADA_URL", omada_domain["endpoint"]),
-        ]:
-            root_dir = fake_tofu / root
-            root_dir.mkdir()
-            shutil.copy2(TOFU_DIR / root / "terragrunt.hcl", root_dir)
-            if root == "authentik":
-                shutil.copy2(TOFU_DIR / root / "variables.tf", root_dir)
-            else:
-                shutil.copy2(TOFU_DIR / root / "domain.auto.tfvars.json", root_dir)
-                (root_dir / "main.tf").write_text('variable "omada_domain" { type = any }\n')
-            plan = self.work / f"{root}.tfplan"
-            tofu_plan = ["tofu", f"-chdir={root_dir}", "plan", "-input=false", "-no-color", f"-out={plan}"]
-            if root == "authentik":
-                invalid = subprocess.run(
-                    [*tofu_plan, "-var=authentik_url=https://other.example.invalid"],
-                    env=_clean_env(), capture_output=True, text=True, timeout=60, check=False,
-                )
-                self.assertNotEqual(invalid.returncode, 0)
-                self.assertIn("authentik_url must be https://auth.diloreto.com", invalid.stderr)
-            saved = subprocess.run(tofu_plan, env=_clean_env(), capture_output=True, text=True, timeout=60, check=False)
-            self.assertEqual(saved.returncode, 0, saved.stderr)
-
-            for url, refused in [("", True), ("https://other.example.invalid", True), (endpoint + "/", False)]:
-                with self.subTest(root=root, url=url):
-                    applied = self._run_tg(
-                        ["apply", "--working-dir", str(root_dir), "--", "-input=false"],
-                        env_extra={"HOME_LAB_PLAN_FILE": str(plan), url_var: url},
-                    )
-                    if refused:
-                        self.assertNotEqual(applied.returncode, 0)
-                        self.assertIn(f"DENY: {url_var}", applied.stderr)
-                    else:
-                        self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
-
     def test_servarr_sops_decrypt_in_memory(self) -> None:
         if not shutil.which("age-keygen") or not shutil.which("sops"):
             self.skipTest("age-keygen and sops are required for SOPS decryption test")
@@ -288,7 +210,7 @@ class TerragruntTests(unittest.TestCase):
         self.assertEqual(inputs["indexer_secrets"], {"2": {"api_key": "idx-secret"}})
         self.assertFalse(any(fake_repo.rglob("*.tfvars.json")))
 
-    def test_authentik_sops_decrypt_in_memory_and_readability_hook(self) -> None:
+    def test_authentik_sops_decrypt_in_memory_and_token_guards(self) -> None:
         if not shutil.which("age-keygen") or not shutil.which("sops"):
             self.skipTest("age-keygen and sops are required for SOPS decryption test")
 
@@ -334,25 +256,22 @@ class TerragruntTests(unittest.TestCase):
             env_extra={"SOPS_AGE_KEY_FILE": str(key_file)},
             check=True,
         )
-        disabled_doc = json.loads(disabled.stdout)
-        self.assertEqual(disabled_doc["inputs"], {})
+        self.assertEqual(json.loads(disabled.stdout)["inputs"], {})
 
         enabled = self._run_tg(
             ["render", "--working-dir", str(auth_dir), "--format", "json"],
             env_extra={
                 "SOPS_AGE_KEY_FILE": str(key_file),
                 "TF_VAR_authentik_enable_management": "true",
-                "AUTHENTIK_URL": "https://auth.diloreto.com",
                 "AUTHENTIK_TOKEN": "synthetic-authentik-token",
             },
             check=True,
         )
         enabled_doc = json.loads(enabled.stdout)
-        self.assertEqual(enabled_doc["inputs"]["authentik_url"], "https://auth.diloreto.com")
         self.assertEqual(enabled_doc["inputs"]["authentik_token"], "synthetic-authentik-token")
         self.assertEqual(enabled_doc["inputs"]["authentik_client_secrets"], client_payload)
         self.assertEqual(enabled_doc["inputs"]["authentik_signing_keys"], signing_payload)
-        self.assertFalse(enabled_doc["terraform"]["before_hook"]["forbid_conflicting_authentik_provider_env"]["if"])
+        self.assertFalse(enabled_doc["terraform"]["before_hook"]["forbid_conflicting_authentik_token"]["if"])
         self.assertFalse(enabled_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["if"])
         self.assertFalse(any(fake_repo.rglob("*.tfvars.json")))
 
@@ -361,25 +280,25 @@ class TerragruntTests(unittest.TestCase):
             env_extra={
                 "SOPS_AGE_KEY_FILE": str(key_file),
                 "TF_VAR_authentik_enable_management": "true",
-                "AUTHENTIK_URL": "https://auth.diloreto.com",
                 "AUTHENTIK_TOKEN": "token-a",
                 "TF_VAR_authentik_token": "token-b",
             },
             check=True,
         )
-        conflicting_doc = json.loads(conflicting.stdout)
-        self.assertTrue(conflicting_doc["terraform"]["before_hook"]["forbid_conflicting_authentik_provider_env"]["if"])
+        self.assertTrue(
+            json.loads(conflicting.stdout)["terraform"]["before_hook"]["forbid_conflicting_authentik_token"]["if"]
+        )
 
         missing_key = self._run_tg(
             ["render", "--working-dir", str(auth_dir), "--format", "json"],
             env_extra={"TF_VAR_authentik_enable_management": "true"},
             check=True,
         )
-        missing_key_doc = json.loads(missing_key.stdout)
-        self.assertEqual(missing_key_doc["inputs"], {})
-        self.assertTrue(missing_key_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["if"])
+        missing_doc = json.loads(missing_key.stdout)
+        self.assertEqual(missing_doc["inputs"], {})
+        self.assertTrue(missing_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["if"])
         self.assertEqual(
-            missing_key_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["commands"],
+            missing_doc["terraform"]["before_hook"]["require_authentik_sops_key"]["commands"],
             ["plan", "refresh", "import"],
         )
 

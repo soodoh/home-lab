@@ -21,7 +21,6 @@ roll back configuration, **not application data**.
   production activation is not yet qualified.
 - [Security](docs/security.md): protect credentials, state and recovery material.
 - [Deployment access](docs/deployment-access.md): manual Tailscale SSH and the pinned host-local controller.
-- [Omada mail](docs/omada-mail.md): encrypted SMTP authority and approval-gated native convergence.
 
 ## Initial manual setup (or a new controller)
 

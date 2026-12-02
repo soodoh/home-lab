@@ -27,7 +27,7 @@ locals {
 }
 
 provider "authentik" {
-  url      = var.authentik_url
+  url      = var.authentik_enable_management ? var.authentik_url : "https://authentik.invalid"
   token    = var.authentik_token
   insecure = false
 }

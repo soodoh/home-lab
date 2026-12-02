@@ -1,12 +1,4 @@
 ---
-- name: Require the adopted Compose observation identity
-  ansible.builtin.assert:
-    that:
-      - compose_native_project_name == 'docker-compose'
-      - compose_native_current_dir == '/srv/docker-compose/current'
-      - compose_native_runtime_env_path == '/etc/docker-compose/production.env'
-    fail_msg: Compose observation requires the adopted production identity.
-
 - name: Read the working directory labels of running Compose containers
   ansible.builtin.command:
     argv:
@@ -25,65 +17,39 @@
   ansible.builtin.set_fact:
     compose_native_working_dirs: "{{ compose_native_working_dir_labels.stdout_lines | map('from_json') | unique(case_sensitive=true) | list }}"
 
-- name: Require a working directory label on each running Compose container
-  ansible.builtin.assert:
-    that: "'' not in compose_native_working_dirs"
-    fail_msg: A running Compose container is missing com.docker.compose.project.working_dir.
-
-- name: Refuse mixed active Compose working directories
-  ansible.builtin.assert:
-    that: compose_native_working_dirs | length <= 1
-    fail_msg: Running Compose containers disagree on the working directory.
-
-- name: Select the active Compose working directory
-  ansible.builtin.set_fact:
-    compose_native_observed_dir: "{{ compose_native_working_dirs | first | default(compose_native_current_dir) }}"
-
-- name: Require an approved Compose working directory
+- name: Require a single approved Komodo Compose working directory
   ansible.builtin.assert:
     that:
-      - >-
-        compose_native_observed_dir == compose_native_current_dir or
-        (compose_native_observed_dir.startswith('/etc/komodo/') and
-         not compose_native_observed_dir.endswith('/') and
-         '//' not in compose_native_observed_dir and
-         '.' not in compose_native_observed_dir.split('/') and
-         '..' not in compose_native_observed_dir.split('/'))
-    fail_msg: Active Compose source must be the adopted release or a Komodo working directory.
+      - compose_native_working_dirs | length == 1
+      - compose_native_working_dirs[0].startswith('/etc/komodo/')
+      - not compose_native_working_dirs[0].endswith('/')
+      - "'//' not in compose_native_working_dirs[0]"
+      - "'.' not in compose_native_working_dirs[0].split('/')"
+      - "'..' not in compose_native_working_dirs[0].split('/')"
+    fail_msg: Running Compose containers must share a single Komodo working directory under /etc/komodo/.
 
-- name: Require the adopted Compose directory metadata
-  ansible.builtin.include_tasks: verify-paths.yml
-  vars:
-    compose_native_path_must_exist: true
-    compose_native_path_specs: "{{ [{'path': compose_native_current_dir, 'kind': 'directory', 'uid': 0, 'gid': 0, 'mode': '0755'}] }}"
-  when: compose_native_observed_dir == compose_native_current_dir
+- name: Select the active Komodo Compose working directory
+  ansible.builtin.set_fact:
+    compose_native_observed_dir: "{{ compose_native_working_dirs[0] }}"
 
-- name: Require the Komodo working directory and its ancestors to be safe directories
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/python3
-      - -c
-      - |
-        import os
-        import stat
-        import sys
-        from pathlib import Path
-
-        path = sys.argv[1]
-        directory = Path('/etc/komodo')
-        if not path.startswith('/etc/komodo/') or os.path.realpath(path) != path:
-            sys.exit('Active Komodo working directory is not canonical.')
-        for part in ('', *Path(path).relative_to(directory).parts):
-            directory /= part
-            metadata = directory.lstat()
-            if not stat.S_ISDIR(metadata.st_mode) or (metadata.st_uid, metadata.st_gid) != (0, 0) or metadata.st_mode & 0o002:
-                sys.exit(f'Unsafe Komodo directory metadata: {directory}')
-      - "{{ compose_native_observed_dir }}"
-    expand_argument_vars: false
+- name: Inspect the active Komodo working directory metadata
+  ansible.builtin.stat:
+    path: "{{ compose_native_observed_dir }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
   become: true
-  changed_when: false
-  check_mode: false
-  when: compose_native_observed_dir != compose_native_current_dir
+  register: compose_native_observed_dir_stat
+
+- name: Require safe root-owned metadata on the active Komodo working directory
+  ansible.builtin.assert:
+    that:
+      - compose_native_observed_dir_stat.stat.isdir | default(false)
+      - not (compose_native_observed_dir_stat.stat.islnk | default(false))
+      - compose_native_observed_dir_stat.stat.uid == 0
+      - compose_native_observed_dir_stat.stat.gid == 0
+      - not (compose_native_observed_dir_stat.stat.woth | default(true))
+    fail_msg: Unsafe Komodo working directory metadata.
 
 - name: Build the active Compose CLI
   ansible.builtin.set_fact:
@@ -160,10 +126,7 @@
           - not (compose_native_active_credentials_path.stat.islnk | default(false))
           - compose_native_active_credentials_path.stat.uid == 0
           - compose_native_active_credentials_path.stat.gid == 0
-          - >-
-            compose_native_active_credentials_path.stat.mode == '0644'
-            if compose_native_observed_dir == compose_native_current_dir
-            else not compose_native_active_credentials_path.stat.woth
+          - not compose_native_active_credentials_path.stat.woth
         fail_msg: Inspect unexpected active credential source metadata before observation.
 
     - name: Read only active credential names and reader metadata
@@ -278,8 +241,6 @@
       - "{{ item }}"
   become: true
   register: compose_native_required_health
-  # Observe the active declaration, not not-yet-deployed candidate services.
-  # The complete declared/running-set assertion above still refuses missing writers.
   loop: "{{ compose_native_required_healthy_containers | intersect(compose_native_declared_services.stdout_lines) }}"
   changed_when: false
   check_mode: false
@@ -294,37 +255,6 @@
   loop_control:
     label: "{{ item.item }}"
   no_log: true
-
-- name: Preview native Compose convergence
-  community.docker.docker_compose_v2:
-    project_src: "{{ compose_native_observed_dir }}"
-    project_name: "{{ compose_native_project_name }}"
-    files: "{{ compose_native_files }}"
-    env_files:
-      - "{{ compose_native_runtime_env_path }}"
-    state: present
-    pull: never
-    build: never
-    recreate: auto
-    remove_orphans: true
-    renew_anon_volumes: false
-    wait: false
-  become: true
-  environment:
-    HOME: "{{ compose_native_home }}"
-  register: compose_native_active_preview
-  check_mode: true
-  no_log: true
-  when: compose_native_observed_dir == compose_native_current_dir
-
-- name: Require the active native Compose model to be converged
-  ansible.builtin.assert:
-    that:
-      - not compose_native_active_preview.changed
-      - compose_native_active_preview.containers | length == compose_native_declared_services.stdout_lines | length
-    fail_msg: Live Compose state differs from the active model.
-  no_log: true
-  when: compose_native_observed_dir == compose_native_current_dir
 
 - name: Preview Komodo-managed Compose convergence using Periphery's Compose CLI
   ansible.builtin.command:
@@ -356,7 +286,6 @@
   changed_when: false
   check_mode: false
   no_log: true
-  when: compose_native_observed_dir != compose_native_current_dir
 
 - name: Require the active Komodo-managed Compose model to be converged
   ansible.builtin.assert:
@@ -370,7 +299,6 @@
       {{ (compose_native_komodo_preview.stdout_lines + compose_native_komodo_preview.stderr_lines)
          | map('trim') | reject('equalto', '') | list }}
   no_log: true
-  when: compose_native_observed_dir != compose_native_current_dir
 
 - name: Publish the bounded Compose observation
   ansible.builtin.debug:

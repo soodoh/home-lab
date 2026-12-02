@@ -2,33 +2,25 @@
 """Minimal Borgmatic pre/post export hooks for docker-host.
 
 Handles only what Borgmatic's native SQLite/PostgreSQL/file backup cannot do directly:
-- Omada online MongoDB dump via pinned local mongo tools container
+- Omada online MongoDB dump via pinned local mongo tools container (Borgmatic 1.9 lacks mongodump_command)
 - Suwayomi (uchiyomi-engine / uchiyomi-x-engine) on-demand GraphQL backup exports
 - Mosquitto SIGUSR1 persistence flush
-- Jellyfin native backup archive export
 - Nextcloud maintenance mode + MariaDB logical dump with guaranteed rollback
 """
 
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 from datetime import datetime, timezone
-import ipaddress
 import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import stat
 import subprocess
 import sys
 import time
 from typing import Any
-import urllib.error
-import urllib.parse
-import urllib.request
-import zipfile
 
 DOCKER_BIN = os.environ.get("BORGMATIC_DOCKER_BIN", "/usr/bin/docker")
 STATE_DIR = Path(os.environ.get("BORGMATIC_STATE_DIR", "/var/lib/borgmatic"))
@@ -217,72 +209,6 @@ def _flush_mosquitto(timeout_seconds: int = 30) -> None:
         time.sleep(0.1)
 
 
-def _jellyfin_endpoint() -> str:
-    override = os.environ.get("BORGMATIC_JELLYFIN_URL")
-    if override:
-        return override.rstrip("/")
-    raw = _run([DOCKER_BIN, "inspect", "--format", "{{json .NetworkSettings.Ports}}", "jellyfin"], timeout=30).stdout
-    try:
-        bindings = json.loads(raw)["8096/tcp"]
-        if not isinstance(bindings, list) or len(bindings) != 1:
-            raise ValueError
-        host, port = bindings[0]["HostIp"], int(bindings[0]["HostPort"])
-        address = ipaddress.ip_address(host)
-        if not 1 <= port <= 65535:
-            raise ValueError
-    except (ValueError, KeyError, TypeError) as error:
-        raise HookError("jellyfin_port_binding") from error
-    if address.is_unspecified:
-        address = ipaddress.ip_address("127.0.0.1" if address.version == 4 else "::1")
-    rendered_host = f"[{address}]" if address.version == 6 else str(address)
-    return f"http://{rendered_host}:{port}"
-
-
-def _export_jellyfin(target: Path) -> None:
-    source = HOST_STATE_ROOT / "jellyfin-data/config"
-    db_path = source / "data/jellyfin.db"
-    backups_dir = source / "data/backups"
-    with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as db:
-        row = db.execute("SELECT AccessToken FROM ApiKeys ORDER BY Id LIMIT 1").fetchone()
-    if not row or not row[0]:
-        raise HookError("jellyfin_api_key_missing")
-    before = set(backups_dir.glob("*.zip"))
-    request = urllib.request.Request(
-        _jellyfin_endpoint() + "/Backup/Create",
-        method="POST",
-        headers={
-            "Authorization": f'MediaBrowser Token="{urllib.parse.quote(row[0], safe="")}"',
-            "Content-Type": "application/json",
-        },
-        data=json.dumps({"Metadata": True, "Subtitles": True, "Trickplay": False}).encode(),
-    )
-
-    class _NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            return None
-
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    try:
-        with opener.open(request, timeout=1800) as response:
-            if response.status != 200:
-                raise HookError("jellyfin_backup_http_status")
-            response.read(1024 * 1024)
-    except (urllib.error.HTTPError, OSError) as error:
-        raise HookError("jellyfin_backup_request_failed") from error
-
-    created = set(backups_dir.glob("*.zip")) - before
-    if len(created) != 1:
-        raise HookError("jellyfin_backup_archive_count")
-    archive = created.pop()
-    with zipfile.ZipFile(archive) as zipped:
-        if zipped.testzip() is not None:
-            raise HookError("jellyfin_backup_corrupt")
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    shutil.copyfile(archive, target)
-    os.chmod(target, 0o600)
-    _run([DOCKER_BIN, "exec", "jellyfin", "/bin/rm", "--", f"/config/data/backups/{archive.name}"], timeout=60)
-
-
 def prepare(args: argparse.Namespace) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o755)
     if EXPORTS_DIR.exists():
@@ -295,7 +221,6 @@ def prepare(args: argparse.Namespace) -> None:
         _export_suwayomi("uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk")
         _export_suwayomi("uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk")
         _flush_mosquitto()
-        _export_jellyfin(EXPORTS_DIR / "native/jellyfin.zip")
 
         _set_nextcloud_maintenance(True)
         _dump_nextcloud_mariadb(EXPORTS_DIR / "databases/nextcloud.sql")

@@ -9,12 +9,10 @@ borgmatic_backup_proton_transfers: 2
 # Keep the Proton-qualified rclone beta pin verified on docker-host.
 rclone_binary_sha256: "acd2c7aca2996c884a8cd0012b27d74213bc7d02c514d9711166b5023e51ca49"
 
-# Native Compose ownership for the existing host.
+# Native Compose observation and credential rendering for the Komodo-managed host.
 compose_native_project_name: docker-compose
 compose_native_controller_root: "{{ playbook_dir }}/../.."
 compose_native_home: /home/docker
-compose_native_deployment_root: /srv/docker-compose
-compose_native_current_dir: /srv/docker-compose/current
 compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_expected_service_count: 47
 compose_native_required_healthy_containers:

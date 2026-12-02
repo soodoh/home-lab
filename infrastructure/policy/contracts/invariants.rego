@@ -68,3 +68,35 @@ deny contains sprintf("sops: %s key %s must be encrypted", [path, key]) if {
 	not is_array(leaf)
 	not is_sops_encrypted(leaf)
 }
+
+# Authentik non-secret desired inventory must never grant superuser or embed secrets.
+authentik_desired_path := "infrastructure/tofu/authentik/desired.json"
+
+deny contains sprintf("authentik: managed group %s must not be superuser", [name]) if {
+	authentik_desired_path in object.keys(files)
+	some name, group in object.get(files[authentik_desired_path], "groups", {})
+	group.is_superuser == true
+}
+
+deny contains sprintf("authentik: desired.json must not contain secret field %s", [key]) if {
+	authentik_desired_path in object.keys(files)
+	walk(files[authentik_desired_path], [_, node])
+	is_object(node)
+	some key in {"client_secret", "cookie_secret", "password", "token"}
+	key in object.keys(node)
+}
+
+# Credential files must stay under /etc/docker-compose/credentials/, root-owned, and non-world-accessible.
+credentials_path := "services/credentials.json"
+
+deny contains sprintf("credentials: unsafe path or permissions for %s", [entry.path]) if {
+	credentials_path in object.keys(files)
+	some entry in object.get(files[credentials_path], "files", [])
+	not valid_credential_file(entry)
+}
+
+valid_credential_file(entry) if {
+	startswith(entry.path, "/etc/docker-compose/credentials/")
+	entry.owner == "0"
+	regex.match(`^0[0-7]{2}0$`, entry.mode)
+}

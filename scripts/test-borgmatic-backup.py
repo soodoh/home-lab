@@ -5,18 +5,15 @@ from __future__ import annotations
 
 import configparser
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
-import sqlite3
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
-import zipfile
 
 from jinja2 import Environment, FileSystemLoader
 import yaml
@@ -25,7 +22,6 @@ ROOT = Path(__file__).resolve().parent.parent
 ROLE = ROOT / "ansible/roles/borgmatic_backup"
 HOOKS_SCRIPT = ROLE / "files/borgmatic-hooks.py"
 SYNC_SCRIPT = ROLE / "files/borg-proton-sync.py"
-OBSERVE_SCRIPT = ROLE / "files/borgmatic-observe.py"
 
 
 class BorgmaticHooksBehaviorTest(unittest.TestCase):
@@ -41,40 +37,6 @@ class BorgmaticHooksBehaviorTest(unittest.TestCase):
         mqtt_db = host_state / "mosquitto-data/data/mosquitto.db"
         mqtt_db.parent.mkdir(parents=True, exist_ok=True)
         mqtt_db.write_bytes(b"old-mqtt")
-
-        # Jellyfin SQLite API key + backup dir
-        jf_data = host_state / "jellyfin-data/config/data"
-        jf_backups = jf_data / "backups"
-        jf_backups.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(jf_data / "jellyfin.db") as conn:
-            conn.execute("CREATE TABLE ApiKeys (Id INTEGER PRIMARY KEY, AccessToken TEXT)")
-            conn.execute("INSERT INTO ApiKeys (Id, AccessToken) VALUES (1, 'synthetic-jf-token')")
-            conn.commit()
-
-        # Local HTTP server simulating Jellyfin /Backup/Create
-        class JellyfinHandler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                if self.path != "/Backup/Create":
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                if 'Token="synthetic-jf-token"' not in self.headers.get("Authorization", ""):
-                    self.send_response(401)
-                    self.end_headers()
-                    return
-                archive = jf_backups / "jellyfin_backup_synthetic.zip"
-                with zipfile.ZipFile(archive, "w") as zf:
-                    zf.writestr("manifest.json", '{"synthetic": true}')
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"{}")
-
-            def log_message(self, format, *args):
-                return
-
-        server = HTTPServer(("127.0.0.1", 0), JellyfinHandler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
 
         # Fake docker CLI exercising real subprocess invocation
         docker_bin = bin_dir / "docker"
@@ -110,8 +72,6 @@ if args[:2] == ["exec", "uchiyomi-engine"] and "curl" in args:
 if args[:2] == ["exec", "uchiyomi-x-engine"] and "curl" in args:
     sys.stdout.buffer.write(b"TACHIBK-ux")
     sys.exit(0)
-if args[:2] == ["exec", "nextcloud-cron"]:
-    sys.exit(0)
 if args[:2] == ["exec", "nextcloud-db"]:
     if "mariadb-dump" in args[-1]:
         if {fail_mariadb_dump!r}:
@@ -121,10 +81,6 @@ if args[:2] == ["exec", "nextcloud-db"]:
     sys.stdout.write("0\\n")
     sys.exit(0)
 if args[:4] == ["exec", "--user", "www-data", "nextcloud"]:
-    sys.exit(0)
-if args[:3] == ["exec", "jellyfin", "/bin/rm"]:
-    name = Path(args[-1]).name
-    (Path({str(jf_backups)!r}) / name).unlink()
     sys.exit(0)
 sys.exit(1)
 """,
@@ -138,102 +94,89 @@ sys.exit(1)
             "BORGMATIC_STATE_DIR": str(state_dir),
             "BORGMATIC_EXPORTS_DIR": str(exports_dir),
             "BORGMATIC_HOST_STATE_ROOT": str(host_state),
-            "BORGMATIC_JELLYFIN_URL": f"http://127.0.0.1:{server.server_port}",
         }
-        return server, env, state_dir, exports_dir, host_state, log_file, jf_backups
+        return env, state_dir, exports_dir, log_file
 
     def test_prepare_cleanup_and_record_success(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            server, env, state_dir, exports_dir, _host_state, log_file, jf_backups = self._setup_fixture(tmp)
-            try:
-                prep = subprocess.run(
-                    [
-                        sys.executable,
-                        str(HOOKS_SCRIPT),
-                        "prepare",
-                        "--omada-mongodump-image",
-                        "mongo:8.0.19@sha256:" + "0" * 64,
-                    ],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(prep.returncode, 0, prep.stderr)
-                self.assertTrue((state_dir / "nextcloud-maintenance.active").is_file())
-                self.assertEqual((exports_dir / "databases/omada.mongo.archive").read_bytes(), b"MONGODUMP-omada")
-                self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
-                self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
-                self.assertIn(b"MariaDB dump", (exports_dir / "databases/nextcloud.sql").read_bytes())
-                self.assertTrue((exports_dir / "native/jellyfin.zip").is_file())
-                self.assertEqual(list(jf_backups.glob("*.zip")), [])
-                self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
+            env, state_dir, exports_dir, log_file = self._setup_fixture(tmp)
+            prep = subprocess.run(
+                [
+                    sys.executable,
+                    str(HOOKS_SCRIPT),
+                    "prepare",
+                    "--omada-mongodump-image",
+                    "mongo:8.0.19@sha256:" + "0" * 64,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(prep.returncode, 0, prep.stderr)
+            self.assertTrue((state_dir / "nextcloud-maintenance.active").is_file())
+            self.assertEqual((exports_dir / "databases/omada.mongo.archive").read_bytes(), b"MONGODUMP-omada")
+            self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
+            self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
+            self.assertIn(b"MariaDB dump", (exports_dir / "databases/nextcloud.sql").read_bytes())
+            self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
 
-                # Cleanup turns off maintenance mode and removes exports cleanly (and is idempotent)
-                clean = subprocess.run(
-                    [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(clean.returncode, 0, clean.stderr)
-                self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
-                self.assertFalse(exports_dir.exists())
-                self.assertIn("maintenance:mode --off", log_file.read_text(encoding="utf-8"))
+            # Cleanup turns off maintenance mode and removes exports cleanly (and is idempotent)
+            clean = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(clean.returncode, 0, clean.stderr)
+            self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
+            self.assertFalse(exports_dir.exists())
+            self.assertIn("maintenance:mode --off", log_file.read_text(encoding="utf-8"))
 
-                clean_again = subprocess.run(
-                    [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(clean_again.returncode, 0, clean_again.stderr)
+            clean_again = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(clean_again.returncode, 0, clean_again.stderr)
 
-                rec = subprocess.run(
-                    [sys.executable, str(HOOKS_SCRIPT), "record-success"],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(rec.returncode, 0, rec.stderr)
-                stamp = json.loads((state_dir / "last-success.json").read_text(encoding="utf-8"))
-                self.assertEqual(stamp["status"], "ok")
-            finally:
-                server.shutdown()
-                server.server_close()
+            rec = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "record-success"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(rec.returncode, 0, rec.stderr)
+            stamp = json.loads((state_dir / "last-success.json").read_text(encoding="utf-8"))
+            self.assertEqual(stamp["status"], "ok")
 
     def test_prepare_rolls_back_nextcloud_maintenance_on_dump_failure(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            server, env, state_dir, _exports_dir, _host_state, log_file, _jf_backups = self._setup_fixture(
-                tmp, fail_mariadb_dump=True
+            env, state_dir, _exports_dir, log_file = self._setup_fixture(tmp, fail_mariadb_dump=True)
+            prep = subprocess.run(
+                [
+                    sys.executable,
+                    str(HOOKS_SCRIPT),
+                    "prepare",
+                    "--omada-mongodump-image",
+                    "mongo:8.0.19@sha256:" + "0" * 64,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            try:
-                prep = subprocess.run(
-                    [
-                        sys.executable,
-                        str(HOOKS_SCRIPT),
-                        "prepare",
-                        "--omada-mongodump-image",
-                        "mongo:8.0.19@sha256:" + "0" * 64,
-                    ],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertNotEqual(prep.returncode, 0)
-                self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
-                calls = log_file.read_text(encoding="utf-8")
-                self.assertIn("maintenance:mode --on", calls)
-                self.assertIn("maintenance:mode --off", calls)
-            finally:
-                server.shutdown()
-                server.server_close()
+            self.assertNotEqual(prep.returncode, 0)
+            self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
+            calls = log_file.read_text(encoding="utf-8")
+            self.assertIn("maintenance:mode --on", calls)
+            self.assertIn("maintenance:mode --off", calls)
 
 
 class BorgProtonSyncBehaviorTest(unittest.TestCase):
@@ -366,88 +309,95 @@ sys.exit(0)
 
 class BorgmaticObserveBehaviorTest(unittest.TestCase):
     def test_observe_strict_routine_and_proton_thresholds(self) -> None:
+        ansible_playbook = shutil.which("ansible-playbook")
+        if not ansible_playbook:
+            self.skipTest("ansible-playbook is required to test native observe.yml")
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            passphrase = tmp / "passphrase"
-            passphrase.write_text("synthetic-passphrase\n", encoding="utf-8")
-            games_repo = tmp / "games"
-            nfs_repo = tmp / "nfs"
-            for repo in (games_repo, nfs_repo):
-                repo.mkdir()
-                (repo / "config").write_text("[repository]\nid = 1\n", encoding="utf-8")
+            games_repo = str(tmp / "games")
+            nfs_repo = str(tmp / "nfs")
             proton_sync = tmp / "last-sync.json"
 
             now = datetime.now(timezone.utc)
-            archive_times = {
-                str(games_repo): (now - timedelta(hours=30)).isoformat(),
-                str(nfs_repo): (now - timedelta(hours=6)).isoformat(),
-            }
-            fake_borg = tmp / "borg"
-            captured_env = tmp / "borg-env.json"
-            fake_borg.write_text(
-                f"""#!{sys.executable}
-import json, os, sys
-from pathlib import Path
-Path({str(captured_env)!r}).write_text(json.dumps({{"HOME": os.environ.get("HOME"), "BORG_BASE_DIR": os.environ.get("BORG_BASE_DIR")}}))
-repo = sys.argv[-1]
-times = {archive_times!r}
-print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]}}]}}))
-""",
-                encoding="utf-8",
-            )
-            fake_borg.chmod(0o755)
+            payload = [
+                {
+                    "repository": {"location": games_repo},
+                    "archives": [{"name": "home-lab-games", "time": (now - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%S.000000")}],
+                },
+                {
+                    "repository": {"location": nfs_repo},
+                    "archives": [{"name": "home-lab-nfs", "time": (now - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S.000000")}],
+                },
+            ]
+            fake_borgmatic = tmp / "borgmatic"
+            fake_borgmatic.write_text(f"#!{sys.executable}\nprint({json.dumps(payload)!r})\n", encoding="utf-8")
+            fake_borgmatic.chmod(0o755)
             proton_sync.write_text(
                 json.dumps({"status": "ok", "synced_at": (now - timedelta(hours=5)).isoformat()}),
                 encoding="utf-8",
             )
 
-            common = [
-                sys.executable,
-                str(OBSERVE_SCRIPT),
-                "--borg-bin",
-                str(fake_borg),
-                "--passphrase-path",
-                str(passphrase),
-                "--games-repo",
-                str(games_repo),
-                "--nfs-repo",
-                str(nfs_repo),
-                "--proton-last-sync-path",
-                str(proton_sync),
-            ]
+            def run_observe(admission: str, require_proton: bool = True) -> subprocess.CompletedProcess[str]:
+                play = tmp / "observe.yml"
+                play.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "gather_facts": False,
+                                "vars": {
+                                    "ansible_become": False,
+                                    "ansible_python_interpreter": sys.executable,
+                                    "borgmatic_backup_bin": str(fake_borgmatic),
+                                    "borgmatic_backup_config_path": str(tmp / "config.yaml"),
+                                    "borgmatic_backup_cache_dir": str(tmp / "cache"),
+                                    "borgmatic_backup_games_repository_path": games_repo,
+                                    "borgmatic_backup_nfs_repository_path": nfs_repo,
+                                    "borgmatic_backup_proton_last_sync_path": str(proton_sync),
+                                    "borgmatic_backup_observe_admission": admission,
+                                    "borgmatic_backup_observe_require_proton": require_proton,
+                                },
+                                "tasks": [
+                                    {
+                                        "ansible.builtin.include_role": {
+                                            "name": "borgmatic_backup",
+                                            "tasks_from": "observe",
+                                            "apply": {"become": False},
+                                        }
+                                    }
+                                ],
+                            }
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                return subprocess.run(
+                    [ansible_playbook, "-i", "localhost,", "-c", "local", str(play)],
+                    cwd=ROOT,
+                    env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=60,
+                )
 
             # 30h old games archive fails strict (24h) but passes routine (48h)
-            strict = subprocess.run([*common, "--admission", "strict"], capture_output=True, text=True, check=False)
+            strict = run_observe("strict")
             self.assertNotEqual(strict.returncode, 0)
-            self.assertIn("games:archive_stale", json.loads(strict.stdout)["failures"])
+            self.assertIn("games:archive_stale", strict.stdout + strict.stderr)
 
-            routine = subprocess.run(
-                [*common, "--admission", "routine"],
-                env={**os.environ, "HOME": str(tmp / "runtime-home"), "BORG_BASE_DIR": str(tmp / "borg-cache")},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(routine.returncode, 0, routine.stdout)
-            self.assertEqual(json.loads(routine.stdout)["status"], "ok")
-            observed_env = json.loads(captured_env.read_text(encoding="utf-8"))
-            self.assertEqual(observed_env["HOME"], str(tmp / "runtime-home"))
-            self.assertEqual(observed_env["BORG_BASE_DIR"], str(tmp / "borg-cache"))
+            routine = run_observe("routine")
+            self.assertEqual(routine.returncode, 0, routine.stdout + routine.stderr)
 
-            # Missing Proton stamp fails unless --skip-proton is set
+            # Missing Proton stamp fails unless require_proton is false
             proton_sync.unlink()
-            missing_p = subprocess.run([*common, "--admission", "routine"], capture_output=True, text=True, check=False)
+            missing_p = run_observe("routine", require_proton=True)
             self.assertNotEqual(missing_p.returncode, 0)
-            self.assertIn("proton:proton_sync_stamp_missing", json.loads(missing_p.stdout)["failures"])
+            self.assertIn("proton:proton_sync_stamp_missing", missing_p.stdout + missing_p.stderr)
 
-            skip_p = subprocess.run(
-                [*common, "--admission", "routine", "--skip-proton"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(skip_p.returncode, 0, skip_p.stdout)
-            self.assertIn("proton:proton_sync_stamp_missing", json.loads(skip_p.stdout)["warnings"])
+            skip_p = run_observe("routine", require_proton=False)
+            self.assertEqual(skip_p.returncode, 0, skip_p.stdout + skip_p.stderr)
+            self.assertIn("proton:proton_sync_stamp_missing", skip_p.stdout)
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
