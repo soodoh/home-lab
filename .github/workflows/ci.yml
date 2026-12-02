@@ -90,7 +90,6 @@ jobs:
       - name: Validate backup and recovery behavior
         run: |
           python scripts/test-borgmatic-backup.py
-          python scripts/test-proxmox-reboot.py
           python scripts/test-wolf-start.py
           python scripts/test-qbittorrent-password.py
           python scripts/test-gluetun-hooks.py

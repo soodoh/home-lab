@@ -18,7 +18,43 @@
     fail_msg: Confirm working Proxmox console access before applying Wolf firewall rules.
   when: not ansible_check_mode
 
-- name: Converge the admitted full security lifecycle
-  ansible.builtin.include_tasks: lifecycle.yml
+- name: Validate declared application image pins
+  ansible.builtin.import_tasks: validate-images.yml
+
+- name: Observe the idle Wolf writer before security convergence
+  ansible.builtin.include_tasks: observe-writer.yml
+
+- name: Inspect persisted Wolf configuration ownership
+  ansible.builtin.stat:
+    path: "{{ wolf_security_config_path }}"
+    follow: false
+    get_checksum: false
+  register: wolf_security_config_metadata
+  no_log: true
+
+- name: Require the observed private application-owned configuration
+  ansible.builtin.assert:
+    that:
+      - wolf_security_config_metadata.stat.isreg
+      - not wolf_security_config_metadata.stat.islnk
+      - wolf_security_config_metadata.stat.uid == 1000
+      - wolf_security_config_metadata.stat.gid == 1000
+      - wolf_security_config_metadata.stat.mode == '0600'
+      - wolf_security_config_metadata.stat.nlink == 1
+    fail_msg: Inspect unexpected Wolf configuration metadata before changing images.
+
+- name: Preview only native image-field replacements before any live change
+  ansible.builtin.import_tasks: assignments.yml
   vars:
-    wolf_security_full_convergence: true
+    wolf_security_assignment_check: true
+
+- name: Converge the separately owned protocol-port firewall after configuration admission
+  ansible.builtin.include_tasks: firewall.yml
+
+# include_tasks evaluates this condition once, not on every replacement and
+# restart task. A current first pin cannot cancel later pins or writer restart.
+- name: Converge admitted image changes through verified writer restart
+  ansible.builtin.include_tasks: image-pins.yml
+  when:
+    - not ansible_check_mode
+    - wolf_security_assignments.changed | bool # noqa: no-handler - synchronous admitted lifecycle

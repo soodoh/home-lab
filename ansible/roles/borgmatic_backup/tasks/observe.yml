@@ -41,77 +41,74 @@
   check_mode: false
   become: true
 
-- name: Evaluate Borgmatic repository and Proton mirror freshness
+- name: Parse latest repository archives and Proton sync stamp
   ansible.builtin.set_fact:
-    borgmatic_backup_observation: >-
-      {%- set now_utc = now(utc=true) -%}
-      {%- set local_limit = (borgmatic_backup_observe_strict_max_age_hours if borgmatic_backup_observe_admission == 'strict'
-          else borgmatic_backup_observe_routine_max_age_hours) | float -%}
-      {%- set routine_limit = borgmatic_backup_observe_routine_max_age_hours | float -%}
-      {%- set proton_limit = borgmatic_backup_observe_proton_max_age_hours | float -%}
-      {%- set by_loc = {} -%}
-      {%- for entry in (borgmatic_backup_list_command.stdout | from_json) -%}
-        {%- set _ = by_loc.update({entry.repository.location: entry.archives | default([])}) -%}
-      {%- endfor -%}
-      {%- set repos = {} -%}
-      {%- set failures = [] -%}
-      {%- set warnings = [] -%}
-      {%- for label, path, limit in [
-            ('games', borgmatic_backup_games_repository_path, local_limit),
-            ('nfs', borgmatic_backup_nfs_repository_path, routine_limit),
-          ] -%}
-        {%- set archives = by_loc.get(path, []) -%}
-        {%- if archives | length == 0 -%}
-          {%- set _ = repos.update({label: {'ok': false, 'reason': 'no_archives'}}) -%}
-          {%- set _ = failures.append(label ~ ':no_archives') -%}
-        {%- else -%}
-          {%- set latest = archives[-1] -%}
-          {%- set ts_raw = (latest.time | default(latest.start, true) | string) -%}
-          {%- set ts_clean = ts_raw | regex_replace('([.+].*|Z)$', '') -%}
-          {%- set age_h = (((now_utc - (ts_clean | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2) -%}
-          {%- set fresh = (-0.5 <= age_h <= limit) -%}
-          {%- set _ = repos.update({label: {'ok': fresh, 'reason': 'ok' if fresh else 'archive_stale',
-              'latest_archive': latest.name | default(latest.archive | default('')), 'archive_time': ts_raw, 'age_hours': age_h}}) -%}
-          {%- if not fresh -%}{%- set _ = failures.append(label ~ ':archive_stale') -%}{%- endif -%}
-        {%- endif -%}
-      {%- endfor -%}
-      {%- if not (borgmatic_backup_proton_stat.stat.isreg | default(false)) -%}
-        {%- set proton = {'ok': false, 'reason': 'proton_sync_stamp_missing'} -%}
-      {%- else -%}
-        {%- set stamp = (borgmatic_backup_proton_raw.content | b64decode | from_json) -%}
-        {%- if stamp.get('status') != 'ok' or not stamp.get('synced_at') -%}
-          {%- set proton = {'ok': false, 'reason': 'proton_sync_stamp_invalid'} -%}
-        {%- else -%}
-          {%- set p_clean = (stamp.synced_at | string) | regex_replace('([.+].*|Z)$', '') -%}
-          {%- set p_age = (((now_utc - (p_clean | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2) -%}
-          {%- set p_fresh = (-0.5 <= p_age <= proton_limit) -%}
-          {%- set proton = {'ok': p_fresh, 'reason': 'ok' if p_fresh else 'proton_sync_stale',
-              'synced_at': stamp.synced_at, 'age_hours': p_age} -%}
-        {%- endif -%}
-      {%- endif -%}
-      {%- if not proton.ok -%}
-        {%- if borgmatic_backup_observe_require_proton | bool -%}
-          {%- set _ = failures.append('proton:' ~ proton.reason) -%}
-        {%- else -%}
-          {%- set _ = warnings.append('proton:' ~ proton.reason) -%}
-        {%- endif -%}
-      {%- endif -%}
-      {{ {
-        'status': 'ok' if (failures | length == 0) else 'failed',
-        'admission': borgmatic_backup_observe_admission,
-        'repositories': repos,
-        'proton': proton,
-        'warnings': warnings,
-        'failures': failures,
-      } }}
+    borgmatic_backup_repos_by_path: >-
+      {{ dict((borgmatic_backup_list_command.stdout | from_json)
+         | map(attribute='repository.location')
+         | zip((borgmatic_backup_list_command.stdout | from_json) | map(attribute='archives'))) }}
+    borgmatic_backup_proton_stamp: >-
+      {{ (borgmatic_backup_proton_raw.content | b64decode | from_json)
+         if (borgmatic_backup_proton_stat.stat.isreg | default(false)) else {} }}
     cacheable: false
+
+- name: Compute repository and Proton mirror ages in hours
+  ansible.builtin.set_fact:
+    borgmatic_backup_games_age_hours: >-
+      {{ (((now(utc=true) -
+            (((borgmatic_backup_games_archives[-1].time | default(borgmatic_backup_games_archives[-1].start, true))
+              | string | regex_replace('([.+].*|Z)$', ''))
+             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
+         if (borgmatic_backup_games_archives | length > 0) else none }}
+    borgmatic_backup_nfs_age_hours: >-
+      {{ (((now(utc=true) -
+            (((borgmatic_backup_nfs_archives[-1].time | default(borgmatic_backup_nfs_archives[-1].start, true))
+              | string | regex_replace('([.+].*|Z)$', ''))
+             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
+         if (borgmatic_backup_nfs_archives | length > 0) else none }}
+    borgmatic_backup_proton_age_hours: >-
+      {{ (((now(utc=true) -
+            ((borgmatic_backup_proton_stamp.synced_at | string | regex_replace('([.+].*|Z)$', ''))
+             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
+         if (borgmatic_backup_proton_stamp.get('status') == 'ok' and borgmatic_backup_proton_stamp.get('synced_at'))
+         else none }}
+    cacheable: false
+  vars:
+    borgmatic_backup_games_archives: "{{ borgmatic_backup_repos_by_path.get(borgmatic_backup_games_repository_path, []) }}"
+    borgmatic_backup_nfs_archives: "{{ borgmatic_backup_repos_by_path.get(borgmatic_backup_nfs_repository_path, []) }}"
 
 - name: Summarize live Borgmatic backup state
   ansible.builtin.debug:
-    var: borgmatic_backup_observation
+    msg:
+      admission: "{{ borgmatic_backup_observe_admission }}"
+      games_age_hours: "{{ borgmatic_backup_games_age_hours }}"
+      nfs_age_hours: "{{ borgmatic_backup_nfs_age_hours }}"
+      proton_age_hours: "{{ borgmatic_backup_proton_age_hours }}"
+      proton_required: "{{ borgmatic_backup_observe_require_proton | bool }}"
 
-- name: Require all admitted Borgmatic repositories and mirrors to be fresh
+- name: Require fresh games and NFS Borgmatic repositories
   ansible.builtin.assert:
     that:
-      - borgmatic_backup_observation.status == 'ok'
-    fail_msg: "Borgmatic backup observation failed: {{ borgmatic_backup_observation.failures | join(', ') }}"
+      - borgmatic_backup_games_age_hours is not none
+      - -0.5 <= (borgmatic_backup_games_age_hours | float) <= (borgmatic_backup_games_max_age | float)
+      - borgmatic_backup_nfs_age_hours is not none
+      - -0.5 <= (borgmatic_backup_nfs_age_hours | float) <= (borgmatic_backup_observe_routine_max_age_hours | float)
+    fail_msg: >-
+      Borgmatic repository freshness failed
+      (games={{ borgmatic_backup_games_age_hours }}h max={{ borgmatic_backup_games_max_age }}h,
+      nfs={{ borgmatic_backup_nfs_age_hours }}h max={{ borgmatic_backup_observe_routine_max_age_hours }}h).
+  vars:
+    borgmatic_backup_games_max_age: >-
+      {{ borgmatic_backup_observe_strict_max_age_hours
+         if borgmatic_backup_observe_admission == 'strict'
+         else borgmatic_backup_observe_routine_max_age_hours }}
+
+- name: Require fresh Proton mirror sync when required
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_proton_age_hours is not none
+      - -0.5 <= (borgmatic_backup_proton_age_hours | float) <= (borgmatic_backup_observe_proton_max_age_hours | float)
+    fail_msg: >-
+      Proton mirror sync freshness failed
+      (age={{ borgmatic_backup_proton_age_hours }}h max={{ borgmatic_backup_observe_proton_max_age_hours }}h).
+  when: borgmatic_backup_observe_require_proton | bool

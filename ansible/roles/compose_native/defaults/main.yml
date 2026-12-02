@@ -8,7 +8,6 @@ compose_native_runtime_env_owner: root
 compose_native_runtime_env_group: root
 compose_native_credentials_dir: /etc/docker-compose/credentials
 compose_native_credentials_env_only: false
-compose_native_expected_service_count: 0
 compose_native_required_healthy_containers: []
 compose_native_wait_timeout: 600
 compose_native_sops_file: "{{ compose_native_controller_root }}/secrets/production.sops.yaml"

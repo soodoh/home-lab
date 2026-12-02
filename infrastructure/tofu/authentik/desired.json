@@ -1,5 +1,4 @@
 {
-  "$schema": "./desired.schema.json",
   "applicationPolicyBindings": {
     "d8de5f8e-3eed-410d-85f4-661d300731ad": {
       "application_slug": "bookorbit",
