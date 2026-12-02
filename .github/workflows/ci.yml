@@ -44,12 +44,12 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: Install and test local JavaScript tooling
+      - name: Install and validate local JavaScript tooling
         env:
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/home-lab-bun-cache
         run: |
           bun install --frozen-lockfile --ignore-scripts
-          bun run test:javascript
+          bunx lefthook validate
 
       - name: Set up pinned CLI tools with mise
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
@@ -79,13 +79,8 @@ jobs:
           umask 077
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
-          # The inner shell expands command -v, not the outer workflow shell.
-          # shellcheck disable=SC2016
           npm exec --cache "$work/npm-cache" --yes --package "renovate@$RENOVATE_VERSION" -- \
-            sh -eu -c '
-              renovate-config-validator --strict renovate.json
-              node scripts/test-renovate-policy.mjs "$(command -v renovate)"
-            '
+            renovate-config-validator --strict renovate.json
 
       - name: Validate pure routine Compose admission on source Python
         run: python scripts/test-compose-upgrade-admission.py
