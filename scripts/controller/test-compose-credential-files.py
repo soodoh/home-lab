@@ -21,7 +21,7 @@ BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 def _synthetic_production() -> dict[str, str]:
     values = {key: f"synthetic-{key}@example.invalid" for key in BINDINGS["sops_environment_keys"]}
     values.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in BINDINGS["files"] if "key" in item})
-    for prefix in ("WIREGUARD", "WIREGUARD_COMICS", "WIREGUARD_SHELFMARK"):
+    for prefix in ("WIREGUARD", "WIREGUARD_COMICS"):
         values[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
         values[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
     values["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"

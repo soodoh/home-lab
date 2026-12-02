@@ -27,7 +27,6 @@ source_directories:
   - /srv/home-lab-state/gluetun-data
   - /srv/home-lab-state/mousehole-data
   - /srv/home-lab-state/recyclarr-data/settings.yml
-  - /srv/home-lab-state/shelfmark-data
   - /srv/home-lab-state/uchiyomi
   - /srv/home-lab-state/uchiyomi-engine
   - /srv/home-lab-state/uchiyomi-x
@@ -96,8 +95,6 @@ exclude_patterns:
   - /srv/home-lab-state/sabnzbd-data/admin/history1.db*
   - /srv/home-lab-state/frigate-data/frigate.db*
   - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
-  - /srv/home-lab-state/shelfmark-data/users.db*
-  - /srv/home-lab-state/shelfmark-data/torrent_ledger.db*
   # Application caches, logs, and transient files
   - /srv/home-lab-state/hass-data/.cache
   - /srv/home-lab-state/hass-data/backups
@@ -205,10 +202,6 @@ sqlite_databases:
     path: /srv/home-lab-state/frigate-data/frigate.db
   - name: karaoke_eternal
     path: /srv/home-lab-state/karaoke-eternal-data/database.sqlite3
-  - name: shelfmark_users
-    path: /srv/home-lab-state/shelfmark-data/users.db
-  - name: shelfmark_torrent_ledger
-    path: /srv/home-lab-state/shelfmark-data/torrent_ledger.db
   - name: jellyfin
     path: /srv/home-lab-state/jellyfin-data/config/data/jellyfin.db
   - name: jellyfin_playback_reporting

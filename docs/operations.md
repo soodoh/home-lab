@@ -413,8 +413,7 @@ data directory.
 Do not load production library data until a complete capture and private
 `bookorbit` restore have been qualified. BookOrbit stays online: its native
 PostgreSQL dump runs during a verified stable interval for `bookorbit-data`
-(including Shelfmark's shared `book-dock`) and `bookorbit-media`, while
-Shelfmark's own state is captured online from the local state snapshot. The
+and `bookorbit-media`. The
 database directory is an estimate input, not a physical restore source.
 
 BookOrbit’s first-use setup is host-only with no published port. Public ingress
@@ -444,7 +443,7 @@ proxy starts. Only IPv4 loopback (Gluetun namespace hooks) and the Arr bridge's
 host gateway (Ansible maintenance) bypass native auth. The Authentik-protected
 qBittorrent UI now also needs its native login. Existing queue entries are not
 changed. qBittorrent is configured to use category paths for new manual-mode
-adds that do not specify a save path; check downstream Arr and Shelfmark behavior
+adds that do not specify a save path; check downstream Arr behavior
 for new downloads, since this is a client-wide preference, not an automatic
 Torrent Management mode change.
 
@@ -486,58 +485,6 @@ and both operator access and other application downloads still work. Qualify SAB
 with an approved test before enabling it. No native test submits a download during
 Ansible convergence.
 
-### Shelfmark acquisition and seeding
-
-Shelfmark at `shelfmark.diloreto.com` uses Authentik's operator-only embedded
-proxy and trusted username/group headers; `App Operators` maps to Shelfmark admin.
-It shares Gluetun's VPN namespace and publishes no host port. Ansible merges
-Prowlarr's key and Hardcover's `HARDCOVER_API_KEY` from `production.sops.yaml`
-and qBittorrent's login/SABnzbd's key from `download-clients.sops.yaml` into
-native protected JSON settings. Store the raw Hardcover token from
-`https://hardcover.app/account/api`, without `Bearer ` or whitespace; edit it
-with `sops edit secrets/production.sops.yaml` for subsequent rotations. No new
-credential authority or OpenTofu resource is introduced. Compose/site deployment
-and native download-client credential convergence run the same consumer role.
-A narrow resync is available after fresh host/Compose/strict-backup admission:
-
-```sh
-ansible-playbook ansible/playbooks/site.yml --tags shelfmark --check
-# Review the check and obtain separate approval:
-ansible-playbook ansible/playbooks/site.yml --tags shelfmark
-```
-
-Ansible owns connection fields/client selectors, folder output, both destinations
-(`/book-dock`), ebook/audio naming (`none`), both torrent hardlink flags
-(`false`), torrent action (`keep`) and qBittorrent categories (`shelfmark` and
-`shelfmark-audiobooks`). These acquisition fields live in native `downloads.json`
-and `prowlarr_clients.json`, without competing Compose environment defaults.
-Indexers, source enablement (including `HARDCOVER_ENABLED`), format preferences,
-naming templates, Hardcover sort/list settings and the Usenet action are preserved.
-Clear
-Shelfmark's qBittorrent API-key field so it cannot override the managed login.
-Check mode compares native files and tests desired settings/credentials using
-isolated private copies, including a read-only SQLite snapshot of user overrides,
-without writing live settings or restarting. Divergent per-user overrides refuse
-convergence rather than silently bypassing policy or deleting user preferences.
-Apply stops only Shelfmark when managed settings or file permissions differ,
-guards against concurrent edits, atomically merges files as UID/GID 1000 mode
-0600, starts it and verifies effective values for the instance and every user,
-including absence of environment policy overrides, with native connection tests and
-Hardcover's read-only `me` query. Its connection test updates user metadata only
-in the isolated verification copy, never live settings. No downloads are
-submitted. If convergence fails, keep other writers idle and inspect live state
-before restarting or resetting settings. Settings remain in the backed-up `/config`
-directory, not Compose environment or OpenTofu state. Treat edits to managed
-fields in the UI as drift; other fields remain application-owned.
-Use qBittorrent categories `shelfmark` and `shelfmark-audiobooks`, without changing
-other applications' categories or existing torrents.
-
-Shelfmark copies ebooks and audiobooks to `/book-dock`, which is BookOrbit’s
-unassigned Dock. Keep automatic finalization off and select the destination
-library during review. The download tree is mounted read-only, and Shelfmark
-does not hardlink seeded files. Verify with a synthetic or approved title, not
-an arbitrary live download.
-
 ### Omada SMTP and recipients
 
 Omada SMTP settings and administrator account alert recipients are managed
@@ -559,7 +506,7 @@ On an explicitly approved credential change, plan the Arr resources **before**
 rotating qBittorrent/SABnzbd. Then run
 `ansible-playbook ansible/playbooks/converge-download-clients.yml -e download_client_apply_confirmed=true`
 after fresh host/backup observation. It changes only credentials that differ,
-verifies persistence/authentication and syncs Shelfmark and configured BookOrbit
+verifies persistence/authentication and syncs configured BookOrbit
 from those same authorities. BookOrbit’s scoped key is checked before provider changes.
 Immediately apply the reviewed saved Arr plan using the separate apply
 confirmation, then test every Sonarr, Radarr and Prowlarr download
@@ -569,8 +516,8 @@ old credential when an apply fails. Preserve private evidence
 until live ownership and connectivity are resolved. An Arr application's
 **own** API key has a different order: `production.sops.yaml` is its single
 desired source for Compose and provider inputs. On an approved key rotation,
-converge Compose first so the application accepts the new key and Shelfmark
-and configured BookOrbit consume it, then prepare a
+converge Compose first so the application accepts the new key and configured
+BookOrbit consumes it, then prepare a
 **new** private provider session and saved plan using that same SOPS revision;
 a saved plan made with the old provider key is not reusable. Prowlarr's
 application integration may briefly have the old key until its OpenTofu update.
@@ -836,7 +783,7 @@ All services except Nextcloud remain online during capture:
   an online `mongodump --archive` for Omada via a pinned local `mongo` tools
   container; and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
-  Shelfmark, and Jellyfin while their live `.db*` files are excluded from raw
+  and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.
 - **Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`)** runs its native daily
   scheduled backups (`BACKUP_INTERVAL=1`, `BACKUP_TIME=04:00`, `BACKUP_TTL=7`)

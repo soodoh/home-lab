@@ -80,7 +80,7 @@ values from the same authoritative encrypted sources.
 | `authentik-ldap` | `AUTHENTIK_LDAP_TOKEN` → `AUTHENTIK_TOKEN` | `AUTHENTIK_TOKEN=file:///run/secrets/authentik_ldap_token` | The pinned Go outpost loader explicitly processes this field through its URI resolver; core Python documentation alone would not prove outpost support. [A3, A4] |
 | `vaultwarden` | `VAULTWARDEN_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/vaultwarden_smtp_password` | Native Rust reader. Remove the direct variable: defining both forms panics. Admin-saved `config.json` can override environmental configuration. [V1–V3] |
 | `vaultwarden` | `VAULTWARDEN_SSO_CLIENT_SECRET` (Authentik OAuth provider 47) → `SSO_CLIENT_SECRET` | `SSO_CLIENT_SECRET_FILE=/run/secrets/vaultwarden_sso_client_secret` | Preserve the Authentik SOPS authority; do not duplicate this secret in production SOPS. Same precedence caveat. [V1–V3] |
-| `gluetun`, `gluetun-comics`, `gluetun-shelfmark` | `WIREGUARD_*_PRIVATE_KEY`, `WIREGUARD_*_ADDRESSES` | `WIREGUARD_PRIVATE_KEY_SECRETFILE=/run/secrets/wireguard*_private_key`, `WIREGUARD_ADDRESSES_SECRETFILE=/run/secrets/wireguard*_addresses` | Native readers; each VPN container uses its own Proton WireGuard keypair. Generate the `gluetun` Arr key with NAT-PMP enabled and moderate NAT disabled; `gluetun-comics` and `gluetun-shelfmark` do not require port forwarding. Keep resolved values out of Docker's stored environment. [G1] |
+| `gluetun`, `gluetun-comics` | `WIREGUARD_*_PRIVATE_KEY`, `WIREGUARD_*_ADDRESSES` | `WIREGUARD_PRIVATE_KEY_SECRETFILE=/run/secrets/wireguard*_private_key`, `WIREGUARD_ADDRESSES_SECRETFILE=/run/secrets/wireguard*_addresses` | Native readers; each VPN container uses its own Proton WireGuard keypair. Generate the `gluetun` Arr key with NAT-PMP enabled and moderate NAT disabled; `gluetun-comics` does not require port forwarding. Keep resolved values out of Docker's stored environment. [G1] |
 | `traefik-tailnet` | `TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID` → `AWS_ACCESS_KEY_ID`; `TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY` → `AWS_SECRET_ACCESS_KEY` | `AWS_SHARED_CREDENTIALS_FILE=/run/secrets/traefik_tailnet_aws_credentials` | Render an AWS INI credentials file with a `[default]` profile. Remove both direct AWS credential variables, which take precedence. Lego's Route 53 provider **does not support** `AWS_ACCESS_KEY_ID_FILE` or `AWS_SECRET_ACCESS_KEY_FILE`. Keep region/zone as nonsecret env configuration; grant this file only to private Traefik. [T1] |
 | `nextcloud`, `nextcloud-cron` | `NEXTCLOUD_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/nextcloud_smtp_password` | Native PHP SMTP config reads the file on configuration load. Both containers need the mount; cron overrides the image entrypoint, so do not rely on an entrypoint export. The PHP/cron service user must be able to read the file. [N1] |
 | `frigate` | `FRIGATE_MQTT_PASSWORD` | File `/run/secrets/FRIGATE_MQTT_PASSWORD`; remove the value from `environment` | Frigate discovers files by their **exact uppercase names**, populating its substitution dictionary. Retain `{FRIGATE_MQTT_PASSWORD}` in app config. It does not require `FRIGATE_MQTT_PASSWORD_FILE`. [F1] |
@@ -165,34 +165,6 @@ directly. Radio security uses `NETWORK_KEY`, `KEY_*` and `KEY_LR_*`, not this
 name. Remove the obsolete Compose injection after independent consumer checks;
 do not rename it to a radio key, revoke its source blindly, or claim that removal
 rotates an actual network key. [Z1, Z2, Z4]
-
-## Shelfmark native connection settings
-
-Shelfmark v1.4.0 has no per-secret `_FILE` reader. Ansible merges only managed
-fields into its native `/config/plugins/prowlarr_config.json`,
-`prowlarr_clients.json` and `hardcover.json`, preserving unrelated settings.
-Files belong to UID/GID 1000 with mode 0600 under the private, backed-up config
-directory. Prowlarr uses the existing production SOPS key; Hardcover uses the
-raw production SOPS `HARDCOVER_API_KEY` without an authorization-header prefix
-or whitespace. qBittorrent login and SABnzbd use the existing download-client
-SOPS authority. Hardcover enablement and sort/list settings remain
-application-owned. No secret is supplied through Compose environment.
-The native reader gives environment values precedence, so connection qualification
-checks exact effective values as well as authentication.
-
-Native settings are cached, and startup synchronizes environment values back to
-files. Stop only Shelfmark for changed settings, guard against concurrent edits,
-merge atomically, verify full readback and require healthy startup. Run native
-connection qualification against ephemeral private copies, not by importing its
-startup reader against live settings. See [operations](operations.md#shelfmark-acquisition-and-seeding).
-The reusable tests exercise the actual Ansible merge seam and the pinned native
-reader with synthetic secrets, including escaping, field preservation, idempotency
-and unsafe/concurrent-file refusals.
-
-Pinned source: [settings-file loading and environment precedence](https://github.com/calibrain/shelfmark/blob/v1.4.0/shelfmark/core/settings_registry.py),
-[download-client settings](https://github.com/calibrain/shelfmark/blob/v1.4.0/shelfmark/download/clients/settings.py),
-[Prowlarr settings](https://github.com/calibrain/shelfmark/blob/v1.4.0/shelfmark/release_sources/prowlarr/settings.py)
-and [Hardcover settings and account test](https://github.com/calibrain/shelfmark/blob/v1.4.0/shelfmark/metadata_providers/hardcover.py).
 
 ## Credential-adjacent inputs
 

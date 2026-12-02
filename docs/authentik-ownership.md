@@ -29,7 +29,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
-| App Operators | operators (redacted-member-3 only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, SABnzbd, Shelfmark, Sonarr, Vaultwarden, Z-Wave |
+| App Operators | operators (redacted-member-3 only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, SABnzbd, Sonarr, Vaultwarden, Z-Wave |
 
 BookOrbit has its own confidential authorization-code client and supplied RSA
 signer. Its only access binding is `Books Users`; it does not inherit the
@@ -49,8 +49,7 @@ Removing any managed application/provider requires explicit reviewed destroy
 actions, never orphaned state entries.
 
 `App Operators` grants application access, not in-application administrator roles,
-except when Shelfmark maps its trusted proxy group header or Uchiyomi maps its
-signed OIDC group claim to its native admin role. Shelfmark is operator-only; no unauthenticated host port is published.
+except when Uchiyomi maps its signed OIDC group claim to its native admin role.
 `authentik Admins` and its independently administered membership grant Authentik
 administration only; application bindings do not reference that group. Shared
 applications combine their specific access group and `App Operators` using `any`

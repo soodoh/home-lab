@@ -17,10 +17,8 @@ compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_required_healthy_containers:
   - gluetun
   - gluetun-comics
-  - gluetun-shelfmark
   - mousehole
   - seerr
-  - shelfmark
   - bookorbit
   - bookorbit-db
   - uchiyomi
