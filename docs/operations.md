@@ -123,7 +123,7 @@ advance it only after a fresh host observation and separately reviewed runtime
 upgrade. This is a Linux compatibility test, not a replica of every host package.
 
 Run local tooling checks with `bun install --frozen-lockfile --ignore-scripts` and
-`bun run test:javascript`. Run the SOPS fixture only on local Linux amd64 as root,
+`bunx lefthook validate`. Run the SOPS fixture only on local Linux amd64 as root,
 with the declared collections and `age-keygen` installed:
 `ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i 'localhost,' -c local ansible/tests/controller-sops.yml`.
 It uses and removes a private temporary workspace, never production keys.
