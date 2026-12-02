@@ -11,7 +11,7 @@
           ansible.builtin.import_role:
             name: compose_native
             tasks_from: observe
-          tags: [compose, wolf, shelfmark]
+          tags: [compose, shelfmark]
 
         - name: Establish fresh Borgmatic backup before full site convergence
           ansible.builtin.import_role:
@@ -111,7 +111,7 @@
             name: borgmatic_backup
           tags: [backups]
 
-        - name: Converge Wolf protocol-port admission and spawned image pins
+        - name: Converge Wolf protocol-port firewall
           ansible.builtin.import_role:
             name: wolf_security
           tags: [wolf]

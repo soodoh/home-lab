@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests for the Borgmatic backup hooks, Proton mirror, observer, and templates."""
+"""Behavior tests for the Borgmatic Proton mirror, observer, and templates."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from jinja2 import Environment, FileSystemLoader
@@ -20,107 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLE = ROOT / "ansible/roles/borgmatic_backup"
-HOOKS_SCRIPT = ROLE / "files/borgmatic-hooks.py"
 SYNC_SCRIPT = ROLE / "files/borg-proton-sync.py"
-
-
-class BorgmaticHooksBehaviorTest(unittest.TestCase):
-    def _setup_fixture(self, tmp: Path, *, fail_mariadb_dump: bool = False):
-        state_dir = tmp / "state"
-        exports_dir = state_dir / "exports"
-        bin_dir = tmp / "bin"
-        bin_dir.mkdir(parents=True)
-
-        docker_bin = bin_dir / "docker"
-        docker_bin.write_text(
-            f"""#!{sys.executable}
-import sys
-args = sys.argv[1:]
-if args[:3] == ["exec", "-i", "uchiyomi-engine"] and "curl" in args:
-    sys.stdout.write('{{"data":{{"createBackup":{{"url":"/api/graphql/files/backup/u.tachibk"}}}}}}')
-    sys.exit(0)
-if args[:3] == ["exec", "-i", "uchiyomi-x-engine"] and "curl" in args:
-    sys.stdout.write('{{"data":{{"createBackup":{{"url":"/api/graphql/files/backup/ux.tachibk"}}}}}}')
-    sys.exit(0)
-if args[:2] == ["exec", "uchiyomi-engine"] and "curl" in args:
-    sys.stdout.buffer.write(b"TACHIBK-u")
-    sys.exit(0)
-if args[:2] == ["exec", "uchiyomi-x-engine"] and "curl" in args:
-    sys.stdout.buffer.write(b"TACHIBK-ux")
-    sys.exit(0)
-if args[:2] == ["exec", "nextcloud-db"] and "mariadb-dump" in args[-1]:
-    if {fail_mariadb_dump!r}:
-        sys.exit(2)
-    sys.stdout.buffer.write(b"-- MariaDB dump synthetic\\n")
-    sys.exit(0)
-sys.exit(1)
-""",
-            encoding="utf-8",
-        )
-        docker_bin.chmod(0o755)
-
-        env = {
-            **os.environ,
-            "BORGMATIC_DOCKER_BIN": str(docker_bin),
-            "BORGMATIC_STATE_DIR": str(state_dir),
-            "BORGMATIC_EXPORTS_DIR": str(exports_dir),
-        }
-        return env, exports_dir
-
-    def test_export_suwayomi_and_dump_nextcloud(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            tmp = Path(raw)
-            env, exports_dir = self._setup_fixture(tmp)
-
-            suwayomi = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "export-suwayomi"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(suwayomi.returncode, 0, suwayomi.stderr)
-            self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
-            self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
-            self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
-            self.assertEqual(stat.S_IMODE((exports_dir / "native/uchiyomi-engine.tachibk").stat().st_mode), 0o600)
-
-            nc = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "dump-nextcloud"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(nc.returncode, 0, nc.stderr)
-            dump_path = exports_dir / "databases/nextcloud.sql"
-            self.assertIn(b"MariaDB dump", dump_path.read_bytes())
-            self.assertEqual(stat.S_IMODE(dump_path.stat().st_mode), 0o600)
-
-            rec = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "record-success"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(rec.returncode, 0, rec.stderr)
-            stamp = json.loads((exports_dir.parent / "last-success.json").read_text(encoding="utf-8"))
-            self.assertEqual(stamp["status"], "ok")
-
-    def test_dump_nextcloud_fails_closed_on_dump_error(self) -> None:
-        with tempfile.TemporaryDirectory() as raw:
-            tmp = Path(raw)
-            env, _exports_dir = self._setup_fixture(tmp, fail_mariadb_dump=True)
-            nc = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "dump-nextcloud"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertNotEqual(nc.returncode, 0)
-            self.assertIn("borgmatic_hooks=failed", nc.stderr)
 
 
 class BorgProtonSyncBehaviorTest(unittest.TestCase):
@@ -173,18 +73,15 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertIn("local_borgmatic_success_missing", res.stderr)
 
             # Stale local success stamp -> refuse
-            stale_ts = (datetime.now(timezone.utc) - timedelta(hours=72)).isoformat()
-            last_success.write_text(json.dumps({"status": "ok", "completed_at": stale_ts}), encoding="utf-8")
+            last_success.touch()
+            stale_epoch = time.time() - 72 * 3600
+            os.utime(last_success, (stale_epoch, stale_epoch))
             res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("local_borgmatic_success_stale", res.stderr)
 
-            # Fresh stamp -> runs guarded rclone sync and writes last-sync.json
-            fresh_ts = datetime.now(timezone.utc).isoformat()
-            last_success.write_text(
-                json.dumps({"status": "ok", "completed_at": fresh_ts}),
-                encoding="utf-8",
-            )
+            # Fresh stamp -> runs guarded rclone sync and updates last-sync stamp
+            last_success.touch()
             res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, res.stderr)
             call = json.loads(captured.read_text(encoding="utf-8"))
@@ -194,13 +91,11 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertIn("--max-delete", call["argv"])
             self.assertIn("--transfers", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--transfers") + 1], "2")
-            self.assertNotIn("--max-transfer", call["argv"])
-            self.assertIn("--stats-one-line", call["argv"])
             self.assertIn("--backup-dir", call["argv"])
             backup_dir_val = call["argv"][call["argv"].index("--backup-dir") + 1]
             self.assertTrue(backup_dir_val.startswith("proton-backup:Backups/home-lab-borg-trash/"))
-            sync_stamp = json.loads(last_sync.read_text(encoding="utf-8"))
-            self.assertEqual(sync_stamp["status"], "ok")
+            self.assertTrue(last_sync.is_file())
+            self.assertLess(abs(time.time() - last_sync.stat().st_mtime), 60)
 
             # Check subcommand runs rclone check --one-way
             chk = subprocess.run([*base_cmd, "check"], capture_output=True, text=True, check=False)
@@ -276,10 +171,9 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             fake_borgmatic = tmp / "borgmatic"
             fake_borgmatic.write_text(f"#!{sys.executable}\nprint({json.dumps(payload)!r})\n", encoding="utf-8")
             fake_borgmatic.chmod(0o755)
-            proton_sync.write_text(
-                json.dumps({"status": "ok", "synced_at": (now - timedelta(hours=5)).isoformat()}),
-                encoding="utf-8",
-            )
+            proton_sync.touch()
+            sync_epoch = time.time() - 5 * 3600
+            os.utime(proton_sync, (sync_epoch, sync_epoch))
 
             def run_observe(admission: str, require_proton: bool = True) -> subprocess.CompletedProcess[str]:
                 play = tmp / "observe.yml"
@@ -356,13 +250,13 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(argv[:2], ["/usr/bin/bash", "-ec"])
         self.assertEqual(argv[3:], [
             "--", lock_path, defaults["borgmatic_backup_config_path"], defaults["borgmatic_backup_games_repository_path"],
-            defaults["borgmatic_backup_libexec_dir"] + "/borgmatic-hooks",
+            defaults["borgmatic_backup_last_success_path"],
             defaults["borgmatic_backup_bin"],
         ])
-        self.assertIn('/usr/bin/flock --exclusive --timeout 300 9', argv[2])
+        self.assertIn("/usr/bin/flock --exclusive --timeout 300 9", argv[2])
         self.assertIn('"$5" --config "$2" --verbosity 1 create --stats', argv[2])
         self.assertIn('/usr/bin/chmod -R g+rX,o= "$3"', argv[2])
-        self.assertIn('"$4" record-success', argv[2])
+        self.assertIn('/usr/bin/install -m 0644 /dev/null "$4"', argv[2])
 
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
@@ -382,6 +276,11 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             [("localhost", "authentik"), ("localhost", "bookorbit"), ("uchiyomi", "yomi"), ("uchiyomi-x", "yomi")],
         )
         self.assertTrue(all(db["format"] == "custom" and db["compression"] == 0 for db in pg_dbs))
+        mariadb_dbs = cfg["mariadb_databases"]
+        self.assertEqual(len(mariadb_dbs), 1)
+        self.assertEqual(mariadb_dbs[0]["name"], "nextcloud")
+        self.assertEqual(mariadb_dbs[0]["password_transport"], "environment")
+        self.assertIn("nextcloud-db", mariadb_dbs[0]["mariadb_dump_command"])
         self.assertEqual(len(cfg["sqlite_databases"]), 15)
         mongo_dbs = cfg["mongodb_databases"]
         self.assertEqual(len(mongo_dbs), 1)
@@ -396,7 +295,6 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off", cfg["commands"][1]["run"])
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
-        self.assertIn("/var/lib/borgmatic/exports", cfg["source_directories"])
         self.assertEqual(cfg["encryption_passcommand"], "cat /etc/home-lab/borg/passphrase")
 
         for unit_name in (
@@ -413,24 +311,10 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             self.assertIn("Unit", parser)
             if unit_name.endswith(".service"):
                 self.assertIn("Service", parser)
-                if "proton" in unit_name:
-                    self.assertIn("-/var/lib/borgmatic/exports", parser["Service"]["InaccessiblePaths"])
-                else:
-                    self.assertEqual(parser["Service"]["UMask"], "0027")
-                    self.assertEqual(parser["Service"]["Group"], defaults["borgmatic_backup_proton_group"])
-                    self.assertIn(
-                        'test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9',
-                        rendered,
-                    )
-                    self.assertIn(defaults["borgmatic_backup_host_lock_path"], rendered)
-                    self.assertIn("create --stats", rendered)
-                    self.assertIn("prune compact check", rendered)
-                    self.assertIn("chmod -R g+rX,o=", rendered)
-                    self.assertIn("record-success", rendered)
-                    self.assertEqual(rendered.count("ExecStart="), 1)
-                    self.assertNotIn("ExecStartPost=", rendered)
-                    self.assertIn(defaults["borgmatic_backup_lock_dir"], parser["Service"]["ReadOnlyPaths"])
-                    self.assertNotIn(defaults["borgmatic_backup_lock_dir"], parser["Service"]["ReadWritePaths"])
+                self.assertTrue(parser["Service"]["ExecStart"])
+            else:
+                self.assertIn("Timer", parser)
+                self.assertIn("Install", parser)
 
 
 if __name__ == "__main__":

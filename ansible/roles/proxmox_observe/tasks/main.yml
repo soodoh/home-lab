@@ -33,12 +33,31 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Observe live hardware attachments and ZFS storage topology
-  ansible.builtin.import_tasks: hardware.yml
+- name: Check native OpenZFS pool health
+  ansible.builtin.command:
+    argv: [/usr/sbin/zpool, status, -x, "{{ proxmox_observe_pool }}"]
+  register: proxmox_observe_pool_health
+  changed_when: false
+  check_mode: false
+  timeout: 30
+
+- name: Check native OpenZFS pool writability
+  ansible.builtin.command:
+    argv: [/usr/sbin/zpool, get, -H, -o, value, readonly, "{{ proxmox_observe_pool }}"]
+  register: proxmox_observe_pool_readonly
+  changed_when: false
+  check_mode: false
+  timeout: 30
+
+- name: Require healthy writable ZFS storage pool
+  ansible.builtin.assert:
+    that:
+      - proxmox_observe_pool_health.stdout == "pool '" ~ proxmox_observe_pool ~ "' is healthy"
+      - proxmox_observe_pool_readonly.stdout == 'off'
+    fail_msg: "ZFS pool {{ proxmox_observe_pool }} is unhealthy or read-only; inspect live zpool status."
 
 - name: Summarize this bounded native observation
   ansible.builtin.debug:
     msg:
       required_services: active
-      hardware_topology: matches
-      scope: live-services-and-hardware
+      zfs_pool: "{{ proxmox_observe_pool }} healthy/writable"

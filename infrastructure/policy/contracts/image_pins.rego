@@ -2,8 +2,6 @@ package main
 
 image_pin_re := `^\S+:[^@\s]+@sha256:[0-9a-f]{64}$`
 
-wolf_source_re := `^ghcr\.io/games-on-whales/[a-z0-9-]+:[a-zA-Z0-9._-]+$`
-
 # Every docker-compose.yml include entry must be a plain string path so none bypass scans.
 deny contains "compose: docker-compose.yml include entries must be string paths" if {
 	"docker-compose.yml" in object.keys(files)
@@ -50,48 +48,4 @@ all_compose_service_names := {entry[1] | some entry in all_compose_service_entri
 
 deny contains "compose: duplicate service name across included compose files" if {
 	count(all_compose_service_entries) != count(all_compose_service_names)
-}
-
-# Wolf spawned-application image pins (services/data/wolf/security.json).
-wolf_security_path := "services/data/wolf/security.json"
-
-deny contains "wolf_image_pins: image_pins must be a non-empty list" if {
-	wolf_security_path in object.keys(files)
-	pins := object.get(files[wolf_security_path], "image_pins", null)
-	not valid_wolf_pins_list(pins)
-}
-
-valid_wolf_pins_list(pins) if {
-	is_array(pins)
-	count(pins) > 0
-}
-
-deny contains "wolf_image_pins: invalid pin entry shape or unpinned/retargeted image" if {
-	wolf_security_path in object.keys(files)
-	pins := object.get(files[wolf_security_path], "image_pins", null)
-	valid_wolf_pins_list(pins)
-	some pin in pins
-	not valid_wolf_pin(pin)
-}
-
-valid_wolf_pin(pin) if {
-	is_object(pin)
-	source := object.get(pin, "source", null)
-	image := object.get(pin, "image", null)
-	is_string(source)
-	is_string(image)
-	regex.match(wolf_source_re, source)
-	regex.match(image_pin_re, image)
-	startswith(image, concat("", [source, "@sha256:"]))
-}
-
-deny contains "wolf_image_pins: duplicate source entry" if {
-	wolf_security_path in object.keys(files)
-	pins := object.get(files[wolf_security_path], "image_pins", null)
-	valid_wolf_pins_list(pins)
-	every pin in pins {
-		valid_wolf_pin(pin)
-	}
-	sources := {pin.source | some pin in pins}
-	count(sources) != count(pins)
 }

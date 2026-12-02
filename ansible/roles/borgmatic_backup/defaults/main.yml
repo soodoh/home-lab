@@ -14,7 +14,6 @@ borgmatic_backup_passphrase_path: /etc/home-lab/borg/passphrase
 
 borgmatic_backup_libexec_dir: /usr/local/libexec/home-lab
 borgmatic_backup_state_dir: /var/lib/borgmatic
-borgmatic_backup_exports_dir: /var/lib/borgmatic/exports
 borgmatic_backup_last_success_path: /var/lib/borgmatic/last-success.json
 
 borgmatic_backup_games_mountpoint: /mnt/games

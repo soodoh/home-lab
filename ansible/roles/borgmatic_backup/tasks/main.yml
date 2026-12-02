@@ -165,18 +165,13 @@
     quiet: true
   no_log: true
 
-- name: Install Borgmatic helper scripts
+- name: Install Proton Drive mirror helper
   ansible.builtin.copy:
-    src: "{{ item.src }}"
-    dest: "{{ borgmatic_backup_libexec_dir }}/{{ item.dest }}"
+    src: borg-proton-sync.py
+    dest: "{{ borgmatic_backup_libexec_dir }}/borg-proton-sync"
     owner: root
     group: root
     mode: "0755"
-  loop:
-    - src: borgmatic-hooks.py
-      dest: borgmatic-hooks
-    - src: borg-proton-sync.py
-      dest: borg-proton-sync
 
 - name: Check whether /etc/borgmatic already exists before rendering in check mode
   ansible.builtin.stat:

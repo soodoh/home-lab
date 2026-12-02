@@ -210,16 +210,11 @@ managing resources with Terragrunt.
 resources directly and OpenTofu state detects drift. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
-not a reason to copy live settings into Git. For Proxmox, the host observer must
-compare live disk/USB/ZFS topology against
+not a reason to copy live settings into Git. For Proxmox, OpenTofu owns the VM hardware mappings against
 [`expected-hardware.json`](../infrastructure/tofu/proxmox/expected-hardware.json)
-before plan/apply; reobserve after topology changes. For ordinary snippet plans
-and after any snippet apply, also run
-`ansible-playbook ansible/playbooks/observe.yml --tags proxmox-cloud-init`: native file
-resources do not compare remote content. An intentional Git snippet change needs
-private before-image inspection and explicit replacement review, not an ignored
-hash mismatch. Never update expected hardware automatically from an unexplained
-observation. The Proxmox cluster
+and cloud-init snippets; `ansible-playbook ansible/playbooks/observe.yml --tags proxmox`
+checks live required services and ZFS pool health. Never update expected hardware
+automatically from an unexplained observation. The Proxmox cluster
 firewall has its own root and ordered policy; the host observer separately
 checks the provider's non-round-tripping default forward policy. Preserve
 independent console access for network, boot and storage changes.
@@ -686,30 +681,20 @@ ansible-playbook ansible/playbooks/site.yml -e wolf_security_console_confirmed=t
 For locale-only convergence, run `ansible-playbook ansible/playbooks/site.yml --tags locales --check`,
 then repeat without `--check` after review and approval. It generates
 `en_US.UTF-8` without changing system locale defaults or restarting services.
-The read-only behavior test is `ansible/tests/host-locales.yml`.
 
-Site convergence includes the scoped Wolf firewall and app-image pins. Confirm
+Site convergence includes the scoped Wolf protocol-port firewall. Confirm
 independent Proxmox console access before supplying the console flag. For a
-narrow security change, first review and apply the Tailscale root's owner-only
-Wolf grant, then observe hosts, Compose and strict backups afresh:
+narrow firewall change, first review and apply the Tailscale root's owner-only
+Wolf grant, then converge the firewall:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags wolf --check
-# After review, with verified console access and no active Wolf sessions or lobbies:
+# After review, with verified console access:
 ansible-playbook ansible/playbooks/site.yml --tags wolf -e wolf_security_console_confirmed=true
 ```
 
-The narrow interface does not publish a Compose source artifact. It changes only
-native firewall configuration and backed-up Wolf image assignments, briefly
-stopping Wolf when a pin changes. Verify native packet allow/deny behavior,
-owner-tailnet access and other service health; qualify a real Moonlight session
-before declaring streaming behavior verified. The namespace behavior test is
-`ansible/tests/wolf-firewall.yml`; assignment tests use synthetic data in
-`ansible/tests/wolf-image-pins.yml`; writer-exclusion response tests are in
-`ansible/tests/wolf-admission.yml`. These are not production migration receipts.
-On failure, inspect live state and preserve any before-image; do not infer safe
-rollback from a Git revert. A fresh backup is needed before claiming the changed
-application settings are backed up.
+Verify native packet allow/deny behavior, owner-tailnet access and other service
+health; qualify a real Moonlight session before declaring streaming behavior verified.
 
 Use `ansible-playbook ansible/playbooks/site.yml --tags backups --check` to
 preview Borgmatic packages, configuration, hooks, Proton sync, and systemd timers.
@@ -771,15 +756,9 @@ role is installed through `site.yml --tags docker-maintenance`, not Compose depl
 ### Automatic Compose updates
 
 The approved standing policy groups **versioned Compose minor, patch and
-digest updates, including databases but excluding qBittorrent**, plus these
-**digest-only Wolf channel updates**, into one Renovate PR:
-
-- `ghcr.io/games-on-whales/wolf:stable` in `services/gaming.yml`;
-- `ghcr.io/games-on-whales/wolf-ui:main`, `ghcr.io/games-on-whales/steam:edge`
-  and `ghcr.io/games-on-whales/es-de:edge` in `services/data/wolf/security.json`.
-
-The spawned images use Renovate's custom manager but join the same routine group.
-Their repositories and tags remain fixed. Major releases, other floating or
+digest updates, including databases but excluding qBittorrent**, plus
+**digest-only updates to `ghcr.io/games-on-whales/wolf:stable`** in
+`services/gaming.yml`, into one Renovate PR. Major releases, other floating or
 prerelease images, and Wolf tag/repository changes remain manual. Non-Compose
 tooling and provider source pins may automerge under their separate policies
 above; host runtime/deployment tooling remains separately reviewed and installed.
@@ -852,26 +831,26 @@ verified local `games` Borg repository to Proton Drive via `rclone`, and
 
 All services except Nextcloud remain online during capture:
 
-- **PostgreSQL, MongoDB, and SQLite databases** are captured online via Borgmatic 2.x's
+- **PostgreSQL, MariaDB, MongoDB, and SQLite databases** are captured online via Borgmatic 2.x's
   native hooks (`/opt/borgmatic/bin/borgmatic`): `postgresql_databases` streams
   uncompressed custom-format `pg_dump` exports via `docker exec` for Authentik,
-  BookOrbit, Uchiyomi, and Uchiyomi-X straight into Borg named pipes;
-  `mongodb_databases` streams an online `mongodump --archive` for Omada via a
-  pinned local `mongo` tools container; and `sqlite_databases` captures
-  Vaultwarden, OpenFit, Home Assistant, Zigbee/ZHA, Sonarr, Radarr, Prowlarr,
-  Seerr, SABnzbd, Frigate, Karaoke Eternal, Shelfmark, and Jellyfin while their
-  live `.db*` files are excluded from raw directory scans.
-- **Remaining application exports** run via native Borgmatic `commands:`
+  BookOrbit, Uchiyomi, and Uchiyomi-X; `mariadb_databases` streams the Nextcloud
+  MariaDB dump via `docker exec --env MYSQL_PWD nextcloud-db mariadb-dump` using
+  Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
+  an online `mongodump --archive` for Omada via a pinned local `mongo` tools
+  container; and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
+  Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
+  Shelfmark, and Jellyfin while their live `.db*` files are excluded from raw
+  directory scans.
+- **Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`)** runs its native daily
+  scheduled backups (`BACKUP_INTERVAL=1`, `BACKUP_TIME=04:00`, `BACKUP_TTL=7`)
+  into its data directory, which Borgmatic archives directly.
+- **Pre/post create hooks** run via native Borgmatic `commands:`
   (`before`/`after: configuration`, scoped to `when: [create]`):
   - Mosquitto `SIGUSR1` persistence flush;
-  - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups
-    (`borgmatic-hooks export-suwayomi`) staged into `/var/lib/borgmatic/exports`;
   - Nextcloud maintenance mode (`occ maintenance:mode --on` / `--off`) around
-    its MariaDB logical dump (`borgmatic-hooks dump-nextcloud`) and archive
-    creation, with Borgmatic's `after: configuration` hook disabling maintenance
-    mode and removing `/var/lib/borgmatic/exports` on both success and failure
-    (`create` runs before `prune compact check` so maintenance mode exits as
-    soon as archival finishes).
+    archive creation (`create` runs before `prune compact check` so maintenance
+    mode exits as soon as archival finishes).
 - **Live state and media paths** (Nextcloud data, public Uchiyomi downloads,
   Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores, Compose
   source and credentials) are read directly by Borg. Mindwtr's `.locks`
@@ -954,9 +933,8 @@ faulted devices through this interface.
 ### Package and service maintenance
 
 ```sh
-ansible-playbook ansible/playbooks/observe.yml --tags proxmox,proxmox-packages
+ansible-playbook ansible/playbooks/observe.yml --tags proxmox
 ansible-playbook ansible/playbooks/site.yml --tags proxmox-maintenance --check
-ansible-playbook ansible/playbooks/maintain-proxmox-packages.yml --check
 ```
 
 The desired Proxmox apply grant scopes `Sys.Modify` to `/nodes/proxmox`.
