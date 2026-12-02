@@ -835,8 +835,8 @@ All services except Nextcloud remain online during capture:
   native hooks (`/opt/borgmatic/bin/borgmatic`): `postgresql_databases` streams
   uncompressed custom-format `pg_dump` exports via `docker exec` for Authentik,
   BookOrbit, Uchiyomi, and Uchiyomi-X; `mariadb_databases` streams the Nextcloud
-  MariaDB dump via `docker exec --env MYSQL_PWD nextcloud-db mariadb-dump` using
-  Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
+  MariaDB dump directly over the local bridge (`container: nextcloud-db`) via
+  host `mariadb-client` and Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
   an online `mongodump --archive` for Omada via a pinned local `mongo` tools
   container; and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,

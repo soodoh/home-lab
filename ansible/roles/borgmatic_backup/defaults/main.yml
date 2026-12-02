@@ -5,6 +5,7 @@ borgmatic_backup_venv_dir: /opt/borgmatic
 borgmatic_backup_bin: "{{ borgmatic_backup_venv_dir }}/bin/borgmatic"
 borgmatic_backup_packages:
   - borgbackup
+  - mariadb-client
   - python3-venv
   - sqlite3
 
