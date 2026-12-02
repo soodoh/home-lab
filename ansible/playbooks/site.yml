@@ -11,7 +11,7 @@
           ansible.builtin.import_role:
             name: compose_native
             tasks_from: observe
-          tags: [compose, shelfmark]
+          tags: [compose]
 
         - name: Establish fresh Borgmatic backup before full site convergence
           ansible.builtin.import_role:
@@ -131,11 +131,6 @@
             name: compose_native
             tasks_from: provision
           tags: [compose]
-
-        - name: Sync Shelfmark settings directly when targeted via tag
-          ansible.builtin.import_role:
-            name: shelfmark
-          tags: [shelfmark, never]
 
         - name: Sync BookOrbit connection credentials when targeted via tag
           ansible.builtin.import_role:

@@ -5,53 +5,6 @@ x-logging: &default-logging
     max-file: 3
 
 services:
-  shelfmark:
-    image: ghcr.io/calibrain/shelfmark:v1.8.0@sha256:6a7a7976b907a2a551a29cf5ac6e2d95d5335465d6d3d9ef9591899bd534e895
-    container_name: shelfmark
-    restart: unless-stopped
-    logging: *default-logging
-    network_mode: service:gluetun-shelfmark
-    depends_on:
-      gluetun-shelfmark:
-        condition: service_healthy
-        restart: true
-    environment:
-      TZ: $TZ
-      PUID: 1000
-      PGID: 1000
-      AUTH_METHOD: proxy
-      PROXY_AUTH_USER_HEADER: X-authentik-username
-      PROXY_AUTH_ADMIN_GROUP_HEADER: X-authentik-groups
-      PROXY_AUTH_ADMIN_GROUP_NAME: App Operators
-      PROXY_AUTH_LOGOUT_URL: https://shelfmark.diloreto.com/outpost.goauthentik.io/sign_out
-      # Download destinations, naming and seeding policy are native Ansible-owned settings.
-      PROWLARR_URL: http://gluetun:9696
-      QBITTORRENT_URL: http://gluetun:8081
-    volumes:
-      - type: bind
-        source: /srv/home-lab-state/shelfmark-data
-        target: /config
-        bind:
-          create_host_path: false
-      - type: bind
-        source: /srv/home-lab-state/bookorbit-data/book-dock
-        target: /book-dock
-        bind:
-          create_host_path: false
-      # Match qBittorrent exactly; Shelfmark cannot mutate seeded files.
-      - type: bind
-        source: ${MEDIA_PATH}/downloads
-        target: /data/downloads
-        read_only: true
-        bind:
-          create_host_path: false
-    healthcheck:
-      test: [CMD, curl, -fsS, http://localhost:8084/api/health]
-      start_period: 90s
-      timeout: 10s
-      interval: 30s
-      retries: 3
-
   seerr:
     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     init: true
@@ -109,7 +62,6 @@ services:
       - arr-ingress
       - arr-internal
       - bookorbit-arr
-      - shelfmark-arr
       - seerr-arr
 
   mousehole:
@@ -179,35 +131,6 @@ services:
     networks:
       - egress
       - comics-ingress
-
-  gluetun-shelfmark:
-    image: qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
-    container_name: gluetun-shelfmark
-    hostname: gluetun-shelfmark
-    restart: always
-    logging: *default-logging
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    volumes:
-      - gluetun_shelfmark_data:/gluetun
-    environment:
-      TZ: $TZ
-      VPN_TYPE: wireguard
-      WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_shelfmark_private_key
-      WIREGUARD_ADDRESSES_SECRETFILE: /run/secrets/wireguard_shelfmark_addresses
-      VPN_SERVICE_PROVIDER: $VPN_PROVIDER
-      # Use DoH instead of DoT — port 853 gets reset by ProtonVPN (gluetun#3121)
-      DNS_UPSTREAM_RESOLVER_TYPE: doh
-      SERVER_COUNTRIES: $SERVER_COUNTRIES
-    secrets:
-      - wireguard_shelfmark_private_key
-      - wireguard_shelfmark_addresses
-    networks:
-      - egress
-      - shelfmark-ingress
-      - shelfmark-arr
 
   uchiyomi:
     image: ghcr.io/angelosha/uchiyomi:v0.109.0@sha256:06ae606993cec99664d8ea86fe0be9b18fb3b65c88c8090018f533aff54550a6
@@ -507,10 +430,6 @@ secrets:
     file: /etc/docker-compose/credentials/wireguard-comics-private-key
   wireguard_comics_addresses:
     file: /etc/docker-compose/credentials/wireguard-comics-addresses
-  wireguard_shelfmark_private_key:
-    file: /etc/docker-compose/credentials/wireguard-shelfmark-private-key
-  wireguard_shelfmark_addresses:
-    file: /etc/docker-compose/credentials/wireguard-shelfmark-addresses
   sonarr_api_key:
     file: /etc/docker-compose/credentials/sonarr-api-key
   radarr_api_key:
@@ -527,7 +446,6 @@ secrets:
 volumes:
   uchiyomi_cache:
   gluetun_comics_data:
-  gluetun_shelfmark_data:
 
 networks:
   arr_network:
@@ -550,16 +468,6 @@ networks:
     ipam:
       config:
         - subnet: "172.26.17.0/28"
-  shelfmark-ingress:
-    internal: true
-    ipam:
-      config:
-        - subnet: "172.26.18.0/29"
-  shelfmark-arr:
-    internal: true
-    ipam:
-      config:
-        - subnet: "172.26.19.0/29"
   seerr-arr:
     internal: true
     ipam:

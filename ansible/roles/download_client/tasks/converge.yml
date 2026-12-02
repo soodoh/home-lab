@@ -39,15 +39,6 @@
     - name: Converge native download-client credentials
       ansible.builtin.include_tasks: main.yml
 
-    - name: Sync Shelfmark from the same loaded SOPS revision
-      ansible.builtin.include_role:
-        name: shelfmark
-      vars:
-        shelfmark_controller_root: "{{ download_client_controller_root }}"
-        shelfmark_implementation_root: "{{ download_client_implementation_root }}"
-        shelfmark_production_secrets: "{{ download_client_production_secrets }}"
-        shelfmark_client_secrets: "{{ download_client_desired }}"
-
     - name: Sync BookOrbit from the same loaded SOPS revision following native rotation
       ansible.builtin.include_role:
         name: bookorbit

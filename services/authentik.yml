@@ -80,7 +80,6 @@ services:
       - hass-ingress
       - admin-apps-ingress
       - arr-ingress
-      - shelfmark-ingress
       - authentik-egress
 
   authentik-worker:
