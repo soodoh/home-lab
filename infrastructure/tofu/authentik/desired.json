@@ -52,6 +52,18 @@
       "timeout": 30,
       "user": null
     },
+    "b2764125-7664-4001-b951-a7018f33a795": {
+      "application_slug": "komodo",
+      "enabled": true,
+      "failure_result": false,
+      "group": "f35bcdf3-597b-4c26-bca5-dc0fe6268e5a",
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null
+    },
     "0c1517fe-5ed3-4333-a266-6ae6cd055860": {
       "application_slug": "mousehole",
       "enabled": true,
@@ -282,6 +294,23 @@
     }
   },
   "applications": {
+    "komodo": {
+      "backchannel_provider_ids": [],
+      "group": "Infrastructure",
+      "import_existing": false,
+      "meta_description": "Docker Compose deployment controller",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://komodo.ts.diloreto.com",
+      "meta_publisher": "",
+      "name": "Komodo",
+      "open_in_new_tab": false,
+      "policy_engine_mode": "any",
+      "provider_id": "komodo",
+      "provider_type": "oauth2",
+      "slug": "komodo",
+      "uuid": null
+    },
     "uchiyomi-x": {
       "name": "Uchiyomi X",
       "slug": "uchiyomi-x",
@@ -863,6 +892,44 @@
     }
   },
   "oauthProviders": {
+    "komodo": {
+      "pk": null,
+      "name": "Komodo OIDC",
+      "authentication_flow": null,
+      "authorization_flow": "0277d983-7cb2-470c-98fd-45e3fa80f5cb",
+      "invalidation_flow": "fc7a2b42-79d4-4cb7-98f7-6d82dd34f227",
+      "client_id": "komodo",
+      "client_type": "confidential",
+      "allowed_redirect_uris": [
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "authorization",
+          "url": "https://komodo.ts.diloreto.com/auth/oidc/callback"
+        }
+      ],
+      "access_code_validity": "minutes=1",
+      "access_token_validity": "minutes=5",
+      "refresh_token_validity": "days=30",
+      "refresh_token_threshold": "seconds=0",
+      "include_claims_in_id_token": true,
+      "issuer_mode": "per_provider",
+      "sub_mode": "user_uuid",
+      "property_mappings": [
+        "36d7d782-9fa4-453a-8a65-d379d2f3ff73",
+        "e72b12d8-ef3e-4b73-b172-0df830d666d7",
+        "f371dd37-1069-4154-823e-01efd372eb06"
+      ],
+      "signing_key": null,
+      "signing_certificate_ref": "komodo-oidc",
+      "encryption_key": null,
+      "grant_types": [
+        "authorization_code"
+      ],
+      "logout_method": "frontchannel",
+      "logout_uri": "",
+      "jwt_federation_sources": [],
+      "jwt_federation_providers": []
+    },
     "bookorbit": {
       "pk": null,
       "name": "BookOrbit OIDC",
@@ -1876,6 +1943,11 @@
     }
   },
   "signingCertificates": {
+    "komodo-oidc": {
+      "certificate_file": "komodo-oidc.pem",
+      "name": "Komodo OIDC",
+      "pk": null
+    },
     "bookorbit-oidc": {
       "certificate_file": "bookorbit-oidc.pem",
       "name": "BookOrbit OIDC signing",

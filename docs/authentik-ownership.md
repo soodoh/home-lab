@@ -29,7 +29,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
-| App Operators | operators (Paul only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Mindwtr, Openfit, Prowlarr, qBittorrent, Radarr, SABnzbd, Shelfmark, Sonarr, Vaultwarden, Z-Wave |
+| App Operators | operators (Paul only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, SABnzbd, Shelfmark, Sonarr, Vaultwarden, Z-Wave |
 
 BookOrbit has its own confidential authorization-code client and supplied RSA
 signer. Its only access binding is `Books Users`; it does not inherit the
@@ -110,8 +110,8 @@ outside this root; a change to their recipient policy requires separate approval
 
 ## Signing material
 
-Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `uchiyomi-oidc.pem`,
-`uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate material
+Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `komodo-oidc.pem`,
+`uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate material
 whose private keys are authoritative in the separately encrypted
 `signing-keys.sops.json`, decrypted in memory by Terragrunt's native
 `sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key

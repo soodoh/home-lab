@@ -95,7 +95,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         self.assertEqual(group["parents"], [])
         self.assertEqual(group["roles"], [])
         self.assertEqual({binding["application_slug"] for binding in DESIRED["applicationPolicyBindings"].values()
-                          if binding["group"] == group["pk"]}, {"ddns-updater","frigate","hass-oidc","karaoke-eternal","mindwtr","mousehole","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
+                          if binding["group"] == group["pk"]}, {"ddns-updater","frigate","hass-oidc","karaoke-eternal","komodo","mindwtr","mousehole","openfit","prowlarr","qbittorrent","radarr","sabnzbd","shelfmark","sonarr","vaultwarden","zwave"})
         owned_ids = {value["pk"] for value in DESIRED["groups"].values() if value["pk"]}
         for binding in DESIRED["applicationPolicyBindings"].values():
             self.assertIsNone(binding["user"])
@@ -107,6 +107,26 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
                 self.assertIn(binding["group_ref"], DESIRED["groups"])
             else:
                 self.assertIn(binding["group"], owned_ids)
+
+    def test_komodo_uses_operator_oidc_and_strict_tailnet_callback(self) -> None:
+        app = DESIRED["applications"]["komodo"]
+        provider = DESIRED["oauthProviders"]["komodo"]
+        bindings = [b for b in DESIRED["applicationPolicyBindings"].values()
+                    if b["application_slug"] == "komodo"]
+        self.assertEqual(len(bindings), 1)
+        self.assertEqual(bindings[0]["group"], DESIRED["groups"]["app-operators"]["pk"])
+        self.assertTrue(bindings[0]["enabled"])
+        self.assertFalse(bindings[0]["negate"] or bindings[0]["failure_result"])
+        self.assertEqual(app["provider_id"], "komodo")
+        self.assertEqual(app["provider_type"], "oauth2")
+        self.assertEqual(app["meta_launch_url"], "https://komodo.ts.diloreto.com")
+        self.assertEqual(provider["client_id"], "komodo")
+        self.assertEqual(provider["client_type"], "confidential")
+        self.assertEqual(provider["signing_certificate_ref"], "komodo-oidc")
+        self.assertEqual(provider["allowed_redirect_uris"], [{
+            "matching_mode": "strict", "redirect_uri_type": "authorization",
+            "url": "https://komodo.ts.diloreto.com/auth/oidc/callback",
+        }])
 
     def test_uchiyomi_x_uses_one_exact_binding_and_one_strict_callback(self) -> None:
         slug = "uchiyomi-x"
@@ -323,6 +343,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
             self.assertNotIn("PRIVATE KEY", certificate)
         for key, provider_key in (
             ("bookorbit-oidc", "bookorbit"),
+            ("komodo-oidc", "komodo"),
             ("uchiyomi-oidc", "uchiyomi"),
             ("uchiyomi-x-oidc", "uchiyomi-x"),
             ("vaultwarden-oidc", "47"),
