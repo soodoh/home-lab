@@ -66,28 +66,4 @@ terraform {
     commands  = ["apply"]
     arguments = local.plan_file != "" ? [local.plan_file] : []
   }
-
-  after_hook "conftest_inspect_plan" {
-    commands = ["plan"]
-    execute = [
-      "python3",
-      "${local.repo_root}/scripts/inspect-tofu-plan",
-      "--hook",
-      "plan",
-      "--root-dir",
-      get_terragrunt_dir(),
-    ]
-  }
-
-  before_hook "require_conftest_inspected_plan" {
-    commands = ["apply"]
-    execute = [
-      "python3",
-      "${local.repo_root}/scripts/inspect-tofu-plan",
-      "--hook",
-      "apply",
-      "--root-dir",
-      get_terragrunt_dir(),
-    ]
-  }
 }

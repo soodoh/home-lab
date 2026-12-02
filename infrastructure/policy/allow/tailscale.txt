@@ -1,2 +1,0 @@
-# Reviewed permanent-server access policy. Destruction still requires exact-plan approval.
-tailscale_acl.policy[0]

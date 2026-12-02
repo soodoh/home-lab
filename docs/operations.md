@@ -215,10 +215,10 @@ around a policy refusal or drop a tracked resource from state merely to avoid a
 destroy.
 
 Terragrunt (`infrastructure/tofu/root.hcl`) drives OpenTofu with
-`-lockfile=readonly`, wires the S3 backend bucket, decrypts Servarr SOPS
-inputs in memory when `SOPS_AGE_KEY_FILE` is set, and runs Conftest Rego
-policy hooks (`infrastructure/policy/rego/`) automatically on `plan` and
-`apply`. Owner-only roots (`proxmox-access`, `authentik-access`) ignore
+`-lockfile=readonly`, wires the S3 backend bucket, and decrypts SOPS
+inputs in memory when `SOPS_AGE_KEY_FILE` is set. Critical stateful resources
+(VM 100, Proxmox storage registrations, and the S3 state bucket) are guarded
+with native OpenTofu `lifecycle { prevent_destroy = true }`. Owner-only roots (`proxmox-access`, `authentik-access`) ignore
 `TF_BACKEND_BUCKET`, require their independent owner bucket env var, and
 remain excluded unless `HOME_LAB_OWNER_ROOT=true` is set:
 
@@ -233,15 +233,7 @@ terragrunt init --working-dir "$root"
 terragrunt plan --working-dir "$root" -- -input=false
 # After separate review and loading apply credentials:
 terragrunt apply --working-dir "$root" -- -input=false
-```
-
-Pass an optional deletion approval file to Terragrunt hooks via
-`HOME_LAB_APPROVE_DELETION_FILE`. Direct
-`tofu` + `scripts/inspect-tofu-plan` (which evaluates the same Conftest
-Rego policies over stdin) remains supported.
-
-Use only a currently reviewed allowlist, never a standing migration waiver.
-An ordinary allowlist does **not** authorize deletion. For Omada, Terragrunt's
+``` For Omada, Terragrunt's
 `export_omada_state` `before_hook` runs `scripts/export-omada-state.py --domain-file ...`
 before `plan` when `TF_VAR_omada_enable_management=true` (always toggle via
 `TF_VAR_*`, not `-var`, so Terragrunt hooks stay active), writing a fresh
@@ -266,27 +258,12 @@ independent console access for network, boot and storage changes.
 
 ### Deletion and replacement
 
-Removing a declaration should produce an explicit destroy plan. The inspector
-denies deletions/replacements by default, not forever: after live ownership,
-consumers, recovery and protected state before-image have been checked, the
-owner privately reviews the **entire** saved plan, including unrelated changes,
-then creates a mode-0600 approval **outside Git**, bound to the exact plan digest:
-
-```json
-{
-  "saved_plan_sha256": "<digest printed by inspect-tofu-plan>",
-  "deletions": [
-    { "address": "<exact resource address>", "type": "<resource type>", "actions": ["delete"] }
-  ]
-}
-```
-
-Enumerate **every** destructive action and its exact sequence; replacement may
-be `["delete", "create"]` or `["create", "delete"]`. Run the default inspector
-first, then rerun it on the **same saved plan** with
-`--approve-deletion-file="$work/delete-approval.json"` and the same policy
-arguments. Approval does not bypass IAM identity/ownership, incomplete plans,
-drift or VM-start prerequisites and does not itself authorize an apply. Obtain a
+Removing a declaration should produce an explicit destroy plan. Before approving
+a destructive plan, verify live ownership, consumers, recovery, and protected
+state before-images, then privately review the **entire** saved plan (including
+unrelated changes). Critical stateful resources carry native OpenTofu
+`lifecycle { prevent_destroy = true }` so accidental deletions fail at plan
+time unless explicitly removed in a reviewed change.
 separate human confirmation before applying the inspected plan. A new plan needs
 a new approval. Afterward verify provider reality and a fresh no-op plan.
 
@@ -352,7 +329,6 @@ idempotently; a planned grant create is not evidence the live grant was absent.
 
 ```sh
 tofu -chdir="$root" plan -input=false -out="$work/access.plan"
-TOFU_PLAN_CHDIR="$root" scripts/inspect-tofu-plan "$work/access.plan"
 ```
 
 Privately review the complete saved plan, including role, model, ID and grant

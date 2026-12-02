@@ -6,6 +6,10 @@ resource "proxmox_storage_directory" "local" {
   content = ["backup", "import", "iso", "snippets", "vztmpl"]
   nodes   = []
   shared  = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "proxmox_storage_lvmthin" "local" {
@@ -13,6 +17,10 @@ resource "proxmox_storage_lvmthin" "local" {
   volume_group = "pve"
   thin_pool    = "data"
   content      = ["images", "rootdir"]
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "proxmox_storage_zfspool" "storage" {
@@ -20,4 +28,8 @@ resource "proxmox_storage_zfspool" "storage" {
   zfs_pool = "storage"
   nodes    = [local.node]
   content  = ["images", "rootdir"]
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

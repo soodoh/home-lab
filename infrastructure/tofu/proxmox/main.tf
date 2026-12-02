@@ -156,6 +156,7 @@ resource "proxmox_virtual_environment_vm" "debian" {
   ]
 
   lifecycle {
+    prevent_destroy = true
     # PVE does not report a file format for a raw physical device.
     ignore_changes = [disk[0].file_format]
 

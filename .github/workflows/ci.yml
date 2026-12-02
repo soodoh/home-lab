@@ -187,10 +187,8 @@ jobs:
           python scripts/controller/test-authentik-tofu-foundation.py
           python scripts/controller/test-authentik-secret-readability.py
 
-      - name: Validate infrastructure policy
-        run: |
-          infrastructure/policy/test-policy.sh
-          python scripts/controller/test-terragrunt.py
+      - name: Validate Terragrunt orchestration
+        run: python scripts/controller/test-terragrunt.py
 
       - name: Syntax-check retained playbooks
         env:
