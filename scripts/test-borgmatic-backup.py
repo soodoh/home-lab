@@ -132,16 +132,12 @@ sys.exit(1)
         )
         docker_bin.chmod(0o755)
 
-        artifact_file = tmp / "current-artifact.sha256"
-        artifact_file.write_text("a" * 64 + "\n", encoding="utf-8")
-
         env = {
             **os.environ,
             "BORGMATIC_DOCKER_BIN": str(docker_bin),
             "BORGMATIC_STATE_DIR": str(state_dir),
             "BORGMATIC_EXPORTS_DIR": str(exports_dir),
             "BORGMATIC_HOST_STATE_ROOT": str(host_state),
-            "BORGMATIC_ARTIFACT_HASH_PATH": str(artifact_file),
             "BORGMATIC_JELLYFIN_URL": f"http://127.0.0.1:{server.server_port}",
         }
         return server, env, state_dir, exports_dir, host_state, log_file, jf_backups
@@ -173,9 +169,6 @@ sys.exit(1)
                 self.assertTrue((exports_dir / "native/jellyfin.zip").is_file())
                 self.assertEqual(list(jf_backups.glob("*.zip")), [])
                 self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
-                manifest = json.loads((exports_dir / "manifest.json").read_text(encoding="utf-8"))
-                self.assertEqual(manifest["compose_artifact_sha256"], "a" * 64)
-                self.assertEqual(len(manifest["exports"]), 5)
 
                 # Cleanup turns off maintenance mode and removes exports cleanly (and is idempotent)
                 clean = subprocess.run(
@@ -209,7 +202,6 @@ sys.exit(1)
                 self.assertEqual(rec.returncode, 0, rec.stderr)
                 stamp = json.loads((state_dir / "last-success.json").read_text(encoding="utf-8"))
                 self.assertEqual(stamp["status"], "ok")
-                self.assertEqual(stamp["compose_artifact_sha256"], "a" * 64)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -303,7 +295,7 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             # Fresh stamp -> runs guarded rclone sync and writes last-sync.json
             fresh_ts = datetime.now(timezone.utc).isoformat()
             last_success.write_text(
-                json.dumps({"status": "ok", "completed_at": fresh_ts, "compose_artifact_sha256": "b" * 64}),
+                json.dumps({"status": "ok", "completed_at": fresh_ts}),
                 encoding="utf-8",
             )
             res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
@@ -322,7 +314,6 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             self.assertTrue(backup_dir_val.startswith("proton-backup:Backups/home-lab-borg-trash/"))
             sync_stamp = json.loads(last_sync.read_text(encoding="utf-8"))
             self.assertEqual(sync_stamp["status"], "ok")
-            self.assertEqual(sync_stamp["compose_artifact_sha256"], "b" * 64)
 
             # Check subcommand runs rclone check --one-way
             chk = subprocess.run([*base_cmd, "check"], capture_output=True, text=True, check=False)

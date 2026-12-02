@@ -34,9 +34,6 @@ DOCKER_BIN = os.environ.get("BORGMATIC_DOCKER_BIN", "/usr/bin/docker")
 STATE_DIR = Path(os.environ.get("BORGMATIC_STATE_DIR", "/var/lib/borgmatic"))
 EXPORTS_DIR = Path(os.environ.get("BORGMATIC_EXPORTS_DIR", str(STATE_DIR / "exports")))
 HOST_STATE_ROOT = Path(os.environ.get("BORGMATIC_HOST_STATE_ROOT", "/srv/home-lab-state"))
-ARTIFACT_HASH_PATH = Path(
-    os.environ.get("BORGMATIC_ARTIFACT_HASH_PATH", "/var/lib/docker-compose/current-artifact.sha256")
-)
 MAINTENANCE_MARKER = STATE_DIR / "nextcloud-maintenance.active"
 LAST_SUCCESS_PATH = STATE_DIR / "last-success.json"
 
@@ -47,7 +44,7 @@ CLEAN_ENV = {
     "TZ": "UTC",
 }
 
-MARIADB_CLIENT_PROLOGUE = (
+MARIADB_DUMP_SCRIPT = (
     'umask 077; f=$(mktemp); trap \'rm -f "$f"\' EXIT; '
     'trap \'rm -f "$f"; exit 130\' INT; '
     'trap \'rm -f "$f"; exit 143\' TERM; '
@@ -56,13 +53,9 @@ MARIADB_CLIENT_PROLOGUE = (
     r"""password=$(printf '%s' "$(cat "$p")" | """
     r"""sed ':a;$!{N;ba;};s/\\/\\\\/g;s/"/\\"/g;s/\n/\\n/g;s/\r/\\r/g;s/\t/\\t/g'); """
     'printf \'[client]\\nuser=root\\npassword="%s"\\n\' "$password" > "$f"; '
-)
-
-NEXTCLOUD_CRON_PROBE = (
-    'busybox pidof php >/dev/null 2>&1; rc=$?; '
-    '[ "$rc" -eq 0 ] && exit 10; '
-    '[ "$rc" -eq 1 ] && exit 0; '
-    'exit 2'
+    'mariadb-dump --defaults-extra-file="$f" --single-transaction --quick '
+    '--routines --events --triggers --hex-blob --default-character-set=utf8mb4 '
+    '"${MARIADB_DATABASE:-$MYSQL_DATABASE}"'
 )
 
 
@@ -124,64 +117,19 @@ def _set_nextcloud_maintenance(enabled: bool) -> None:
         MAINTENANCE_MARKER.unlink(missing_ok=True)
 
 
-def _wait_nextcloud_idle(timeout_seconds: int = 120) -> None:
-    deadline = time.monotonic() + timeout_seconds
-    mariadb_query = (
-        MARIADB_CLIENT_PROLOGUE
-        + 'mariadb --defaults-extra-file="$f" --connect-timeout=10 -N -B "${MARIADB_DATABASE:-$MYSQL_DATABASE}" -e '
-        '"SET STATEMENT max_statement_time=15 FOR '
-        "SELECT (SELECT COUNT(*) FROM information_schema.PROCESSLIST "
-        "WHERE COALESCE(USER, '') != 'system user' "
-        "AND COALESCE(COMMAND, '') NOT IN ('Sleep', 'Daemon') "
-        "AND ID != CONNECTION_ID()) + "
-        '(SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id != CONNECTION_ID())"'
-    )
-    while True:
-        cron_proc = subprocess.run(
-            [DOCKER_BIN, "exec", "nextcloud-cron", "busybox", "sh", "-c", NEXTCLOUD_CRON_PROBE],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-            check=False,
-            env=CLEAN_ENV,
-        )
-        cron_idle = cron_proc.returncode == 0
-        db_proc = subprocess.run(
-            [DOCKER_BIN, "exec", "nextcloud-db", "sh", "-ec", mariadb_query],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-            check=False,
-            env=CLEAN_ENV,
-        )
-        db_raw = db_proc.stdout.strip()
-        db_idle = db_proc.returncode == 0 and db_raw.isdigit() and int(db_raw) == 0
-        if cron_idle and db_idle:
-            return
-        if time.monotonic() >= deadline:
-            raise HookError("nextcloud_drain_timeout")
-        time.sleep(1.0)
-
-
-def _dump_to_file(argv: list[str], target: Path, reason: str) -> int:
+def _dump_to_file(argv: list[str], target: Path, reason: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with target.open("wb") as handle:
         _run(argv, stdout_file=handle)
         handle.flush()
         os.fsync(handle.fileno())
     os.chmod(target, 0o600)
-    size = target.stat().st_size
-    if size <= 0:
+    if target.stat().st_size <= 0:
         raise HookError(reason)
-    return size
 
 
-def _dump_omada_mongodb(image: str, target: Path) -> int:
-    return _dump_to_file(
+def _dump_omada_mongodb(image: str, target: Path) -> None:
+    _dump_to_file(
         [
             DOCKER_BIN,
             "run",
@@ -211,7 +159,7 @@ def _dump_omada_mongodb(image: str, target: Path) -> int:
     )
 
 
-def _export_suwayomi(container: str, port: int, target: Path) -> int:
+def _export_suwayomi(container: str, port: int, target: Path) -> None:
     payload = json.dumps({"query": "mutation { createBackup(input: {}) { url } }"}).encode("utf-8")
     response = _run(
         [
@@ -239,22 +187,16 @@ def _export_suwayomi(container: str, port: int, target: Path) -> int:
         raise HookError(f"suwayomi_backup_response:{container}") from error
     if not isinstance(url, str) or not url.startswith("/") or ".." in url:
         raise HookError(f"suwayomi_backup_url:{container}")
-    return _dump_to_file(
+    _dump_to_file(
         [DOCKER_BIN, "exec", container, "curl", "-fsS", f"http://127.0.0.1:{port}{url}"],
         target,
         f"empty_suwayomi_backup:{container}",
     )
 
 
-def _dump_nextcloud_mariadb(target: Path) -> int:
-    script = (
-        MARIADB_CLIENT_PROLOGUE
-        + "mariadb-dump --defaults-extra-file=\"$f\" --single-transaction --quick "
-        "--routines --events --triggers --hex-blob --default-character-set=utf8mb4 "
-        '"${MARIADB_DATABASE:-$MYSQL_DATABASE}"'
-    )
-    return _dump_to_file(
-        [DOCKER_BIN, "exec", "nextcloud-db", "sh", "-ec", script],
+def _dump_nextcloud_mariadb(target: Path) -> None:
+    _dump_to_file(
+        [DOCKER_BIN, "exec", "nextcloud-db", "sh", "-ec", MARIADB_DUMP_SCRIPT],
         target,
         "empty_mariadb_dump:nextcloud-db",
     )
@@ -296,7 +238,7 @@ def _jellyfin_endpoint() -> str:
     return f"http://{rendered_host}:{port}"
 
 
-def _export_jellyfin(target: Path) -> int:
+def _export_jellyfin(target: Path) -> None:
     source = HOST_STATE_ROOT / "jellyfin-data/config"
     db_path = source / "data/jellyfin.db"
     backups_dir = source / "data/backups"
@@ -339,7 +281,6 @@ def _export_jellyfin(target: Path) -> int:
     shutil.copyfile(archive, target)
     os.chmod(target, 0o600)
     _run([DOCKER_BIN, "exec", "jellyfin", "/bin/rm", "--", f"/config/data/backups/{archive.name}"], timeout=60)
-    return target.stat().st_size
 
 
 def prepare(args: argparse.Namespace) -> None:
@@ -350,37 +291,14 @@ def prepare(args: argparse.Namespace) -> None:
     os.chmod(EXPORTS_DIR, 0o700)
 
     try:
-        exports: dict[str, int] = {}
-        exports["databases/omada.mongo.archive"] = _dump_omada_mongodb(
-            args.omada_mongodump_image, EXPORTS_DIR / "databases/omada.mongo.archive"
-        )
-        exports["native/uchiyomi-engine.tachibk"] = _export_suwayomi(
-            "uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk"
-        )
-        exports["native/uchiyomi-x-engine.tachibk"] = _export_suwayomi(
-            "uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk"
-        )
+        _dump_omada_mongodb(args.omada_mongodump_image, EXPORTS_DIR / "databases/omada.mongo.archive")
+        _export_suwayomi("uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk")
+        _export_suwayomi("uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk")
         _flush_mosquitto()
-        exports["native/jellyfin.zip"] = _export_jellyfin(EXPORTS_DIR / "native/jellyfin.zip")
+        _export_jellyfin(EXPORTS_DIR / "native/jellyfin.zip")
 
         _set_nextcloud_maintenance(True)
-        _wait_nextcloud_idle()
-        exports["databases/nextcloud.sql"] = _dump_nextcloud_mariadb(EXPORTS_DIR / "databases/nextcloud.sql")
-
-        artifact_sha256 = None
-        if ARTIFACT_HASH_PATH.is_file():
-            artifact_sha256 = ARTIFACT_HASH_PATH.read_text(encoding="utf-8").strip() or None
-
-        _atomic_json(
-            EXPORTS_DIR / "manifest.json",
-            {
-                "schema_version": 1,
-                "prepared_at": datetime.now(timezone.utc).isoformat(),
-                "compose_artifact_sha256": artifact_sha256,
-                "exports": exports,
-            },
-            mode=0o600,
-        )
+        _dump_nextcloud_mariadb(EXPORTS_DIR / "databases/nextcloud.sql")
     except BaseException:
         if MAINTENANCE_MARKER.exists():
             try:
@@ -404,14 +322,10 @@ def cleanup(_args: argparse.Namespace) -> None:
 
 
 def record_success(_args: argparse.Namespace) -> None:
-    artifact_sha256 = None
-    if ARTIFACT_HASH_PATH.is_file():
-        artifact_sha256 = ARTIFACT_HASH_PATH.read_text(encoding="utf-8").strip() or None
     _atomic_json(
         LAST_SUCCESS_PATH,
         {
             "completed_at": datetime.now(timezone.utc).isoformat(),
-            "compose_artifact_sha256": artifact_sha256,
             "status": "ok",
         },
         mode=0o644,
