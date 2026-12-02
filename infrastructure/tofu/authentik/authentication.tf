@@ -1,18 +1,17 @@
 locals {
-  groups                        = var.authentik_enable_management ? local.desired.groups : {}
-  existing_groups               = { for key, group in local.groups : key => group if group.pk != null }
-  identification_stages         = var.authentik_enable_management ? local.desired.identificationStages : {}
-  webauthn_stages               = var.authentik_enable_management ? local.desired.webauthnStages : {}
-  invitation_stages             = var.authentik_enable_management ? local.desired.invitationStages : {}
-  prompt_fields                 = var.authentik_enable_management ? local.desired.promptFields : {}
-  prompt_stages                 = var.authentik_enable_management ? local.desired.promptStages : {}
-  user_write_stages             = var.authentik_enable_management ? local.desired.userWriteStages : {}
-  user_login_stages             = var.authentik_enable_management ? local.desired.userLoginStages : {}
-  password_policies             = var.authentik_enable_management ? local.desired.passwordPolicies : {}
-  brands                        = var.authentik_enable_management ? local.desired.brands : {}
-  system_settings               = var.authentik_enable_management ? local.desired.systemSettings : {}
-  signing_certificates          = var.authentik_enable_management ? local.desired.signingCertificates : {}
-  existing_signing_certificates = { for key, certificate in local.signing_certificates : key => certificate if certificate.pk != null }
+  groups                = var.authentik_enable_management ? local.desired.groups : {}
+  existing_groups       = { for key, group in local.groups : key => group if group.pk != null }
+  identification_stages = var.authentik_enable_management ? local.desired.identificationStages : {}
+  webauthn_stages       = var.authentik_enable_management ? local.desired.webauthnStages : {}
+  invitation_stages     = var.authentik_enable_management ? local.desired.invitationStages : {}
+  prompt_fields         = var.authentik_enable_management ? local.desired.promptFields : {}
+  prompt_stages         = var.authentik_enable_management ? local.desired.promptStages : {}
+  user_write_stages     = var.authentik_enable_management ? local.desired.userWriteStages : {}
+  user_login_stages     = var.authentik_enable_management ? local.desired.userLoginStages : {}
+  password_policies     = var.authentik_enable_management ? local.desired.passwordPolicies : {}
+  brands                = var.authentik_enable_management ? local.desired.brands : {}
+  system_settings       = var.authentik_enable_management ? local.desired.systemSettings : {}
+  signing_certificates  = var.authentik_enable_management ? local.desired.signingCertificates : {}
   signing_keys = var.authentik_enable_management && var.authentik_signing_keys != null ? var.authentik_signing_keys : {
     schemaVersion = 0
     certificates  = {}

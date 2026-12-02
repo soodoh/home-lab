@@ -134,11 +134,10 @@ Removing a provider declaration must produce a reviewed destroy plan, not a
 manual state deletion. Exact-plan deletion approval and independent consumer
 review remain required. See [deletion review](operations.md#deletion-and-replacement).
 
-CI validates the complete root, including `imports.tf`. Native mock tests use a
-private copy of unchanged production definitions and desired inputs, omitting only
-`imports.tf` because mock providers cannot execute imports. They cover DNS,
-settings, permanent tags, identity replacement refusal and the management gate.
-Actual import behavior requires a live remote-backed plan.
+CI validates the complete root and runs native mock-provider tests against the
+production definitions and desired inputs. They cover DNS, settings, permanent
+tags, identity replacement refusal and the management gate. Live state changes
+still require a remote-backed plan.
 
 ## GitHub merge protection
 

@@ -16,10 +16,6 @@ mock_provider "authentik" {
   }
 }
 
-variables {
-  enable_imports = false
-}
-
 run "disabled_root_has_no_provider_objects" {
   command = plan
 
@@ -86,8 +82,6 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   assert {
     condition = (
-      !contains(keys(local.existing_oauth_providers), "bookorbit") &&
-      !contains(keys(local.existing_signing_certificates), "bookorbit-oidc") &&
       authentik_provider_oauth2.providers["bookorbit"].signing_key == authentik_certificate_key_pair.signing["bookorbit-oidc"].id &&
       authentik_provider_oauth2.providers["bookorbit"].client_type == "confidential" &&
       authentik_provider_oauth2.providers["bookorbit"].sub_mode == "user_uuid" &&
@@ -112,8 +106,6 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   assert {
     condition = (
-      !contains(keys(local.existing_oauth_providers), "uchiyomi") &&
-      !contains(keys(local.existing_signing_certificates), "uchiyomi-oidc") &&
       local.existing_groups["uchiyomi-users"].pk == "4106b8a4-8f89-474a-89c2-401fb860a409" &&
       tostring(authentik_application.applications["uchiyomi"].protocol_provider) == authentik_provider_oauth2.providers["uchiyomi"].id &&
       authentik_policy_binding.application_access["e46b4d46-4c10-4351-8a21-0f473c558813"].group == authentik_group.managed["uchiyomi-users"].id &&
@@ -141,13 +133,12 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   assert {
     condition = (
-      length(local.existing_signing_certificates) == 0 &&
       length(authentik_certificate_key_pair.signing) == 4 &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].id != authentik_certificate_key_pair.signing["vaultwarden-oidc"].id &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].certificate_data == "${trimspace(file("${path.module}/bookorbit-oidc.pem"))}\n" &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].key_data == "${trimspace(var.authentik_signing_keys.certificates["bookorbit-oidc"].private_key)}\n"
     )
-    error_message = "Managed signers must remain separately owned, supplied from their encrypted authority, and excluded from imports."
+    error_message = "Managed signers must remain separately owned and supplied from their encrypted authority."
   }
 
   assert {
@@ -278,7 +269,7 @@ run "authentication_and_onboarding_preserve_behavior" {
   }
 
   assert {
-    condition     = !contains(keys(local.existing_signing_certificates), "vaultwarden-oidc") && authentik_provider_oauth2.providers["47"].signing_key == authentik_certificate_key_pair.signing["vaultwarden-oidc"].id
+    condition     = authentik_provider_oauth2.providers["47"].signing_key == authentik_certificate_key_pair.signing["vaultwarden-oidc"].id
     error_message = "Vaultwarden OIDC must use its dedicated OpenTofu-managed signing certificate."
   }
 

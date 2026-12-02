@@ -2,13 +2,6 @@
 # SMTP belongs to Ansible; recipients come from independently owned accounts.
 # Individual notification selectors remain unchanged. Provider v0.13.0 cannot import sparse selector maps without updates.
 
-import {
-  for_each = local.wireless_networks
-
-  to = omada_wireless_network.ssid[each.key]
-  id = "${local.export.site.name}/${each.value.wlan_group_id}/${each.key}"
-}
-
 resource "omada_wireless_network" "ssid" {
   for_each = local.wireless_networks
 
@@ -39,13 +32,6 @@ resource "omada_wireless_network" "ssid" {
   }
 }
 
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_gateway.site[0]
-  id = "${each.value}/${local.desired.gateway.mac}"
-}
-
 resource "omada_gateway" "site" {
   count = var.omada_enable_management ? 1 : 0
 
@@ -62,13 +48,6 @@ resource "omada_gateway" "site" {
   }
 }
 
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_upnp.site[0]
-  id = each.value
-}
-
 resource "omada_upnp" "site" {
   count = var.omada_enable_management ? 1 : 0
 
@@ -81,13 +60,6 @@ resource "omada_upnp" "site" {
       error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
     }
   }
-}
-
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_ssh_settings.site[0]
-  id = each.value
 }
 
 resource "omada_ssh_settings" "site" {
@@ -105,13 +77,6 @@ resource "omada_ssh_settings" "site" {
   }
 }
 
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_snmp.site[0]
-  id = each.value
-}
-
 resource "omada_snmp" "site" {
   count = var.omada_enable_management ? 1 : 0
 
@@ -125,13 +90,6 @@ resource "omada_snmp" "site" {
       error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
     }
   }
-}
-
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_site_settings.site[0]
-  id = each.value
 }
 
 resource "omada_site_settings" "site" {
@@ -148,13 +106,6 @@ resource "omada_site_settings" "site" {
       error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
     }
   }
-}
-
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_attack_defense.site[0]
-  id = each.value
 }
 
 resource "omada_attack_defense" "site" {
@@ -184,13 +135,6 @@ resource "omada_attack_defense" "site" {
   }
 }
 
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_iptv.site[0]
-  id = each.value
-}
-
 resource "omada_iptv" "site" {
   count = var.omada_enable_management ? 1 : 0
 
@@ -206,13 +150,6 @@ resource "omada_iptv" "site" {
       error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
     }
   }
-}
-
-import {
-  for_each = var.omada_enable_management ? { site = local.export.site.name } : {}
-
-  to = omada_notification_settings.site[0]
-  id = each.value
 }
 
 resource "omada_notification_settings" "site" {
