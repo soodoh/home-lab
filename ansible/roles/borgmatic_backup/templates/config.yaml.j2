@@ -176,12 +176,11 @@ postgresql_databases:
 
 mariadb_databases:
   - name: nextcloud
+    container: nextcloud-db
     username: root
     password: "{credential file /etc/docker-compose/credentials/nextcloud-mariadb-root-password}"
-    password_transport: environment
-    options: --single-transaction --quick --hex-blob --default-character-set=utf8mb4
-    mariadb_dump_command: /usr/bin/docker exec --env MYSQL_PWD nextcloud-db mariadb-dump
-    mariadb_command: /usr/bin/docker exec -i --env MYSQL_PWD nextcloud-db mariadb
+    tls: false
+    options: --quick --hex-blob --default-character-set=utf8mb4
 
 sqlite_databases:
   - name: vaultwarden
