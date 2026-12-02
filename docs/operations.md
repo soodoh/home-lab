@@ -852,16 +852,17 @@ verified local `games` Borg repository to Proton Drive via `rclone`, and
 
 All services except Nextcloud remain online during capture:
 
-- **PostgreSQL and SQLite databases** are captured online via Borgmatic's native
-  hooks: `postgresql_databases` streams uncompressed custom-format `pg_dump`
-  exports via `docker exec` for Authentik, BookOrbit, Uchiyomi, and Uchiyomi-X
-  straight into Borg named pipes, and `sqlite_databases` captures Vaultwarden,
-  OpenFit, Home Assistant, Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd,
-  Frigate, Karaoke Eternal, Shelfmark, and Jellyfin while their live `.db*`
-  files are excluded from raw directory scans.
+- **PostgreSQL, MongoDB, and SQLite databases** are captured online via Borgmatic 2.x's
+  native hooks (`/opt/borgmatic/bin/borgmatic`): `postgresql_databases` streams
+  uncompressed custom-format `pg_dump` exports via `docker exec` for Authentik,
+  BookOrbit, Uchiyomi, and Uchiyomi-X straight into Borg named pipes;
+  `mongodb_databases` streams an online `mongodump --archive` for Omada via a
+  pinned local `mongo` tools container; and `sqlite_databases` captures
+  Vaultwarden, OpenFit, Home Assistant, Zigbee/ZHA, Sonarr, Radarr, Prowlarr,
+  Seerr, SABnzbd, Frigate, Karaoke Eternal, Shelfmark, and Jellyfin while their
+  live `.db*` files are excluded from raw directory scans.
 - **Remaining application exports** handled by `borgmatic-hooks`
-  (`before_everything` / `after_everything`) stage into `/var/lib/borgmatic/exports`:
-  - Omada online MongoDB dump via a pinned local `mongo` tools container;
+  (`commands:` scoped to `when: [create]`) stage into `/var/lib/borgmatic/exports`:
   - Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`) on-demand GraphQL backups;
   - Mosquitto `SIGUSR1` persistence flush;
   - Nextcloud maintenance mode (`occ maintenance:mode --on`, draining active

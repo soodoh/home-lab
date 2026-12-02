@@ -8,12 +8,33 @@
     fail_msg: Borgmatic backup convergence requires the Debian amd64 Docker host.
     quiet: true
 
-- name: Install native BorgBackup, Borgmatic, and SQLite packages
+- name: Install native BorgBackup, Python venv, and SQLite packages
   ansible.builtin.apt:
     name: "{{ borgmatic_backup_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+- name: Remove Debian stock borgmatic package in favor of pinned Borgmatic 2.x venv
+  ansible.builtin.apt:
+    name: borgmatic
+    state: absent
+
+- name: Install pinned Borgmatic 2.x into dedicated root-owned virtualenv
+  ansible.builtin.pip:
+    name: "borgmatic=={{ borgmatic_backup_version }}"
+    virtualenv: "{{ borgmatic_backup_venv_dir }}"
+    virtualenv_command: /usr/bin/python3 -m venv
+    state: present
+
+- name: Symlink pinned Borgmatic binary into /usr/local/bin for operator CLI use
+  ansible.builtin.file:
+    src: "{{ borgmatic_backup_bin }}"
+    dest: /usr/local/bin/borgmatic
+    state: link
+    owner: root
+    group: root
+  when: not ansible_check_mode
 
 - name: Ensure unprivileged Proton mirror group exists
   ansible.builtin.group:
@@ -191,7 +212,7 @@
 - name: Validate rendered Borgmatic configuration natively
   ansible.builtin.command:
     argv:
-      - /usr/bin/borgmatic
+      - "{{ borgmatic_backup_bin }}"
       - config
       - validate
       - --config
@@ -217,17 +238,6 @@
 
 - name: Flush systemd daemon reload before enabling timers
   ansible.builtin.meta: flush_handlers
-
-- name: Disable and mask Debian stock borgmatic timer and service to prevent schedule collisions
-  ansible.builtin.systemd_service:
-    name: "{{ item }}"
-    enabled: false
-    state: stopped
-    masked: true
-  loop:
-    - borgmatic.timer
-    - borgmatic.service
-  when: not ansible_check_mode
 
 - name: Manage Borgmatic and Proton mirror timers
   ansible.builtin.systemd_service:

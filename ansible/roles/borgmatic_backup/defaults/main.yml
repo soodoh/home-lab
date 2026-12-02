@@ -1,8 +1,11 @@
 ---
 borgmatic_backup_enabled: true
+borgmatic_backup_version: "2.2.1"
+borgmatic_backup_venv_dir: /opt/borgmatic
+borgmatic_backup_bin: "{{ borgmatic_backup_venv_dir }}/bin/borgmatic"
 borgmatic_backup_packages:
   - borgbackup
-  - borgmatic
+  - python3-venv
   - sqlite3
 
 borgmatic_backup_config_path: /etc/borgmatic/config.yaml

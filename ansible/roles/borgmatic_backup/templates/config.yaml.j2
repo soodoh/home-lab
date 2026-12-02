@@ -1,6 +1,6 @@
 ---
 # Managed by Ansible (ansible/roles/borgmatic_backup).
-# Native Borgmatic 1.9+ flat configuration for docker-host.
+# Native Borgmatic 2.x flat configuration for docker-host.
 
 source_directories:
   - {{ borgmatic_backup_exports_dir }}
@@ -207,6 +207,23 @@ sqlite_databases:
   - name: jellyfin_playback_reporting
     path: /srv/home-lab-state/jellyfin-data/config/data/playback_reporting.db
 
+mongodb_databases:
+  - name: all
+    label: omada
+    hostname: 127.0.0.1
+    port: 27217
+    options: --quiet
+    mongodump_command: >-
+      /usr/bin/docker run --rm --pull=never --network container:omada
+      --read-only --cap-drop ALL --security-opt no-new-privileges:true
+      --user 65534:65534 --entrypoint mongodump
+      {{ borgmatic_backup_omada_mongodump_image }}
+    mongorestore_command: >-
+      /usr/bin/docker run --rm -i --pull=never --network container:omada
+      --read-only --cap-drop ALL --security-opt no-new-privileges:true
+      --user 65534:65534 --entrypoint mongorestore
+      {{ borgmatic_backup_omada_mongodump_image }}
+
 keep_daily: {{ borgmatic_backup_retention.keep_daily }}
 keep_weekly: {{ borgmatic_backup_retention.keep_weekly }}
 keep_monthly: {{ borgmatic_backup_retention.keep_monthly }}
@@ -220,8 +237,12 @@ checks:
     frequency: 1 month
 check_last: 3
 
-before_everything:
-  - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks prepare --omada-mongodump-image {{ borgmatic_backup_omada_mongodump_image }}"
-
-after_everything:
-  - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks cleanup"
+commands:
+  - before: everything
+    when: [create]
+    run:
+      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks prepare"
+  - after: everything
+    when: [create]
+    run:
+      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks cleanup"

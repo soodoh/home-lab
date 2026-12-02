@@ -12,10 +12,10 @@
 - name: Initialize missing Borg repositories with repokey-blake2 encryption
   ansible.builtin.command:
     argv:
-      - /usr/bin/borgmatic
+      - "{{ borgmatic_backup_bin }}"
       - --config
       - "{{ borgmatic_backup_config_path }}"
-      - init
+      - repo-create
       - --encryption
       - repokey-blake2
   environment:
