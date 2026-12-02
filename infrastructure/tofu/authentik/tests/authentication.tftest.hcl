@@ -133,7 +133,19 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   assert {
     condition = (
-      length(authentik_certificate_key_pair.signing) == 4 &&
+      authentik_policy_binding.application_access["b2764125-7664-4001-b951-a7018f33a795"].group == authentik_group.managed["app-operators"].id &&
+      authentik_policy_binding.application_access["b2764125-7664-4001-b951-a7018f33a795"].target == authentik_application.applications["komodo"].uuid &&
+      tostring(authentik_application.applications["komodo"].protocol_provider) == authentik_provider_oauth2.providers["komodo"].id &&
+      authentik_provider_oauth2.providers["komodo"].signing_key == authentik_certificate_key_pair.signing["komodo-oidc"].id &&
+      authentik_certificate_key_pair.signing["komodo-oidc"].certificate_data == "${trimspace(file("${path.module}/komodo-oidc.pem"))}\n" &&
+      toset(authentik_provider_oauth2.providers["komodo"].grant_types) == toset(["authorization_code"])
+    )
+    error_message = "Komodo must use a signed authorization-code client gated to App Operators."
+  }
+
+  assert {
+    condition = (
+      length(authentik_certificate_key_pair.signing) == 5 &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].id != authentik_certificate_key_pair.signing["vaultwarden-oidc"].id &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].certificate_data == "${trimspace(file("${path.module}/bookorbit-oidc.pem"))}\n" &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].key_data == "${trimspace(var.authentik_signing_keys.certificates["bookorbit-oidc"].private_key)}\n"
@@ -211,7 +223,7 @@ run "authentication_and_onboarding_preserve_behavior" {
   }
 
   assert {
-    condition     = alltrue([for key in ["01d9c9fd-76de-4dc9-a0bf-01601f45fd40", "0c1517fe-5ed3-4333-a266-6ae6cd055860", "1176cdca-c642-4ab2-8fbb-b6eac0c6747b", "1997e1fe-2984-44b9-9bfe-db909b7f3460", "22bba89f-b249-414e-930a-a134dc186e32", "2d15e29a-fcae-4d1d-92ce-5a91ec3cd729", "34040ade-1660-472a-b829-b5312fafea04", "3fd79f0a-54bc-4e79-8f2d-1199d52319b9", "51edd5fa-d699-4811-b67e-6d85356fc452", "55c6d390-dc40-49cf-b2a2-3a869a23b298", "7a201cfb-c8c5-422e-9804-9771e4827999", "a6a50029-e999-4bfa-8ece-737ed5ec8ebc", "d10e3ec4-1aae-4df9-901b-807cc08eb100", "e1f79e5c-85e3-47f1-b94c-c49cb4442f05", "edc3ca1b-a374-4bc9-8a58-1f9075ef154f"] : authentik_policy_binding.application_access[key].group == authentik_group.managed["app-operators"].id])
+    condition     = alltrue([for key in ["01d9c9fd-76de-4dc9-a0bf-01601f45fd40", "0c1517fe-5ed3-4333-a266-6ae6cd055860", "1176cdca-c642-4ab2-8fbb-b6eac0c6747b", "1997e1fe-2984-44b9-9bfe-db909b7f3460", "22bba89f-b249-414e-930a-a134dc186e32", "2d15e29a-fcae-4d1d-92ce-5a91ec3cd729", "34040ade-1660-472a-b829-b5312fafea04", "3fd79f0a-54bc-4e79-8f2d-1199d52319b9", "51edd5fa-d699-4811-b67e-6d85356fc452", "55c6d390-dc40-49cf-b2a2-3a869a23b298", "7a201cfb-c8c5-422e-9804-9771e4827999", "a6a50029-e999-4bfa-8ece-737ed5ec8ebc", "b2764125-7664-4001-b951-a7018f33a795", "d10e3ec4-1aae-4df9-901b-807cc08eb100", "e1f79e5c-85e3-47f1-b94c-c49cb4442f05", "edc3ca1b-a374-4bc9-8a58-1f9075ef154f"] : authentik_policy_binding.application_access[key].group == authentik_group.managed["app-operators"].id])
     error_message = "Every reviewed operator application must use the redacted-member-3-only group without depending on Authentik administration."
   }
 
