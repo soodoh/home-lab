@@ -21,6 +21,25 @@
 - name: Admit and provision managed application directories and certificate stores
   ansible.builtin.include_tasks: runtime-paths.yml
 
+- name: Ensure shared komodo-ingress internal Docker network exists
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - network
+      - create
+      - --driver
+      - bridge
+      - --internal
+      - --subnet
+      - 172.26.25.0/29
+      - komodo-ingress
+  become: true
+  register: compose_native_komodo_network
+  changed_when: compose_native_komodo_network.rc == 0
+  failed_when: >-
+    compose_native_komodo_network.rc != 0 and
+    'already exists' not in (compose_native_komodo_network.stderr | default(''))
+
 - name: Validate the published Compose model
   ansible.builtin.command:
     argv: "{{ compose_native_runtime_cli + ['config', '--quiet'] }}"

@@ -6,6 +6,8 @@ source_directories:
   - {{ borgmatic_backup_exports_dir }}
   - /etc/docker-compose/production.env
   - /etc/docker-compose/credentials
+  - /etc/komodo/secrets
+  - /srv/home-lab-state/komodo-data/backups
   - /var/lib/docker-compose/source.tar
   - /var/lib/docker-compose/current-artifact.sha256
   - /home/docker/.ssh
@@ -85,6 +87,7 @@ exclude_patterns:
   - /srv/home-lab-state/uchiyomi-x/engine/database.mv.db*
   - /srv/home-lab-state/uchiyomi-x/engine/cache
   - /srv/home-lab-state/omada-data/data/db
+  - /srv/home-lab-state/komodo-data/mongo
   - /srv/home-lab-state/vaultwarden-data/db.sqlite3*
   - /srv/home-lab-state/openfit-data/openfit.db*
   - /srv/home-lab-state/hass-data/home-assistant_v2.db*

@@ -118,6 +118,7 @@ services:
       - arr-ingress
       - cli-proxy-ingress
       - comics-ingress
+      - komodo-ingress
       - omada-ingress
     environment:
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/traefik_tailnet_aws_credentials
@@ -159,6 +160,9 @@ networks:
     ipam:
       config:
         - subnet: "172.26.7.0/29"
+  komodo-ingress:
+    name: komodo-ingress
+    external: true
   auth-ingress:
     internal: true
     ipam:

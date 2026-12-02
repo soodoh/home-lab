@@ -1,0 +1,9 @@
+---
+- name: Bootstrap or update the standalone Komodo deployment stack
+  hosts: docker-host
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Converge Komodo Core, MongoDB, and Periphery
+      ansible.builtin.import_role:
+        name: komodo

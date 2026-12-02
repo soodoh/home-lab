@@ -222,6 +222,11 @@
           ansible.builtin.import_role:
             name: shelfmark
           tags: [shelfmark, never]
+
+        - name: Converge standalone Komodo deployment stack when targeted via tag
+          ansible.builtin.import_role:
+            name: komodo
+          tags: [komodo, never]
       always:
         - name: Clean up any staged controller archive after site convergence
           ansible.builtin.include_role:
