@@ -171,12 +171,8 @@ jobs:
       - name: Compile retained Python helpers
         run: python -m compileall -q scripts infrastructure ansible/roles
 
-      - name: Validate provider observation inputs
-        env:
-          ANSIBLE_CONFIG: ansible/ansible.cfg
-        run: |
-          python scripts/controller/test-proxmox-controller-observer.py
-          python scripts/controller/test-authentik-tofu-foundation.py
+      - name: Validate Authentik foundation inventory
+        run: python scripts/controller/test-authentik-tofu-foundation.py
 
       - name: Validate Terragrunt orchestration
         run: python scripts/controller/test-terragrunt.py

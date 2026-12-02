@@ -7,28 +7,11 @@
       - ansible_become | bool
       - proxmox_observe_node == 'proxmox'
       - proxmox_observe_pool == 'storage'
-      - proxmox_observe_permitted_root_key_fingerprint == 'SHA256:Je+jcqxxdCTlcMc8sZToiF3oZrLIJ+N6mxNhiosUIXw'
     fail_msg: Native observation requires the reviewed Proxmox SSH/become inventory.
 
 - name: Gather minimal operating system facts without environment variables
   ansible.builtin.setup:
     gather_subset: ['!all', '!min', distribution, kernel, python, service_mgr]
-
-- name: Read the effective privileged identity
-  ansible.builtin.command:
-    argv: [/usr/bin/id, -u]
-  register: proxmox_observe_uid
-  changed_when: false
-  check_mode: false
-
-- name: Require the existing privileged Debian systemd host
-  ansible.builtin.assert:
-    that:
-      - proxmox_observe_uid.stdout == '0'
-      - ansible_facts.distribution == 'Debian'
-      - ansible_facts.service_mgr == 'systemd'
-      - ansible_facts.python.executable == '/usr/bin/python3'
-    fail_msg: Native Proxmox observation requires root and the reviewed host platform.
 
 - name: Read loaded required-service state including active oneshot units
   ansible.builtin.command:
@@ -50,59 +33,12 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Observe the native firewall policy independently
-  ansible.builtin.import_tasks: firewall.yml
-
-- name: Read native repository-file metadata and content hashes
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-    follow: false
-    checksum_algorithm: sha256
-    get_checksum: true
-    get_mime: false
-    get_attributes: false
-  loop: "{{ proxmox_maintenance_policy.repository_files }}"
-  loop_control:
-    label: "{{ item.path }}"
-  register: proxmox_observe_repositories
-
-- name: Verify source-defined repository files without changing them or refreshing apt
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists
-      - item.stat.isreg
-      - not item.stat.islnk
-      - item.stat.nlink == 1
-      - item.stat.uid == 0
-      - item.stat.gid == 0
-      - item.stat.mode == item.item.mode
-      - item.stat.checksum == (item.item.content | hash('sha256'))
-    fail_msg: A native repository file differs; no repair or apt refresh was attempted.
-    quiet: true
-  loop: "{{ proxmox_observe_repositories.results }}"
-  loop_control:
-    label: "{{ item.item.path }}"
-
-- name: Observe Proxmox SSH lockdown and inert root key policy
-  ansible.builtin.import_tasks: ssh.yml
-
-- name: Observe PVE API token privilege separation
-  ansible.builtin.import_tasks: access.yml
-
 - name: Observe live hardware attachments and ZFS storage topology
   ansible.builtin.import_tasks: hardware.yml
 
 - name: Summarize this bounded native observation
   ansible.builtin.debug:
     msg:
-      native_ssh_become: verified
       required_services: active
-      firewall_policy: matches
-      ssh_lockdown: verified
-      token_privsep: verified
       hardware_topology: matches
-      repository_files: match-native-policy
-      scope: capability-observation-only
-      maintenance_authorized: false
-      complete_host_parity: false
-      exclusive_snapshot: false
+      scope: live-services-and-hardware

@@ -1,12 +1,6 @@
 ---
 # Credential rotation is a separate, approval-gated step before the saved Arr
 # OpenTofu plan is applied. No Compose environment receives these credentials.
-- name: Observe current host state before changing download clients
-  ansible.builtin.import_playbook: observe-hosts.yml
-
-- name: Observe current backup admission before changing download clients
-  ansible.builtin.import_playbook: observe-backups.yml
-
 - name: Converge application download-client credentials and consumers
   hosts: docker-host
   gather_facts: true
@@ -18,6 +12,11 @@
         that: download_client_apply_confirmed | default(false) | bool
         fail_msg: Live credential convergence requires download_client_apply_confirmed=true.
       when: not ansible_check_mode
+
+    - name: Observe Borgmatic backup freshness before changing download clients
+      ansible.builtin.import_role:
+        name: borgmatic_backup
+        tasks_from: observe
 
     - name: Observe active Compose state before converging download clients
       ansible.builtin.import_role:
