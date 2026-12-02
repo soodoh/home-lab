@@ -242,7 +242,6 @@ def run_sync(args: argparse.Namespace) -> None:
             "status": "ok",
             "synced_at": datetime.now(timezone.utc).isoformat(),
             "local_completed_at": stamp["completed_at"],
-            "compose_artifact_sha256": stamp.get("compose_artifact_sha256"),
         },
         mode=0o644,
     )
