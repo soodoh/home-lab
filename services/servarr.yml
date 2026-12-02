@@ -372,7 +372,7 @@ services:
       - /srv/home-lab-state/prowlarr-data:/config
 
   recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:8.8.1@sha256:3e9c41b9ec29bbf65fe846864058730d321a21f7695d8c0d9437b73e34d50ad9
+    image: ghcr.io/recyclarr/recyclarr:9.0.0@sha256:4973d11b18b5ef09fb226f4161eecb16434ff7e6b43c56d50fceb52fb22c66c7
     container_name: recyclarr
     restart: unless-stopped
     user: 1000:1000
@@ -385,10 +385,12 @@ services:
     secrets:
       - source: recyclarr_credentials
         target: /config/secrets.yml
+      - recyclarr_api_key
     environment:
       TZ: $TZ
       SONARR_URL: $SONARR_URL
       RADARR_URL: $RADARR_URL
+      RECYCLARR_API_KEY_FILE: /run/secrets/recyclarr_api_key
 
   sonarr:
     image: ghcr.io/linuxserver/sonarr:4.0.20@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b
@@ -512,6 +514,8 @@ secrets:
     file: /etc/docker-compose/credentials/radarr-api-key
   prowlarr_api_key:
     file: /etc/docker-compose/credentials/prowlarr-api-key
+  recyclarr_api_key:
+    file: /etc/docker-compose/credentials/recyclarr-api-key
   recyclarr_credentials:
     file: /etc/docker-compose/credentials/recyclarr-secrets.yml
   uchiyomi_oidc:
