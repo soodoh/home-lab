@@ -7,6 +7,7 @@ locals {
 }
 
 provider "omada" {
+  url             = var.omada_enable_management ? var.omada_domain.endpoint : "https://omada.invalid"
   username        = var.omada_enable_management ? null : "disabled"
   password        = var.omada_enable_management ? null : "disabled"
   skip_tls_verify = false

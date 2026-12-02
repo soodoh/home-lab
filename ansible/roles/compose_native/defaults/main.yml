@@ -3,8 +3,6 @@ compose_native_controller_root: "{{ playbook_dir }}/../.."
 compose_native_implementation_root: "{{ playbook_dir }}/../.."
 compose_native_project_name: docker-compose
 compose_native_home: /home/docker
-compose_native_deployment_root: /srv/docker-compose
-compose_native_current_dir: /srv/docker-compose/current
 compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_runtime_env_owner: root
 compose_native_runtime_env_group: root
@@ -13,8 +11,6 @@ compose_native_credentials_env_only: false
 compose_native_expected_service_count: 0
 compose_native_required_healthy_containers: []
 compose_native_wait_timeout: 600
-compose_native_apply_confirmed: false
-compose_native_change_class: data
 compose_native_sops_file: "{{ compose_native_controller_root }}/secrets/production.sops.yaml"
 compose_native_authentik_sops_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 compose_native_authentik_desired_file: "{{ compose_native_controller_root }}/infrastructure/tofu/authentik/desired.json"
@@ -50,19 +46,5 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik}
   - {path: /srv/home-lab-state/traefik-tailnet-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600', observe_when: traefik_tailnet}
 compose_native_credentials: "{{ lookup('ansible.builtin.file', compose_native_controller_root ~ '/services/credentials.json') | from_json }}"
-compose_native_source_paths:
-  - docker-compose.yml
-  - services
 compose_native_files:
   - docker-compose.yml
-compose_native_runtime_cli:
-  - /usr/bin/docker
-  - compose
-  - --project-name
-  - "{{ compose_native_project_name }}"
-  - --project-directory
-  - "{{ compose_native_current_dir }}"
-  - --env-file
-  - "{{ compose_native_runtime_env_path }}"
-  - --file
-  - "{{ compose_native_current_dir }}/docker-compose.yml"

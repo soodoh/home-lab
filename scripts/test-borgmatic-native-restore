@@ -18,7 +18,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-OBSERVE_SCRIPT = ROOT / "ansible/roles/borgmatic_backup/files/borgmatic-observe.py"
 
 
 def run(argv: list[str], *, env: dict[str, str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -124,25 +123,42 @@ checks:
             json.dumps({"status": "ok", "synced_at": datetime.now(timezone.utc).isoformat()}),
             encoding="utf-8",
         )
-        obs = run(
-            [
-                sys.executable,
-                str(OBSERVE_SCRIPT),
-                "--passphrase-path",
-                str(passphrase),
-                "--games-repo",
-                str(games_repo),
-                "--nfs-repo",
-                str(nfs_repo),
-                "--proton-last-sync-path",
-                str(proton_sync),
-                "--admission",
-                "strict",
-            ],
-            env=env,
+        observe_play = work / "observe.json"
+        observe_play.write_text(
+            json.dumps(
+                [
+                    {
+                        "hosts": "localhost",
+                        "gather_facts": False,
+                        "vars": {
+                            "ansible_become": False,
+                            "ansible_python_interpreter": sys.executable,
+                            "borgmatic_backup_bin": shutil.which("borgmatic"),
+                            "borgmatic_backup_config_path": str(config_path),
+                            "borgmatic_backup_cache_dir": str(cache_dir),
+                            "borgmatic_backup_games_repository_path": str(games_repo),
+                            "borgmatic_backup_nfs_repository_path": str(nfs_repo),
+                            "borgmatic_backup_proton_last_sync_path": str(proton_sync),
+                            "borgmatic_backup_observe_admission": "strict",
+                        },
+                        "tasks": [
+                            {
+                                "ansible.builtin.include_role": {
+                                    "name": "borgmatic_backup",
+                                    "tasks_from": "observe",
+                                }
+                            }
+                        ],
+                    }
+                ]
+            ),
+            encoding="utf-8",
         )
-        report = json.loads(obs.stdout)
-        assert report["status"] == "ok", report
+        run(
+            ["ansible-playbook", "-i", "localhost,", "-c", "local", str(observe_play)],
+            env={**env, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg")},
+            cwd=ROOT,
+        )
 
         extract_dir = work / "extract"
         extract_dir.mkdir(mode=0o700)

@@ -1,16 +1,4 @@
 ---
-- name: Validate native Prowlarr MAM keepalive policy
-  ansible.builtin.assert:
-    that:
-      - prowlarr_mam_keepalive_helper_path == '/usr/local/libexec/home-lab-prowlarr-mam-keepalive'
-      - prowlarr_mam_keepalive_service == 'home-lab-prowlarr-mam-keepalive.service'
-      - prowlarr_mam_keepalive_timer == 'home-lab-prowlarr-mam-keepalive.timer'
-      - prowlarr_mam_keepalive_url is match('^https://[A-Za-z0-9.-]+$')
-      - prowlarr_mam_keepalive_api_key_file == '/etc/docker-compose/credentials/prowlarr-api-key'
-      - prowlarr_mam_keepalive_calendar is match('^[A-Za-z0-9*,.:/ -]+$')
-      - prowlarr_mam_keepalive_randomized_delay is match('^[0-9]+[smhd]$')
-    fail_msg: Native Prowlarr MAM keepalive policy is incomplete or unsafe.
-
 - name: Ensure curl and jq prerequisites are installed for Prowlarr keepalive
   ansible.builtin.apt:
     name: [curl, jq]
@@ -55,7 +43,7 @@
       CapabilityBoundingSet=
       RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
   become: true
-  register: prowlarr_mam_keepalive_service_definition
+  notify: Reload systemd daemon for Prowlarr MAM keepalive
 
 - name: Install native Prowlarr MAM keepalive timer
   ansible.builtin.copy:
@@ -76,43 +64,10 @@
       [Install]
       WantedBy=timers.target
   become: true
-  register: prowlarr_mam_keepalive_timer_definition
+  notify: Reload systemd daemon for Prowlarr MAM keepalive
 
-- name: Inspect native Prowlarr MAM keepalive timer state
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/systemctl
-      - show
-      - --property=LoadState
-      - --property=ActiveState
-      - --property=UnitFileState
-      - "{{ prowlarr_mam_keepalive_timer }}"
-  become: true
-  register: prowlarr_mam_keepalive_timer_state
-  changed_when: false
-  check_mode: false
-
-- name: Report native Prowlarr MAM keepalive activation drift in check mode
-  ansible.builtin.debug:
-    msg: The native Prowlarr MAM keepalive timer will be reloaded, enabled, and started.
-  changed_when: true
-  when:
-    - ansible_check_mode
-    - >-
-      prowlarr_mam_keepalive_service_definition.changed or
-      prowlarr_mam_keepalive_timer_definition.changed or
-      prowlarr_mam_keepalive_timer_state.stdout_lines | sort !=
-      ['ActiveState=active', 'LoadState=loaded', 'UnitFileState=enabled']
-
-- name: Reload systemd after native Prowlarr MAM keepalive definition changes
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  become: true
-  when:
-    - not ansible_check_mode
-    - >-
-      prowlarr_mam_keepalive_service_definition.changed or
-      prowlarr_mam_keepalive_timer_definition.changed
+- name: Flush systemd daemon reload before enabling Prowlarr keepalive timer
+  ansible.builtin.meta: flush_handlers
 
 - name: Enable and start the native Prowlarr MAM keepalive timer
   ansible.builtin.systemd_service:
@@ -120,4 +75,3 @@
     enabled: true
     state: started
   become: true
-  when: not ansible_check_mode

@@ -117,23 +117,14 @@
   register: komodo_stack_files_copy
 
 - name: Ensure komodo-ingress internal bridge exists before starting Komodo
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/docker
-      - network
-      - create
-      - --driver
-      - bridge
-      - --internal
-      - --subnet
-      - 172.26.25.0/29
-      - komodo-ingress
+  community.docker.docker_network:
+    name: komodo-ingress
+    driver: bridge
+    internal: true
+    ipam_config:
+      - subnet: 172.26.25.0/29
+    state: present
   become: true
-  register: komodo_ingress_network
-  changed_when: komodo_ingress_network.rc == 0
-  failed_when: >-
-    komodo_ingress_network.rc != 0 and
-    'already exists' not in (komodo_ingress_network.stderr | default(''))
   when: not ansible_check_mode
 
 - name: Converge the standalone Komodo bootstrap stack
@@ -152,36 +143,7 @@
   become: true
   when: not ansible_check_mode
 
-- name: Check whether Komodo Core predates either file bind mount
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/python3
-      - -c
-      - |
-        import os
-        import subprocess
-        import sys
-        from datetime import datetime
-
-        started_at = subprocess.check_output(
-            ['/usr/bin/docker', 'inspect', '--format', sys.argv[1], 'komodo-core'], text=True
-        ).strip()
-        if not started_at:
-            print('current')
-            sys.exit(0)
-        seconds, _, fraction = started_at.removesuffix('Z').partition('.')
-        started_ns = int(datetime.fromisoformat(seconds + '+00:00').timestamp()) * 10**9 + int(fraction.ljust(9, '0'))
-        print('stale' if any(os.stat(path).st_mtime_ns > started_ns for path in sys.argv[2:]) else 'current')
-      - '{% raw %}{{if .State.Running}}{{.State.StartedAt}}{{end}}{% endraw %}'
-      - "{{ komodo_secrets_dir }}/oidc-client-secret"
-      - "{{ komodo_deploy_dir }}/resources.toml"
-    expand_argument_vars: false
-  become: true
-  register: komodo_core_bind_mount_age
-  changed_when: false
-  when: not ansible_check_mode
-
-- name: Refresh Komodo Core's changed or stale file bind mounts
+- name: Refresh Komodo Core when its mounted secret or Resource Sync file changed
   community.docker.docker_compose_v2:
     project_src: "{{ komodo_deploy_dir }}"
     project_name: "{{ komodo_project_name }}"
@@ -200,7 +162,6 @@
   when:
     - not ansible_check_mode
     - >-
-      komodo_core_bind_mount_age.stdout == 'stale' or
       (komodo_oidc_secret_copy.changed | default(false)) or
       (komodo_stack_files_copy.results | selectattr('item', 'equalto', 'resources.toml')
        | selectattr('changed') | list | length > 0)

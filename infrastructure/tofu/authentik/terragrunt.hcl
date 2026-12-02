@@ -9,38 +9,26 @@ include "root" {
 }
 
 locals {
-  repo_root          = abspath("${get_terragrunt_dir()}/../../..")
   management_enabled = get_env("TF_VAR_authentik_enable_management", "false") == "true"
   sops_key_file      = get_env("SOPS_AGE_KEY_FILE", "")
-  authentik_url      = get_env("AUTHENTIK_URL", "")
   authentik_token    = get_env("AUTHENTIK_TOKEN", "")
-  tf_authentik_url   = get_env("TF_VAR_authentik_url", "")
   tf_authentik_token = get_env("TF_VAR_authentik_token", "")
   sops_commands      = ["plan", "refresh", "import", "render"]
   provider_commands  = ["plan", "apply", "refresh", "import", "render"]
   sops_enabled       = local.management_enabled && local.sops_key_file != "" && contains(local.sops_commands, get_terraform_command())
-  provider_enabled   = local.management_enabled && local.authentik_url != "" && local.authentik_token != "" && contains(local.provider_commands, get_terraform_command())
-  provider_conflict = local.management_enabled && (
-    (local.tf_authentik_url != "" && local.tf_authentik_url != local.authentik_url) ||
-    (local.tf_authentik_token != "" && local.tf_authentik_token != local.authentik_token)
-  )
+  token_enabled      = local.management_enabled && local.authentik_token != "" && contains(local.provider_commands, get_terraform_command())
+  token_conflict     = local.management_enabled && local.tf_authentik_token != "" && local.tf_authentik_token != local.authentik_token
 }
 
 terraform {
-  before_hook "require_authentik_origin" {
-    commands = ["plan", "apply", "refresh", "import"]
-    execute  = ["python3", "-c", "import sys; sys.exit('DENY: AUTHENTIK_URL must be https://auth.diloreto.com for apply or Authentik management')"]
-    if       = (local.management_enabled || get_terraform_command() == "apply") && trimsuffix(local.authentik_url, "/") != "https://auth.diloreto.com"
-  }
-
-  before_hook "forbid_conflicting_authentik_provider_env" {
+  before_hook "forbid_conflicting_authentik_token" {
     commands = ["plan", "apply", "refresh", "import"]
     execute = [
       "python3",
       "-c",
-      "import sys; sys.exit('DENY: TF_VAR_authentik_url/TF_VAR_authentik_token conflict with AUTHENTIK_URL/AUTHENTIK_TOKEN; export only AUTHENTIK_URL and AUTHENTIK_TOKEN')",
+      "import sys; sys.exit('DENY: TF_VAR_authentik_token conflicts with AUTHENTIK_TOKEN; export only AUTHENTIK_TOKEN')",
     ]
-    if = local.provider_conflict
+    if = local.token_conflict
   }
 
   before_hook "require_authentik_sops_key" {
@@ -56,8 +44,7 @@ terraform {
 
 inputs = merge(
   jsondecode(
-    local.provider_enabled ? jsonencode({
-      authentik_url   = local.authentik_url
+    local.token_enabled ? jsonencode({
       authentik_token = local.authentik_token
     }) : "{}"
   ),

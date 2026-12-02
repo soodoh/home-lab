@@ -130,8 +130,32 @@ test_komodo_aws_credential_env_var_refused if {
 
 test_sops_json_refuses_nested_plaintext_secret if {
 	sops := {
-		"path": "secrets/omada-mail.sops.json",
+		"path": "secrets/example.sops.json",
 		"contents": {"smtp": {"token": "plaintext-oops"}, "sops": {"version": "3.13.3"}},
 	}
-	"sops: secrets/omada-mail.sops.json key smtp must be encrypted" in main.deny with input as [sops]
+	"sops: secrets/example.sops.json key smtp must be encrypted" in main.deny with input as [sops]
+}
+
+test_authentik_desired_refuses_superuser_and_secrets if {
+	bad := {
+		"path": "infrastructure/tofu/authentik/desired.json",
+		"contents": {
+			"groups": {"jellyfin": {"is_superuser": true}},
+			"oauthProviders": {"app": {"client_secret": "oops"}},
+		},
+	}
+	"authentik: managed group jellyfin must not be superuser" in main.deny with input as [bad]
+	"authentik: desired.json must not contain secret field client_secret" in main.deny with input as [bad]
+}
+
+test_credentials_refuses_world_readable_or_outside_path if {
+	bad := {
+		"path": "services/credentials.json",
+		"contents": {"files": [
+			{"path": "/etc/docker-compose/credentials/a", "owner": "0", "mode": "0644"},
+			{"path": "/tmp/outside", "owner": "0", "mode": "0400"},
+		]},
+	}
+	"credentials: unsafe path or permissions for /etc/docker-compose/credentials/a" in main.deny with input as [bad]
+	"credentials: unsafe path or permissions for /tmp/outside" in main.deny with input as [bad]
 }

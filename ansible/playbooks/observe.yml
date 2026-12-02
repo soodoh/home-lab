@@ -86,17 +86,3 @@
       ansible.builtin.import_role:
         name: proxmox_cloud_init_observe
       tags: [proxmox-cloud-init]
-
-- name: Observe Omada mail without changing settings or sending email
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  any_errors_fatal: true
-  tags: [omada-mail, never]
-  tasks:
-    - name: Compare SMTP and required account recipients using the plan identity
-      ansible.builtin.import_role:
-        name: omada_mail
-      vars:
-        omada_mail_observe_only: true
-      check_mode: true

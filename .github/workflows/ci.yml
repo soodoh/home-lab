@@ -230,10 +230,6 @@ jobs:
       - name: Test credential delivery once on the production Python line
         run: python scripts/controller/test-compose-credential-files.py --durations=0
 
-      - name: Test native controller interfaces against synthetic APIs
-        run: |
-          python scripts/test-omada-mail-convergence.py --durations=0
-
   native-recovery:
     runs-on: ubuntu-latest
     timeout-minutes: 20

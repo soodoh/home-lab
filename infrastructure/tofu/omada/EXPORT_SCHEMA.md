@@ -54,12 +54,9 @@ Individual alert/event selector maps are intentionally not declared here. Provid
 v0.13.0 refreshes only selector keys already in state; declaring even matching
 sparse maps during import causes an update. Review any future selector adoption
 separately instead of calling it a no-op import. Unlisted selectors remain intact.
-SMTP belongs to [native Ansible](../../../docs/omada-mail.md), not this root.
-Recipients are a read-only projection of independently owned administrator account
-email/alert subscriptions, checked as a prerequisite by Ansible. Provider
-notification writes do not establish recipient configuration. Serialize notification
-applies, SMTP convergence, account changes and manual edits; rereading cannot
-eliminate a concurrent-edit race.
+SMTP and administrator account alert recipients are managed directly in the Omada
+UI (persisted in Omada's backed-up MongoDB), not this root. Provider notification
+writes do not establish recipient configuration.
 
 Other sites/networks, WLAN-group configuration, WAN configuration, AP names/radios
 and switch configuration remain outside this ownership boundary.
