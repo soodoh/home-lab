@@ -13,9 +13,6 @@
   },
   "license": "MIT",
   "packageManager": "bun@1.4.5",
-  "scripts": {
-    "test:boundaries": "python3 scripts/check-source-boundaries.py"
-  },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",

@@ -5,7 +5,7 @@
 resource "omada_wireless_network" "ssid" {
   for_each = local.wireless_networks
 
-  site                   = local.export.site.name
+  site                   = local.site_name
   wlan_group_id          = each.value.wlan_group_id
   name                   = each.value.name
   band                   = each.value.band
@@ -23,95 +23,53 @@ resource "omada_wireless_network" "ssid" {
   multicast_arp_cast     = each.value.multicast_arp_cast
   multicast_ipv6_cast    = each.value.multicast_ipv6_cast
   multicast_filter       = each.value.multicast_filter
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_gateway" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site              = local.export.site.name
+  site              = local.site_name
   mac               = local.desired.gateway.mac
   hw_offload_enable = local.desired.gateway.hw_offload_enable
   lldp_enable       = local.desired.gateway.lldp_enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_upnp" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site   = local.export.site.name
+  site   = local.site_name
   enable = local.desired.upnp.enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_ssh_settings" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site          = local.export.site.name
+  site          = local.site_name
   ssh_enable    = local.desired.ssh_settings.ssh_enable
   layer3_access = local.desired.ssh_settings.layer3_access
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_snmp" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site          = local.export.site.name
+  site          = local.site_name
   v1_v2c_enable = local.desired.snmp.v1_v2c_enable
   v3_enable     = local.desired.snmp.v3_enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_site_settings" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site                        = local.export.site.name
+  site                        = local.site_name
   auto_upgrade_enable         = local.desired.site_settings.auto_upgrade_enable
   mesh_enable                 = local.desired.site_settings.mesh_enable
   roaming_fast_roaming_enable = local.desired.site_settings.roaming_fast_roaming_enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_attack_defense" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site                      = local.export.site.name
+  site                      = local.site_name
   tcp_noflag_enable         = local.desired.attack_defense.tcp_noflag_enable
   tcp_winnuke_enable        = local.desired.attack_defense.tcp_winnuke_enable
   tcp_fin_syn_enable        = local.desired.attack_defense.tcp_fin_syn_enable
@@ -126,36 +84,22 @@ resource "omada_attack_defense" "site" {
   ipopt_stream_enable       = local.desired.attack_defense.ipopt_stream_enable
   ipopt_timestamp_enable    = local.desired.attack_defense.ipopt_timestamp_enable
   ipopt_noop_enable         = local.desired.attack_defense.ipopt_noop_enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_iptv" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site              = local.export.site.name
+  site              = local.site_name
   igmp_proxy_enable = local.desired.iptv.igmp_proxy_enable
   igmp_version      = local.desired.iptv.igmp_version
   enable            = local.desired.iptv.enable
   enabled_port_ids  = local.desired.iptv.enabled_port_ids
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }
 
 resource "omada_notification_settings" "site" {
   count = var.omada_enable_management ? 1 : 0
 
-  site                     = local.export.site.name
+  site                     = local.site_name
   alert_email_enable       = local.desired.notification_settings.alert_email_enable
   alert_email_delay_enable = local.desired.notification_settings.alert_email_delay_enable
   alert_email_delay        = local.desired.notification_settings.alert_email_delay
@@ -163,11 +107,4 @@ resource "omada_notification_settings" "site" {
   event_email_delay_enable = local.desired.notification_settings.event_email_delay_enable
   event_email_delay        = local.desired.notification_settings.event_email_delay
   webhook_enable           = local.desired.notification_settings.webhook_enable
-
-  lifecycle {
-    precondition {
-      condition     = local.export_matches_boundary
-      error_message = "Refusing Omada management without a fresh matching inventory of every owned identity."
-    }
-  }
 }

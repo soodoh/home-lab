@@ -1,13 +1,3 @@
-variable "omada_export_path" {
-  type    = string
-  default = ""
-
-  validation {
-    condition     = var.omada_export_path == "" || startswith(var.omada_export_path, "/")
-    error_message = "omada_export_path must be empty or an absolute path outside Git."
-  }
-}
-
 variable "omada_enable_management" {
   type    = bool
   default = false

@@ -25,11 +25,29 @@
         fail_msg: Omada mail requires explicit apply approval and its qualified controller interface.
 
     - name: Validate desired SMTP input without exposing values
-      ansible.builtin.command:
-        argv: [jq, -e, -f, "{{ omada_mail_controller_root }}/scripts/omada-mail-input.jq"]
-        stdin: "{{ omada_mail_desired | to_json }}"
-      changed_when: false
-      check_mode: false
+      ansible.builtin.assert:
+        that:
+          - omada_mail_desired.schema_version | default(0) == 1
+          - omada_mail_desired.smtp is mapping
+          - omada_mail_desired.smtp.host | default('') is match('^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$')
+          - omada_mail_desired.smtp.port | default(0) is integer
+          - omada_mail_desired.smtp.port | int >= 1 and omada_mail_desired.smtp.port | int <= 65535
+          - omada_mail_desired.smtp.security | default('') in ['starttls', 'tls']
+          - omada_mail_desired.smtp.username | default('') is match('^[!-~]{1,128}$')
+          - omada_mail_desired.smtp.password | default('') is match('^[!-~]{1,128}$')
+          - omada_mail_desired.smtp.sender | default('') is match('^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$')
+          - omada_mail_desired.recipients | default([]) | length > 0
+          - >-
+            omada_mail_desired.recipients | select('match', '^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$') | list | length
+            == omada_mail_desired.recipients | length
+          - omada_mail_desired.recipients | unique | length == omada_mail_desired.recipients | length
+          - >-
+            omada_mail_desired.smtp.host != 'smtp.protonmail.ch' or (
+              omada_mail_desired.smtp.port == 587 and
+              omada_mail_desired.smtp.security == 'starttls' and
+              omada_mail_desired.smtp.sender == omada_mail_desired.smtp.username
+            )
+        fail_msg: Desired Omada SMTP configuration failed validation.
 
     - name: Read controller identity over verified HTTPS
       ansible.builtin.uri:

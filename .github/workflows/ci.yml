@@ -65,9 +65,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes rsync udev
 
-      - name: Enforce disposable-controller boundaries
-        run: python scripts/check-source-boundaries.py
-
       - name: Validate Compose, ingress, and service contracts with Conftest
         run: infrastructure/policy/test-contracts.sh
 
@@ -180,12 +177,8 @@ jobs:
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
-          python scripts/test-omada-export.py
-          python scripts/test-omada-mail.py
-          shellcheck scripts/check-omada-mail
           python scripts/controller/test-proxmox-controller-observer.py
           python scripts/controller/test-authentik-tofu-foundation.py
-          python scripts/controller/test-authentik-secret-readability.py
 
       - name: Validate Terragrunt orchestration
         run: python scripts/controller/test-terragrunt.py

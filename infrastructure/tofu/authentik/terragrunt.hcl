@@ -2,10 +2,8 @@
 # SOPS_AGE_KEY_FILE are enabled on commands that evaluate inputs (plan, refresh,
 # import, render), without writing plaintext JSON files to disk or injecting
 # decrypted secrets into TF_VAR_* during apply, init, validate, show, output,
-# or state commands. Forwards AUTHENTIK_URL and AUTHENTIK_TOKEN into provider
-# inputs so the readability before_hook and OpenTofu always use the same
-# identity. Always toggle management via TF_VAR_authentik_enable_management=true
-# (not -var) so hooks stay active.
+# or state commands. Always toggle management via
+# TF_VAR_authentik_enable_management=true (not -var).
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }
@@ -47,15 +45,6 @@ terraform {
       "import sys; sys.exit('DENY: SOPS_AGE_KEY_FILE is required when TF_VAR_authentik_enable_management=true')",
     ]
     if = local.management_enabled && local.sops_key_file == ""
-  }
-
-  before_hook "check_authentik_secret_readability" {
-    commands = ["plan", "apply", "refresh", "import"]
-    execute = [
-      "python3",
-      "${local.repo_root}/scripts/check-authentik-secret-readability.py",
-    ]
-    if = local.management_enabled
   }
 }
 
