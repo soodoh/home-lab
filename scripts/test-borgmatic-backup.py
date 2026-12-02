@@ -493,15 +493,10 @@ class BorgmaticTemplatesTest(unittest.TestCase):
                 else:
                     self.assertEqual(parser["Service"]["UMask"], "0027")
                     self.assertEqual(parser["Service"]["Group"], defaults["borgmatic_backup_proton_group"])
-                    self.assertEqual(
-                        parser["Unit"]["ConditionPathExists"],
-                        f"!{defaults['borgmatic_backup_apply_lock_path']}",
-                    )
                     self.assertIn(
                         'test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9',
                         rendered,
                     )
-                    self.assertIn('test ! -e "$2" && test ! -L "$2"', rendered)
                     self.assertIn(defaults["borgmatic_backup_host_lock_path"], rendered)
                     self.assertIn("create --stats", rendered)
                     self.assertIn("prune compact check", rendered)

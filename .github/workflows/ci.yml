@@ -87,7 +87,6 @@ jobs:
           python scripts/test-borgmatic-backup.py
           python scripts/test-proxmox-reboot.py
           python scripts/test-wolf-start.py
-          python scripts/test-compose-mounts.py
           python scripts/test-qbittorrent-password.py
           python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
@@ -230,10 +229,9 @@ jobs:
           python scripts/test-compose-image-pull.py
           python scripts/test-borgmatic-backup.py
 
-      - name: Test native scheduled execution and production ownership in disposable Linux
+      - name: Test native scheduled execution in disposable Linux
         run: |
           sudo env HOME_LAB_SYSTEMD_TEST_DISPOSABLE=true "$(command -v python)" scripts/test-compose-schedule-systemd.py
-          sudo env HOME_LAB_LOCK_TEST_DISPOSABLE=true PATH="$PATH" "$(command -v python)" scripts/test-deployment-interfaces.py
 
       - name: Test the candidate Docker collection against a real inert container
         env:

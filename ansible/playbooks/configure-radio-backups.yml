@@ -22,12 +22,6 @@
       ansible.builtin.import_role:
         name: compose_native
         tasks_from: observe
-    - name: Acquire production ownership
-      ansible.builtin.import_role:
-        name: apply_lock
-      vars:
-        apply_lock_action: acquire
-        apply_lock_operation: radio-backup-configuration
   tasks:
     - name: Inspect the adopted radio store metadata
       ansible.builtin.stat:
@@ -195,10 +189,3 @@
             path: /var/lib/borgmatic/radio-settings-before.json
             state: absent
           become: true
-  post_tasks:
-    - name: Release production ownership only after successful configuration
-      ansible.builtin.import_role:
-        name: apply_lock
-      vars:
-        apply_lock_action: release
-        apply_lock_operation: radio-backup-configuration

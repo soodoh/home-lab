@@ -83,9 +83,6 @@
   loop_control:
     label: "{{ item.item.path }}"
 
-- name: Check retained ownership using shared native observations
-  ansible.builtin.import_tasks: owners.yml
-
 - name: Observe Proxmox SSH lockdown and inert root key policy
   ansible.builtin.import_tasks: ssh.yml
 
@@ -101,7 +98,6 @@
       native_ssh_become: verified
       required_services: active
       firewall_policy: matches
-      persistent_owners: absent
       ssh_lockdown: verified
       token_privsep: verified
       hardware_topology: matches

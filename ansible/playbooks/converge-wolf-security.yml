@@ -20,12 +20,6 @@
       when: not ansible_check_mode
 
   tasks:
-    - name: Converge the reviewed Wolf security policy inside the owner-bound transaction
+    - name: Converge the reviewed Wolf security policy
       ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: transaction
-      vars:
-        compose_native_apply_operation: wolf-security
-        compose_native_change_class: data
-        compose_native_automated: false
-        compose_native_transaction_role: wolf_security
+        name: wolf_security

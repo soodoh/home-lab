@@ -14,21 +14,8 @@
           - ansible_check_mode or proxmox_sata_power_apply_confirmed | default(false) | bool
           - ansible_check_mode or proxmox_sata_power_console_confirmed | default(false) | bool
         quiet: true
-    - name: Observe the native host before acquiring ownership
+    - name: Observe the native host before persisting SATA power policy
       ansible.builtin.import_role:
         name: proxmox_observe
-    - name: Acquire storage-host ownership for SATA policy persistence
-      ansible.builtin.import_role:
-        name: apply_lock
-      vars:
-        apply_lock_action: acquire
-        apply_lock_operation: sata-power-policy-convergence
   roles:
     - role: proxmox_sata_power
-  post_tasks:
-    - name: Release storage-host ownership after verified persistence
-      ansible.builtin.import_role:
-        name: apply_lock
-      vars:
-        apply_lock_action: release
-        apply_lock_operation: sata-power-policy-convergence

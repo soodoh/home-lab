@@ -7,7 +7,6 @@ compose_schedule_venv: /opt/home-lab/compose-venv
 compose_schedule_collections: /opt/home-lab/collections
 compose_schedule_bin: /opt/home-lab/bin
 compose_schedule_age_key: /etc/home-lab/compose-deploy/age-key
-compose_schedule_apply_lock_path: /var/lib/home-lab/apply.lock
 compose_schedule_age_source: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
 compose_schedule_policy: "{{ lookup('ansible.builtin.file', compose_schedule_source_root ~ '/controller/compose-updates.json') | from_json }}"
 compose_schedule_api_base: https://api.github.com

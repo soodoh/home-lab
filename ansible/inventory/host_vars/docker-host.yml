@@ -18,12 +18,10 @@ compose_native_controller_root: "{{ playbook_dir }}/../.."
 compose_native_home: /home/docker
 compose_native_deployment_root: /srv/docker-compose
 compose_native_current_dir: /srv/docker-compose/current
-compose_native_previous_dir: /srv/docker-compose/previous
 compose_native_source_archive_path: /var/lib/docker-compose/source.tar
 compose_native_source_candidate_path: /var/lib/docker-compose/source-candidate.tar
 compose_native_artifact_identity_path: /var/lib/docker-compose/current-artifact.sha256
 compose_native_runtime_env_path: /etc/docker-compose/production.env
-compose_native_apply_lock_path: /var/lib/home-lab/apply.lock
 compose_native_expected_service_count: 47
 compose_native_required_healthy_containers:
   - gluetun

@@ -4,7 +4,6 @@
     that:
       - docker_maintenance_prune_service == 'home-lab-docker-image-prune.service'
       - docker_maintenance_prune_timer == 'home-lab-docker-image-prune.timer'
-      - docker_maintenance_apply_lock_path is match('^/')
       - docker_maintenance_host_lock_path is match('^/')
     fail_msg: Native Docker maintenance policy is incomplete or unsafe.
 
@@ -40,13 +39,11 @@
       Description=Prune unused Home Lab Docker images
       After=docker.service
       Requires=docker.service
-      ConditionPathExists=!{{ docker_maintenance_apply_lock_path }}
 
       [Service]
       Type=oneshot
       ExecStart=/usr/bin/flock --exclusive --nonblock --conflict-exit-code 0 {{ docker_maintenance_host_lock_path }} \
-        /usr/bin/bash -ec 'test ! -e "$1" && test ! -L "$1" || exit 0; exec /usr/bin/docker image prune --all --force' \
-        -- {{ docker_maintenance_apply_lock_path }}
+        /usr/bin/docker image prune --all --force
       UMask=0077
       NoNewPrivileges=true
       PrivateTmp=true

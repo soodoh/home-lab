@@ -1,3 +1,0 @@
----
-apply_lock_path: /var/lib/home-lab/apply.lock
-apply_lock_host_lock_path: /var/lib/home-lab/host.lock

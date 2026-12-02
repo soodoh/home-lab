@@ -7,7 +7,7 @@
 - name: Observe current backup admission before changing download clients
   ansible.builtin.import_playbook: observe-backups.yml
 
-- name: Converge application download-client credentials under production ownership
+- name: Converge application download-client credentials and consumers
   hosts: docker-host
   gather_facts: true
   gather_subset: ["!all", min]
@@ -19,13 +19,13 @@
         fail_msg: Live credential convergence requires download_client_apply_confirmed=true.
       when: not ansible_check_mode
 
-  tasks:
-    - name: Converge download-client credentials and consumers inside the owner-bound transaction
+    - name: Observe active Compose state before converging download clients
       ansible.builtin.import_role:
         name: compose_native
-        tasks_from: transaction
-      vars:
-        compose_native_apply_operation: download-client-credentials
-        compose_native_change_class: data
-        compose_native_transaction_role: download_client
-        compose_native_transaction_tasks_from: converge
+        tasks_from: observe
+
+  tasks:
+    - name: Converge download-client credentials and downstream consumers
+      ansible.builtin.import_role:
+        name: download_client
+        tasks_from: converge
