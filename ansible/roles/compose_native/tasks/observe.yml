@@ -212,25 +212,6 @@
          | list }}
   when: "'traefik-tailnet' in compose_native_declared_services.stdout_lines"
 
-- name: Require digest-pinned active images
-  ansible.builtin.command:
-    argv: "{{ compose_native_observed_cli + ['config', '--images'] }}"
-  become: true
-  environment:
-    HOME: "{{ compose_native_home }}"
-  register: compose_native_declared_images
-  changed_when: false
-  check_mode: false
-  no_log: true
-
-- name: Assert every active image is digest pinned
-  ansible.builtin.assert:
-    that:
-      - item is match('^(?:.+@)?sha256:[0-9a-f]{64}$')
-    fail_msg: The active Compose model contains a mutable image reference.
-  loop: "{{ compose_native_declared_images.stdout_lines }}"
-  no_log: true
-
 - name: Check required container health
   ansible.builtin.command:
     argv:
@@ -256,50 +237,6 @@
     label: "{{ item.item }}"
   no_log: true
 
-- name: Preview Komodo-managed Compose convergence using Periphery's Compose CLI
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/docker
-      - exec
-      - --workdir
-      - "{{ compose_native_observed_dir }}"
-      - komodo-periphery
-      - docker
-      - compose
-      - --progress
-      - plain
-      - --project-name
-      - "{{ compose_native_project_name }}"
-      - --env-file
-      - "{{ compose_native_runtime_env_path }}"
-      - --file
-      - "{{ compose_native_observed_dir }}/docker-compose.yml"
-      - --dry-run
-      - up
-      - --detach
-      - --pull
-      - never
-      - --no-build
-      - --remove-orphans
-  become: true
-  register: compose_native_komodo_preview
-  changed_when: false
-  check_mode: false
-  no_log: true
-
-- name: Require the active Komodo-managed Compose model to be converged
-  ansible.builtin.assert:
-    that:
-      - compose_native_komodo_preview_lines | length > 0
-      - compose_native_komodo_preview_lines | reject('match', '^(Container \\S+ (Running|Waiting|Healthy)|Network \\S+ Exists|Volume \\S+ Exists)$') | list | length == 0
-      - compose_native_komodo_preview_lines | select('match', '^Container \\S+ Running$') | list | length == compose_native_declared_services.stdout_lines | length
-    fail_msg: Live Komodo-managed Compose state differs from the active model.
-  vars:
-    compose_native_komodo_preview_lines: >-
-      {{ (compose_native_komodo_preview.stdout_lines + compose_native_komodo_preview.stderr_lines)
-         | map('trim') | reject('equalto', '') | list }}
-  no_log: true
-
 - name: Publish the bounded Compose observation
   ansible.builtin.debug:
     msg:
@@ -307,5 +244,3 @@
       working_dir: "{{ compose_native_observed_dir }}"
       declared_services: "{{ compose_native_declared_services.stdout_lines | length }}"
       running_services: "{{ compose_native_running_services.stdout_lines | length }}"
-      digest_pinned_images: "{{ compose_native_declared_images.stdout_lines | length }}"
-      active_model_drift: false

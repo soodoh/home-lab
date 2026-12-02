@@ -238,11 +238,15 @@ checks:
 check_last: 3
 
 commands:
-  - before: everything
+  - before: configuration
     when: [create]
     run:
-      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks prepare"
-  - after: everything
+      - /usr/bin/docker kill --signal USR1 mosquitto
+      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks export-suwayomi"
+      - /usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --on
+      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks dump-nextcloud"
+  - after: configuration
     when: [create]
     run:
-      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks cleanup"
+      - "/usr/bin/rm -rf {{ borgmatic_backup_exports_dir }}"
+      - /usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off

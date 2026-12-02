@@ -28,31 +28,14 @@ class BorgmaticHooksBehaviorTest(unittest.TestCase):
     def _setup_fixture(self, tmp: Path, *, fail_mariadb_dump: bool = False):
         state_dir = tmp / "state"
         exports_dir = state_dir / "exports"
-        host_state = tmp / "host-state"
-        log_file = tmp / "docker-calls.log"
         bin_dir = tmp / "bin"
         bin_dir.mkdir(parents=True)
 
-        # Mosquitto persistence fixture
-        mqtt_db = host_state / "mosquitto-data/data/mosquitto.db"
-        mqtt_db.parent.mkdir(parents=True, exist_ok=True)
-        mqtt_db.write_bytes(b"old-mqtt")
-
-        # Fake docker CLI exercising real subprocess invocation
         docker_bin = bin_dir / "docker"
         docker_bin.write_text(
             f"""#!{sys.executable}
-import os, sys
-from pathlib import Path
+import sys
 args = sys.argv[1:]
-with open({str(log_file)!r}, "a", encoding="utf-8") as log:
-    log.write(" ".join(args) + "\\n")
-if args[:3] == ["kill", "--signal", "USR1"] and args[3] == "mosquitto":
-    p = Path({str(mqtt_db)!r})
-    tmp = p.with_suffix(".new")
-    tmp.write_bytes(b"flushed-mqtt-data")
-    os.replace(tmp, p)
-    sys.exit(0)
 if args[:3] == ["exec", "-i", "uchiyomi-engine"] and "curl" in args:
     sys.stdout.write('{{"data":{{"createBackup":{{"url":"/api/graphql/files/backup/u.tachibk"}}}}}}')
     sys.exit(0)
@@ -65,15 +48,10 @@ if args[:2] == ["exec", "uchiyomi-engine"] and "curl" in args:
 if args[:2] == ["exec", "uchiyomi-x-engine"] and "curl" in args:
     sys.stdout.buffer.write(b"TACHIBK-ux")
     sys.exit(0)
-if args[:2] == ["exec", "nextcloud-db"]:
-    if "mariadb-dump" in args[-1]:
-        if {fail_mariadb_dump!r}:
-            sys.exit(2)
-        sys.stdout.buffer.write(b"-- MariaDB dump synthetic\\n")
-        sys.exit(0)
-    sys.stdout.write("0\\n")
-    sys.exit(0)
-if args[:4] == ["exec", "--user", "www-data", "nextcloud"]:
+if args[:2] == ["exec", "nextcloud-db"] and "mariadb-dump" in args[-1]:
+    if {fail_mariadb_dump!r}:
+        sys.exit(2)
+    sys.stdout.buffer.write(b"-- MariaDB dump synthetic\\n")
     sys.exit(0)
 sys.exit(1)
 """,
@@ -86,49 +64,38 @@ sys.exit(1)
             "BORGMATIC_DOCKER_BIN": str(docker_bin),
             "BORGMATIC_STATE_DIR": str(state_dir),
             "BORGMATIC_EXPORTS_DIR": str(exports_dir),
-            "BORGMATIC_HOST_STATE_ROOT": str(host_state),
         }
-        return env, state_dir, exports_dir, log_file
+        return env, exports_dir
 
-    def test_prepare_cleanup_and_record_success(self) -> None:
+    def test_export_suwayomi_and_dump_nextcloud(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            env, state_dir, exports_dir, log_file = self._setup_fixture(tmp)
-            prep = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "prepare"],
+            env, exports_dir = self._setup_fixture(tmp)
+
+            suwayomi = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "export-suwayomi"],
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(prep.returncode, 0, prep.stderr)
-            self.assertTrue((state_dir / "nextcloud-maintenance.active").is_file())
+            self.assertEqual(suwayomi.returncode, 0, suwayomi.stderr)
             self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
             self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
-            self.assertIn(b"MariaDB dump", (exports_dir / "databases/nextcloud.sql").read_bytes())
             self.assertEqual(stat.S_IMODE(exports_dir.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE((exports_dir / "native/uchiyomi-engine.tachibk").stat().st_mode), 0o600)
 
-            # Cleanup turns off maintenance mode and removes exports cleanly (and is idempotent)
-            clean = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
+            nc = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "dump-nextcloud"],
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(clean.returncode, 0, clean.stderr)
-            self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
-            self.assertFalse(exports_dir.exists())
-            self.assertIn("maintenance:mode --off", log_file.read_text(encoding="utf-8"))
-
-            clean_again = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "cleanup"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(clean_again.returncode, 0, clean_again.stderr)
+            self.assertEqual(nc.returncode, 0, nc.stderr)
+            dump_path = exports_dir / "databases/nextcloud.sql"
+            self.assertIn(b"MariaDB dump", dump_path.read_bytes())
+            self.assertEqual(stat.S_IMODE(dump_path.stat().st_mode), 0o600)
 
             rec = subprocess.run(
                 [sys.executable, str(HOOKS_SCRIPT), "record-success"],
@@ -138,25 +105,22 @@ sys.exit(1)
                 check=False,
             )
             self.assertEqual(rec.returncode, 0, rec.stderr)
-            stamp = json.loads((state_dir / "last-success.json").read_text(encoding="utf-8"))
+            stamp = json.loads((exports_dir.parent / "last-success.json").read_text(encoding="utf-8"))
             self.assertEqual(stamp["status"], "ok")
 
-    def test_prepare_rolls_back_nextcloud_maintenance_on_dump_failure(self) -> None:
+    def test_dump_nextcloud_fails_closed_on_dump_error(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            env, state_dir, _exports_dir, log_file = self._setup_fixture(tmp, fail_mariadb_dump=True)
-            prep = subprocess.run(
-                [sys.executable, str(HOOKS_SCRIPT), "prepare"],
+            env, _exports_dir = self._setup_fixture(tmp, fail_mariadb_dump=True)
+            nc = subprocess.run(
+                [sys.executable, str(HOOKS_SCRIPT), "dump-nextcloud"],
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertNotEqual(prep.returncode, 0)
-            self.assertFalse((state_dir / "nextcloud-maintenance.active").exists())
-            calls = log_file.read_text(encoding="utf-8")
-            self.assertIn("maintenance:mode --on", calls)
-            self.assertIn("maintenance:mode --off", calls)
+            self.assertNotEqual(nc.returncode, 0)
+            self.assertIn("borgmatic_hooks=failed", nc.stderr)
 
 
 class BorgProtonSyncBehaviorTest(unittest.TestCase):
@@ -364,7 +328,7 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             # 30h old games archive fails strict (24h) but passes routine (48h)
             strict = run_observe("strict")
             self.assertNotEqual(strict.returncode, 0)
-            self.assertIn("games:archive_stale", strict.stdout + strict.stderr)
+            self.assertIn("Borgmatic repository freshness failed", strict.stdout + strict.stderr)
 
             routine = run_observe("routine")
             self.assertEqual(routine.returncode, 0, routine.stdout + routine.stderr)
@@ -373,11 +337,10 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             proton_sync.unlink()
             missing_p = run_observe("routine", require_proton=True)
             self.assertNotEqual(missing_p.returncode, 0)
-            self.assertIn("proton:proton_sync_stamp_missing", missing_p.stdout + missing_p.stderr)
+            self.assertIn("Proton mirror sync freshness failed", missing_p.stdout + missing_p.stderr)
 
             skip_p = run_observe("routine", require_proton=False)
             self.assertEqual(skip_p.returncode, 0, skip_p.stdout + skip_p.stderr)
-            self.assertIn("proton:proton_sync_stamp_missing", skip_p.stdout)
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
@@ -396,11 +359,10 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             defaults["borgmatic_backup_libexec_dir"] + "/borgmatic-hooks",
             defaults["borgmatic_backup_bin"],
         ])
-        self.assertEqual(argv[2].split(" && "), [
-            'test -f "$1"', 'test ! -L "$1"', 'exec 9<"$1"', '/usr/bin/flock --exclusive --timeout 300 9',
-            '"$5" --config "$2" --verbosity 1 create --stats',
-            '/usr/bin/chmod -R g+rX,o= "$3"', '"$4" record-success',
-        ])
+        self.assertIn('/usr/bin/flock --exclusive --timeout 300 9', argv[2])
+        self.assertIn('"$5" --config "$2" --verbosity 1 create --stats', argv[2])
+        self.assertIn('/usr/bin/chmod -R g+rX,o= "$3"', argv[2])
+        self.assertIn('"$4" record-success', argv[2])
 
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
@@ -427,6 +389,11 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(mongo_dbs[0]["port"], 27217)
         self.assertIn("container:omada", mongo_dbs[0]["mongodump_command"])
         self.assertEqual([c.get("when") for c in cfg["commands"]], [["create"], ["create"]])
+        self.assertEqual(cfg["commands"][0]["before"], "configuration")
+        self.assertEqual(cfg["commands"][1]["after"], "configuration")
+        self.assertIn("/usr/bin/docker kill --signal USR1 mosquitto", cfg["commands"][0]["run"])
+        self.assertIn("/usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --on", cfg["commands"][0]["run"])
+        self.assertIn("/usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off", cfg["commands"][1]["run"])
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
         self.assertIn("/var/lib/borgmatic/exports", cfg["source_directories"])

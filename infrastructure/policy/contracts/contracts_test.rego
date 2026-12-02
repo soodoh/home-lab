@@ -159,3 +159,15 @@ test_credentials_refuses_world_readable_or_outside_path if {
 	"credentials: unsafe path or permissions for /etc/docker-compose/credentials/a" in main.deny with input as [bad]
 	"credentials: unsafe path or permissions for /tmp/outside" in main.deny with input as [bad]
 }
+
+test_gost_dns_requires_tailnet_and_public_resolvers_without_extra_hosts if {
+	msg := "gost: tailscale-control-proxy must use tailnet and public DNS without extra_hosts"
+	good := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["100.100.100.100", "1.1.1.1"]}}}}
+	not msg in main.deny with input as [good]
+
+	bad_dns := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["1.1.1.1"]}}}}
+	msg in main.deny with input as [bad_dns]
+
+	bad_hosts := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["100.100.100.100", "1.1.1.1"], "extra_hosts": ["a:1.2.3.4"]}}}}
+	msg in main.deny with input as [bad_hosts]
+}

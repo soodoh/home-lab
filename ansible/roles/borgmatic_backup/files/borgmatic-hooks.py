@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Minimal Borgmatic pre/post export hooks for docker-host.
+"""Minimal Borgmatic export helpers for docker-host.
 
-Handles only what Borgmatic's native SQLite/PostgreSQL/MongoDB/file backup cannot do directly:
-- Suwayomi (uchiyomi-engine / uchiyomi-x-engine) on-demand GraphQL backup exports
-- Mosquitto SIGUSR1 persistence flush
-- Nextcloud maintenance mode + MariaDB logical dump with guaranteed rollback
+Handles only what Borgmatic's native database/file hooks and single commands cannot do directly:
+- Suwayomi (uchiyomi-engine / uchiyomi-x-engine) two-step GraphQL backup exports
+- Nextcloud MariaDB logical dump via docker exec using the container's root password file
 """
 
 from __future__ import annotations
@@ -15,17 +14,13 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
-import time
 from typing import Any
 
 DOCKER_BIN = os.environ.get("BORGMATIC_DOCKER_BIN", "/usr/bin/docker")
 STATE_DIR = Path(os.environ.get("BORGMATIC_STATE_DIR", "/var/lib/borgmatic"))
 EXPORTS_DIR = Path(os.environ.get("BORGMATIC_EXPORTS_DIR", str(STATE_DIR / "exports")))
-HOST_STATE_ROOT = Path(os.environ.get("BORGMATIC_HOST_STATE_ROOT", "/srv/home-lab-state"))
-MAINTENANCE_MARKER = STATE_DIR / "nextcloud-maintenance.active"
 LAST_SUCCESS_PATH = STATE_DIR / "last-success.json"
 
 CLEAN_ENV = {
@@ -80,34 +75,6 @@ def _run(
     return result
 
 
-def _atomic_json(path: Path, payload: dict[str, Any], mode: int = 0o644) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    raw = json.dumps(payload, indent=2, sort_keys=True) + "\n"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(raw)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
-
-
-def _set_nextcloud_maintenance(enabled: bool) -> None:
-    flag = "--on" if enabled else "--off"
-    _run([DOCKER_BIN, "exec", "--user", "www-data", "nextcloud", "php", "occ", "maintenance:mode", flag], timeout=120)
-    if enabled:
-        MAINTENANCE_MARKER.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
-        MAINTENANCE_MARKER.write_text(datetime.now(timezone.utc).isoformat() + "\n", encoding="utf-8")
-        os.chmod(MAINTENANCE_MARKER, 0o600)
-    else:
-        MAINTENANCE_MARKER.unlink(missing_ok=True)
-
-
 def _dump_to_file(argv: list[str], target: Path, reason: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with target.open("wb") as handle:
@@ -154,88 +121,48 @@ def _export_suwayomi(container: str, port: int, target: Path) -> None:
     )
 
 
-def _dump_nextcloud_mariadb(target: Path) -> None:
-    _dump_to_file(
-        [DOCKER_BIN, "exec", "nextcloud-db", "sh", "-ec", MARIADB_DUMP_SCRIPT],
-        target,
-        "empty_mariadb_dump:nextcloud-db",
-    )
-
-
-def _flush_mosquitto(timeout_seconds: int = 30) -> None:
-    persistence = HOST_STATE_ROOT / "mosquitto-data/data/mosquitto.db"
-    before_inode = persistence.stat().st_ino if persistence.exists() else None
-    _run([DOCKER_BIN, "kill", "--signal", "USR1", "mosquitto"], timeout=30)
-    deadline = time.monotonic() + timeout_seconds
-    while True:
-        if persistence.exists():
-            info = persistence.lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size > 0 and info.st_ino != before_inode:
-                return
-        if time.monotonic() >= deadline:
-            raise HookError("mosquitto_flush_timeout")
-        time.sleep(0.1)
-
-
-def prepare(_args: argparse.Namespace) -> None:
+def export_suwayomi(_args: argparse.Namespace) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o755)
     if EXPORTS_DIR.exists():
         shutil.rmtree(EXPORTS_DIR)
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(EXPORTS_DIR, 0o700)
-
-    try:
-        _export_suwayomi("uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk")
-        _export_suwayomi("uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk")
-        _flush_mosquitto()
-
-        _set_nextcloud_maintenance(True)
-        _dump_nextcloud_mariadb(EXPORTS_DIR / "databases/nextcloud.sql")
-    except BaseException:
-        if MAINTENANCE_MARKER.exists():
-            try:
-                _set_nextcloud_maintenance(False)
-            except BaseException:
-                print("borgmatic_hooks=error failed_to_disable_nextcloud_maintenance", file=sys.stderr)
-        raise
+    _export_suwayomi("uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk")
+    _export_suwayomi("uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk")
 
 
-def cleanup(_args: argparse.Namespace) -> None:
-    errors: list[str] = []
-    if MAINTENANCE_MARKER.exists():
-        try:
-            _set_nextcloud_maintenance(False)
-        except BaseException as error:
-            errors.append(f"nextcloud_maintenance_off:{error}")
-    if EXPORTS_DIR.exists():
-        shutil.rmtree(EXPORTS_DIR, ignore_errors=False)
-    if errors:
-        raise HookError(";".join(errors))
+def dump_nextcloud(_args: argparse.Namespace) -> None:
+    EXPORTS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(EXPORTS_DIR, 0o700)
+    _dump_to_file(
+        [DOCKER_BIN, "exec", "nextcloud-db", "sh", "-ec", MARIADB_DUMP_SCRIPT],
+        EXPORTS_DIR / "databases/nextcloud.sql",
+        "empty_mariadb_dump:nextcloud-db",
+    )
 
 
 def record_success(_args: argparse.Namespace) -> None:
-    _atomic_json(
-        LAST_SUCCESS_PATH,
-        {
-            "completed_at": datetime.now(timezone.utc).isoformat(),
-            "status": "ok",
-        },
-        mode=0o644,
-    )
+    LAST_SUCCESS_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    tmp = LAST_SUCCESS_PATH.with_suffix(".json.tmp")
+    raw = json.dumps({"completed_at": datetime.now(timezone.utc).isoformat(), "status": "ok"}, indent=2, sort_keys=True) + "\n"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, LAST_SUCCESS_PATH)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
-
-    prep = subparsers.add_parser("prepare")
-    prep.set_defaults(func=prepare)
-
-    clean = subparsers.add_parser("cleanup")
-    clean.set_defaults(func=cleanup)
-
-    rec = subparsers.add_parser("record-success")
-    rec.set_defaults(func=record_success)
+    subparsers.add_parser("export-suwayomi").set_defaults(func=export_suwayomi)
+    subparsers.add_parser("dump-nextcloud").set_defaults(func=dump_nextcloud)
+    subparsers.add_parser("record-success").set_defaults(func=record_success)
 
     args = parser.parse_args()
     try:

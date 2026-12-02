@@ -62,19 +62,12 @@ proxmox_maintenance_policy:
         Components: main
         Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg
   keyrings:
-    - path: /usr/share/keyrings/debian-archive-keyring.gpg
-      sha256: 506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
-      symlink_target: debian-archive-keyring.pgp
-    - path: /usr/share/keyrings/proxmox-archive-keyring.gpg
-      sha256: 136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45
-      symlink_target: null
-    - path: /usr/share/keyrings/tailscale-archive-keyring.gpg
-      sha256: 3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
-      symlink_target: null
+    - /usr/share/keyrings/debian-archive-keyring.gpg
+    - /usr/share/keyrings/proxmox-archive-keyring.gpg
+    - /usr/share/keyrings/tailscale-archive-keyring.gpg
   chrony_service:
     active: true
     enabled: true
 
 proxmox_observe_node: proxmox
 proxmox_observe_pool: storage
-proxmox_observe_permitted_root_key_fingerprint: SHA256:Je+jcqxxdCTlcMc8sZToiF3oZrLIJ+N6mxNhiosUIXw
