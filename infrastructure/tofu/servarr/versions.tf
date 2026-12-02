@@ -8,7 +8,7 @@ terraform {
     }
     radarr = {
       source  = "registry.terraform.io/devopsarr/radarr"
-      version = "= 2.5.0"
+      version = "2.6.0"
     }
     prowlarr = {
       source  = "registry.terraform.io/devopsarr/prowlarr"
