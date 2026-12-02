@@ -42,7 +42,7 @@ jobs:
           lint: 'true'
 
       - name: Set up pinned Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
@@ -60,12 +60,12 @@ jobs:
           bunx lefthook validate
 
       - name: Set up pinned CLI tools with mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.11.15
+          version: 2026.12.0
           install_args: "--locked"
 
       - name: Install source-validation system tools
@@ -211,12 +211,12 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned SOPS with mise
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.11.15
+          version: 2026.12.0
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
