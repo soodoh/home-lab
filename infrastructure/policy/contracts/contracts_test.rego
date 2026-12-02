@@ -41,9 +41,13 @@ test_traefik_docker_sock_volume_refused if {
 test_traefik_public_refuses_private_hosts if {
 	routes := {
 		"path": "services/data/traefik/routes.yml",
-		"contents": {"http": {"routers": {"leak": {"rule": "Host(`omada.ts.diloreto.com`)"}}}},
+		"contents": {"http": {"routers": {
+			"leak": {"rule": "Host(`omada.ts.diloreto.com`)"},
+			"arr-leak": {"rule": "Host(`prowlarr.diloreto.com`)"},
+		}}},
 	}
 	"traefik-public: forbidden private host in router leak" in main.deny with input as [routes]
+	"traefik-public: forbidden private host in router arr-leak" in main.deny with input as [routes]
 }
 
 test_aws_credential_env_vars_refused if {

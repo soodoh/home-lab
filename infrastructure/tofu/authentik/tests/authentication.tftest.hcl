@@ -233,6 +233,23 @@ run "authentication_and_onboarding_preserve_behavior" {
   }
 
   assert {
+    condition = alltrue([
+      for slug, cfg in {
+        "prowlarr"    = { provider_key = "11", external_host = "https://prowlarr.ts.diloreto.com", internal_host = "http://gluetun:9696" }
+        "qbittorrent" = { provider_key = "13", external_host = "https://qb.ts.diloreto.com", internal_host = "http://gluetun:8081" }
+        "radarr"      = { provider_key = "19", external_host = "https://radarr.ts.diloreto.com", internal_host = "http://gluetun:7878" }
+        "sabnzbd"     = { provider_key = "43", external_host = "https://sabnzbd.ts.diloreto.com", internal_host = "http://gluetun:8080" }
+        "sonarr"      = { provider_key = "7", external_host = "https://sonarr.ts.diloreto.com", internal_host = "http://gluetun:8989" }
+      } : authentik_application.applications[slug].protocol_provider == tonumber(authentik_provider_proxy.providers[cfg.provider_key].id) &&
+      authentik_application.applications[slug].meta_launch_url == cfg.external_host &&
+      authentik_provider_proxy.providers[cfg.provider_key].mode == "proxy" &&
+      authentik_provider_proxy.providers[cfg.provider_key].external_host == cfg.external_host &&
+      authentik_provider_proxy.providers[cfg.provider_key].internal_host == cfg.internal_host
+    ])
+    error_message = "Arr and downloader UIs must be reachable only through private tailnet embedded Authentik proxies."
+  }
+
+  assert {
     condition     = authentik_provider_proxy.providers["17"].internal_host == "http://seerr:5055"
     error_message = "Seerr must route to its dedicated container outside Gluetun."
   }
