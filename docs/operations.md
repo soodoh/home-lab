@@ -29,7 +29,6 @@ set -a
 set +a
 git status --short
 tailscale status
-python3 scripts/check-source-boundaries.py
 infrastructure/policy/test-contracts.sh
 ```
 
@@ -233,13 +232,9 @@ terragrunt init --working-dir "$root"
 terragrunt plan --working-dir "$root" -- -input=false
 # After separate review and loading apply credentials:
 terragrunt apply --working-dir "$root" -- -input=false
-``` For Omada, Terragrunt's
-`export_omada_state` `before_hook` runs `scripts/export-omada-state.py --domain-file ...`
-before `plan` when `TF_VAR_omada_enable_management=true` (always toggle via
-`TF_VAR_*`, not `-var`, so Terragrunt hooks stay active), writing a fresh
-private export to `TF_VAR_omada_export_path` (an absolute path inside your private
-workspace outside Git) and comparing every identity against `desired.json`. The export validates ownership of the LAN, reservations, port forwards, SSIDs/WLAN
-groups and gateway; its settings are not desired state. See the
+``` For Omada, set `TF_VAR_omada_enable_management=true` when running Terragrunt
+`plan`/`apply`; `desired.json` and `domain.auto.tfvars.json` define managed
+resources directly and OpenTofu state detects drift. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
 not a reason to copy live settings into Git. For Proxmox, the host observer must
@@ -375,11 +370,7 @@ view-only identity does not receive OAuth secrets, so a secret plan would otherw
 propose false updates even if the encrypted value is already live. Protect the
 plan token as a mutating credential. `infrastructure/tofu/authentik/terragrunt.hcl`
 decrypts `client-secrets.sops.json` and `signing-keys.sops.json` in memory via
-Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk) and runs
-`scripts/check-authentik-secret-readability.py` in a `before_hook` before `plan`/`apply`
-to verify all existing managed OAuth secret reads, every owned signing-certificate
-private-key read, and live login-stage binding values that the pinned provider
-cannot read back. Supply `SOPS_AGE_KEY_FILE`, `AUTHENTIK_URL`, and `AUTHENTIK_TOKEN`
+Terragrunt's native `sops_decrypt_file()` (zero plaintext files on disk). Supply `SOPS_AGE_KEY_FILE`, `AUTHENTIK_URL`, and `AUTHENTIK_TOKEN`
 in your private session; use the same SOPS revision for the saved
 plan and any consumer update. [Authentik ownership](authentik-ownership.md) defines
 membership, shared stages, system defaults and the certificate-discovery boundary. The apply token remains separate. Vaultwarden's

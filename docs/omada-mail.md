@@ -5,7 +5,7 @@ server, sender and the selected site's required alert recipients. SOPS encrypts 
 value to both repository age recipients. Recover the age identity from independent
 protected storage; ciphertext alone is not sufficient for recovery.
 
-The [native jq input contract](../scripts/omada-mail-input.jq) requires:
+The Ansible `omada_mail` role validates:
 
 - `schema_version`: `1`.
 - `smtp`: `host`, integer `port`, `security` (`starttls` or `tls`),
@@ -33,8 +33,6 @@ For subsequent edits, use native SOPS in a protected local editor:
 
 ```sh
 sops secrets/omada-mail.sops.json
-scripts/check-omada-mail
-python3 scripts/test-omada-mail.py
 python3 scripts/test-omada-mail-convergence.py
 ```
 
