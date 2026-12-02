@@ -188,10 +188,9 @@ not added.
 
 ## Validation
 
-CI validates all roots, including import blocks, with the native provider.
+CI validates all roots with the native provider.
 `tofu -chdir=infrastructure/tofu/<root> test` runs native mock-provider behavior tests directly
-against each root with `enable_imports = false` in `.tftest.hcl` (because mock providers
-cannot execute imports). It covers disk
+against each root. It covers disk
 identities/indexes, storage references, management networking, snippet content/references, node-scoped privileges and
 independent credential admission. `ansible/tests/proxmox-cloud-init.yml` tests native hash/metadata refusal;
 policy tests cover identity-root isolation and exact snippet-replacement approval.

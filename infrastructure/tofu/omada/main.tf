@@ -73,13 +73,6 @@ check "export_identity" {
   }
 }
 
-import {
-  for_each = var.omada_enable_management ? { lan = local.export.network.id } : {}
-
-  to = omada_network.lan[0]
-  id = "${local.export.site.name}/${each.value}"
-}
-
 resource "omada_network" "lan" {
   count = var.omada_enable_management ? 1 : 0
 
@@ -106,13 +99,6 @@ resource "omada_network" "lan" {
   }
 }
 
-import {
-  for_each = local.reservations
-
-  to = omada_dhcp_reservation.reservation[each.key]
-  id = "${local.export.site.name}/${upper(replace(each.key, ":", "-"))}"
-}
-
 resource "omada_dhcp_reservation" "reservation" {
   for_each = local.reservations
 
@@ -122,13 +108,6 @@ resource "omada_dhcp_reservation" "reservation" {
   ip         = each.value.ip
   name       = each.value.name
   enable     = each.value.enable
-}
-
-import {
-  for_each = local.port_forwards
-
-  to = omada_port_forward.port_forward[each.key]
-  id = "${local.export.site.name}/${each.key}"
 }
 
 resource "omada_port_forward" "port_forward" {

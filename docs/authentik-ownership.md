@@ -9,10 +9,9 @@ import IDs and desired values are not proof that adoption has completed. Follow
 separate apply approval and a subsequent no-op plan.
 
 Run `tofu -chdir=infrastructure/tofu/authentik test` (after `tofu init -backend=false`)
-for native offline behavioral checks. `.tftest.hcl` sets `enable_imports = false`
-so OpenTofu's mock-provider framework tests unchanged resource declarations
-with synthetic fixtures directly in place. These tests do not replace the live,
-remote-backed import plan.
+for native offline behavioral checks using OpenTofu's mock-provider framework
+with synthetic fixtures directly in place. These tests do not replace a live,
+remote-backed plan.
 
 ## Directory and onboarding
 

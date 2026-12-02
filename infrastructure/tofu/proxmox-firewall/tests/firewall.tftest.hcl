@@ -1,7 +1,6 @@
 mock_provider "proxmox" {}
 
 variables {
-  enable_imports                     = false
   proxmox_endpoint                   = "https://proxmox.example.invalid:8006/api2/json"
   proxmox_firewall_enable_management = true
 }

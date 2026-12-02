@@ -9,30 +9,21 @@ locals {
     }
   }
 
-  applications                         = var.authentik_enable_management ? local.desired.applications : {}
-  existing_applications                = { for key, value in local.applications : key => value if value.import_existing }
-  application_policy_bindings          = var.authentik_enable_management ? local.desired.applicationPolicyBindings : {}
-  existing_application_policy_bindings = { for key, value in local.application_policy_bindings : key => value if value.pk != null }
-  authenticator_validate_stages        = var.authentik_enable_management ? local.desired.authenticatorValidateStages : {}
-  certificates                         = var.authentik_enable_management ? local.desired.certificates : {}
-  custom_flows                         = var.authentik_enable_management ? local.desired.customFlows : {}
-  existing_custom_flows                = { for key, value in local.custom_flows : key => value if value.import_existing }
-  flow_stage_bindings                  = var.authentik_enable_management ? local.desired.flowStageBindings : {}
-  existing_flow_stage_bindings         = { for key, value in local.flow_stage_bindings : key => value if value.import_existing }
-  ldap_providers                       = var.authentik_enable_management ? local.desired.ldapProviders : {}
-  ldap_search_permissions              = var.authentik_enable_management ? local.desired.ldapSearchPermissions : {}
-  oauth_providers                      = { for key, provider in local.desired.oauthProviders : key => provider if var.authentik_enable_management }
-  existing_oauth_providers             = { for key, value in local.oauth_providers : key => value if value.pk != null }
-  outposts                             = var.authentik_enable_management ? toset(keys(local.desired.outposts)) : toset([])
-  existing_outposts = var.authentik_enable_management ? toset([
-    for key, value in local.desired.outposts : key if value.import_existing
-  ]) : toset([])
-  proxy_providers              = var.authentik_enable_management ? local.desired.proxyProviders : {}
-  existing_proxy_providers     = { for key, value in local.proxy_providers : key => value if value.import_existing }
-  rbac_roles                   = var.authentik_enable_management ? local.desired.rbacRoles : {}
-  scope_mappings               = var.authentik_enable_management ? local.desired.scopeMappings : {}
-  service_accounts             = var.authentik_enable_management ? local.desired.serviceAccounts : {}
-  service_application_bindings = var.authentik_enable_management ? local.desired.serviceApplicationBindings : {}
+  applications                  = var.authentik_enable_management ? local.desired.applications : {}
+  application_policy_bindings   = var.authentik_enable_management ? local.desired.applicationPolicyBindings : {}
+  authenticator_validate_stages = var.authentik_enable_management ? local.desired.authenticatorValidateStages : {}
+  certificates                  = var.authentik_enable_management ? local.desired.certificates : {}
+  custom_flows                  = var.authentik_enable_management ? local.desired.customFlows : {}
+  flow_stage_bindings           = var.authentik_enable_management ? local.desired.flowStageBindings : {}
+  ldap_providers                = var.authentik_enable_management ? local.desired.ldapProviders : {}
+  ldap_search_permissions       = var.authentik_enable_management ? local.desired.ldapSearchPermissions : {}
+  oauth_providers               = { for key, provider in local.desired.oauthProviders : key => provider if var.authentik_enable_management }
+  outposts                      = var.authentik_enable_management ? toset(keys(local.desired.outposts)) : toset([])
+  proxy_providers               = var.authentik_enable_management ? local.desired.proxyProviders : {}
+  rbac_roles                    = var.authentik_enable_management ? local.desired.rbacRoles : {}
+  scope_mappings                = var.authentik_enable_management ? local.desired.scopeMappings : {}
+  service_accounts              = var.authentik_enable_management ? local.desired.serviceAccounts : {}
+  service_application_bindings  = var.authentik_enable_management ? local.desired.serviceApplicationBindings : {}
 }
 
 provider "authentik" {
