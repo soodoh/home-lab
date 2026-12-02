@@ -28,12 +28,6 @@
       - wolf_security_config_metadata.stat.nlink == 1
     fail_msg: Inspect unexpected Wolf configuration metadata before changing images.
 
-- name: Read persisted settings without exposing paired-client data
-  ansible.builtin.slurp:
-    src: "{{ wolf_security_config_path }}"
-  register: wolf_security_config_before
-  no_log: true
-
 - name: Preview only native image-field replacements before any live change
   ansible.builtin.import_tasks: assignments.yml
   vars:

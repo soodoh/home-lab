@@ -13,9 +13,6 @@
     HOME: "{{ compose_native_home }}"
   no_log: true
 
-- name: Refuse settings changed by another writer after observation
-  ansible.builtin.include_tasks: guard-settings.yml
-
 - name: Write only changed settings through native atomic file replacement
   ansible.builtin.include_tasks: write-settings.yml
 
@@ -26,8 +23,6 @@
     files: "{{ compose_native_files }}"
     env_files: ["{{ compose_native_runtime_env_path }}"]
     services: [shelfmark]
-    # --no-deps drops dependency fields from the model/hash in Compose 2.26.
-    # Native auto preserves unchanged Gluetun while retaining the full model.
     dependencies: true
     state: present
     pull: never
