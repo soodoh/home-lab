@@ -113,7 +113,7 @@ services:
       - seerr-arr
 
   mousehole:
-    image: tmmrtn/mousehole:0.5.0@sha256:2fc02b12362581e60bfd6adba788bda9eda93f8f31ed089581eeabcee4518b0d
+    image: tmmrtn/mousehole:0.6.0@sha256:d0f25e13d63b4fff3319c0ed53f9d5390b4f7d0a693356bee385dfb377b6709d
     container_name: mousehole
     restart: unless-stopped
     user: 1000:1000
@@ -440,7 +440,7 @@ services:
       - ${MEDIA_PATH}:/data
 
   unpackerr:
-    image: golift/unpackerr:v1.0.1@sha256:fc8b69571033f197d4db5cf22a573acb3bb891c9f8033431b9a1fcf679ca3e9c
+    image: golift/unpackerr:v1.1.0@sha256:d4896bf1426ed8a0b5fbcc33e7280e90a110b0c3f83c06ab78b9b5d0c1f7a1a4
     container_name: unpackerr
     restart: unless-stopped
     logging: *default-logging
