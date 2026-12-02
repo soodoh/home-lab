@@ -114,7 +114,19 @@ checks:
         }
 
         run(["borgmatic", "config", "validate", "--config", str(config_path)], env=env)
-        run(["borgmatic", "--config", str(config_path), "init", "--encryption", "repokey-blake2"], env=env)
+        # Also validate the rendered production Borgmatic 2.x template against real Borgmatic.
+        from jinja2 import Environment, FileSystemLoader
+        import yaml
+
+        role = ROOT / "ansible/roles/borgmatic_backup"
+        defaults = yaml.safe_load((role / "defaults/main.yml").read_text(encoding="utf-8"))
+        jenv = Environment(loader=FileSystemLoader(str(role / "templates")), keep_trailing_newline=True)
+        prod_rendered = work / "prod-config.yaml"
+        prod_rendered.write_text(jenv.get_template("config.yaml.j2").render(**defaults), encoding="utf-8")
+        prod_rendered.chmod(0o600)
+        run(["borgmatic", "config", "validate", "--config", str(prod_rendered)], env=env)
+
+        run(["borgmatic", "--config", str(config_path), "repo-create", "--encryption", "repokey-blake2"], env=env)
         run(["borgmatic", "--config", str(config_path), "create", "--stats"], env=env)
         run(["borgmatic", "--config", str(config_path), "prune", "compact", "check"], env=env)
 

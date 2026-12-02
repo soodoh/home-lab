@@ -6,9 +6,8 @@ Recovery uses native **Borgmatic / BorgBackup** archives stored in three locatio
 2. **Local secondary (NFS/ZFS):** `/mnt/storage/borg/home-lab`
 3. **Offsite mirror (Proton Drive via direct rclone sync):** `Backups/home-lab-borg`
 
-Each daily run captures all application files, 4 online PostgreSQL custom-format dumps (via Borgmatic's native `postgresql_databases` hook under `borgmatic/postgresql_databases/`), 15 online SQLite SQL dumps (via Borgmatic's native `sqlite_databases` hook under `borgmatic/sqlite_databases/`), and 4 on-demand exports under `/var/lib/borgmatic/exports/`:
+Each daily run captures all application files, 4 online PostgreSQL custom-format dumps (via Borgmatic's native `postgresql_databases` hook under `borgmatic/postgresql_databases/`), 1 online MongoDB archive dump for Omada (via Borgmatic's native `mongodb_databases` hook under `borgmatic/mongodb_databases/omada`), 15 online SQLite SQL dumps (via Borgmatic's native `sqlite_databases` hook under `borgmatic/sqlite_databases/`), and 3 on-demand exports under `/var/lib/borgmatic/exports/`:
 
-- `databases/omada.mongo.archive` — MongoDB `mongodump --archive` (`mongorestore --archive`)
 - `databases/nextcloud.sql` — MariaDB logical SQL dump (captured under `occ maintenance:mode --on`)
 - `native/uchiyomi-engine.tachibk` & `native/uchiyomi-x-engine.tachibk` — Suwayomi native backup archives
 
@@ -50,6 +49,7 @@ sudo borgmatic --config /etc/borgmatic/config.yaml extract \
   --destination "$target" \
   --path var/lib/borgmatic/exports \
   --path borgmatic/postgresql_databases \
+  --path borgmatic/mongodb_databases \
   --path borgmatic/sqlite_databases \
   --path etc/docker-compose/credentials
 ```
@@ -87,7 +87,7 @@ mkdir -m 0700 "$work/extracted"
 - **PostgreSQL (`authentik`, `bookorbit`, `uchiyomi`, `uchiyomi-x`):** Restore from `borgmatic/postgresql_databases/{localhost/authentik,localhost/bookorbit,uchiyomi/yomi,uchiyomi-x/yomi}` (or via `borgmatic restore`) using `pg_restore`, and restore companion media/config directories from the same archive.
 - **Nextcloud:** Import `databases/nextcloud.sql` into an empty MariaDB database and restore `nextcloud-config`, `nextcloud-custom-apps`, `nextcloud-themes`, and `/mnt/storage/media/nextcloud/data`. Because `config.php` is captured while maintenance mode is active, verify database and files before running `docker exec -u www-data nextcloud php occ maintenance:mode --off`.
 - **SQLite apps:** Reload `borgmatic/sqlite_databases/localhost/<name>` into a fresh file with `sqlite3 <target.db> < <dump>` (without stale `-wal`/`-shm` files) and verify `PRAGMA integrity_check;`.
-- **Omada:** Restore `databases/omada.mongo.archive` with `mongorestore --archive` alongside `omada-data/data/keystore`.
+- **Omada:** Restore `borgmatic/mongodb_databases/omada` via `borgmatic restore` (or `mongorestore --archive`) alongside `omada-data/data/keystore`.
 - **Jellyfin:** Restore `jellyfin` and `jellyfin_playback_reporting` SQLite dumps alongside `jellyfin-data/config/config` and `jellyfin-data/config/plugins`.
 - **Suwayomi:** Use Suwayomi's restore with `native/uchiyomi*-engine.tachibk`.
 - **Production activation:** Keep staging private, stop writers before swapping production data, preserve before-images, and verify application health before removing staged recovery workspaces.

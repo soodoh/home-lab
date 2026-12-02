@@ -6,13 +6,14 @@
       - -ec
       - >-
         test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 &&
-        /usr/bin/borgmatic --config "$2" --verbosity 1 create --stats &&
+        "$5" --config "$2" --verbosity 1 create --stats &&
         /usr/bin/chmod -R g+rX,o= "$3" && "$4" record-success
       - --
       - "{{ borgmatic_backup_host_lock_path }}"
       - "{{ borgmatic_backup_config_path }}"
       - "{{ borgmatic_backup_games_repository_path }}"
       - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks"
+      - "{{ borgmatic_backup_bin }}"
   environment:
     BORG_BASE_DIR: /var/cache/borgmatic
     BORGMATIC_STATE_DIR: "{{ borgmatic_backup_state_dir }}"

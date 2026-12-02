@@ -8,7 +8,7 @@
 - name: Query latest archive per Borgmatic repository natively
   ansible.builtin.command:
     argv:
-      - "{{ borgmatic_backup_bin | default('/usr/bin/borgmatic') }}"
+      - "{{ borgmatic_backup_bin }}"
       - --config
       - "{{ borgmatic_backup_config_path }}"
       - list

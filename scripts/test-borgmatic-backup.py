@@ -53,13 +53,6 @@ if args[:3] == ["kill", "--signal", "USR1"] and args[3] == "mosquitto":
     tmp.write_bytes(b"flushed-mqtt-data")
     os.replace(tmp, p)
     sys.exit(0)
-if args[:1] == ["run"] and "--entrypoint" in args and "mongodump" in args:
-    assert "--pull=never" in args
-    assert "container:omada" in args
-    assert "65534:65534" in args
-    assert "--archive" in args
-    sys.stdout.buffer.write(b"MONGODUMP-omada")
-    sys.exit(0)
 if args[:3] == ["exec", "-i", "uchiyomi-engine"] and "curl" in args:
     sys.stdout.write('{{"data":{{"createBackup":{{"url":"/api/graphql/files/backup/u.tachibk"}}}}}}')
     sys.exit(0)
@@ -102,13 +95,7 @@ sys.exit(1)
             tmp = Path(raw)
             env, state_dir, exports_dir, log_file = self._setup_fixture(tmp)
             prep = subprocess.run(
-                [
-                    sys.executable,
-                    str(HOOKS_SCRIPT),
-                    "prepare",
-                    "--omada-mongodump-image",
-                    "mongo:8.0.19@sha256:" + "0" * 64,
-                ],
+                [sys.executable, str(HOOKS_SCRIPT), "prepare"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -116,7 +103,6 @@ sys.exit(1)
             )
             self.assertEqual(prep.returncode, 0, prep.stderr)
             self.assertTrue((state_dir / "nextcloud-maintenance.active").is_file())
-            self.assertEqual((exports_dir / "databases/omada.mongo.archive").read_bytes(), b"MONGODUMP-omada")
             self.assertEqual((exports_dir / "native/uchiyomi-engine.tachibk").read_bytes(), b"TACHIBK-u")
             self.assertEqual((exports_dir / "native/uchiyomi-x-engine.tachibk").read_bytes(), b"TACHIBK-ux")
             self.assertIn(b"MariaDB dump", (exports_dir / "databases/nextcloud.sql").read_bytes())
@@ -160,13 +146,7 @@ sys.exit(1)
             tmp = Path(raw)
             env, state_dir, _exports_dir, log_file = self._setup_fixture(tmp, fail_mariadb_dump=True)
             prep = subprocess.run(
-                [
-                    sys.executable,
-                    str(HOOKS_SCRIPT),
-                    "prepare",
-                    "--omada-mongodump-image",
-                    "mongo:8.0.19@sha256:" + "0" * 64,
-                ],
+                [sys.executable, str(HOOKS_SCRIPT), "prepare"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -408,21 +388,24 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         lock_path = "/synthetic backup/host.lock"
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")))
         defaults["borgmatic_backup_host_lock_path"] = lock_path
+        defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
         argv = [env.from_string(arg).render(**defaults) for arg in tasks[0]["ansible.builtin.command"]["argv"]]
         self.assertEqual(argv[:2], ["/usr/bin/bash", "-ec"])
         self.assertEqual(argv[3:], [
             "--", lock_path, defaults["borgmatic_backup_config_path"], defaults["borgmatic_backup_games_repository_path"],
             defaults["borgmatic_backup_libexec_dir"] + "/borgmatic-hooks",
+            defaults["borgmatic_backup_bin"],
         ])
         self.assertEqual(argv[2].split(" && "), [
             'test -f "$1"', 'test ! -L "$1"', 'exec 9<"$1"', '/usr/bin/flock --exclusive --timeout 300 9',
-            '/usr/bin/borgmatic --config "$2" --verbosity 1 create --stats',
+            '"$5" --config "$2" --verbosity 1 create --stats',
             '/usr/bin/chmod -R g+rX,o= "$3"', '"$4" record-success',
         ])
 
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)
+        defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
 
         rendered_cfg = env.get_template("config.yaml.j2").render(**defaults)
         cfg = yaml.safe_load(rendered_cfg)
@@ -438,6 +421,12 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         )
         self.assertTrue(all(db["format"] == "custom" and db["compression"] == 0 for db in pg_dbs))
         self.assertEqual(len(cfg["sqlite_databases"]), 15)
+        mongo_dbs = cfg["mongodb_databases"]
+        self.assertEqual(len(mongo_dbs), 1)
+        self.assertEqual(mongo_dbs[0]["label"], "omada")
+        self.assertEqual(mongo_dbs[0]["port"], 27217)
+        self.assertIn("container:omada", mongo_dbs[0]["mongodump_command"])
+        self.assertEqual([c.get("when") for c in cfg["commands"]], [["create"], ["create"]])
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
         self.assertIn("/var/lib/borgmatic/exports", cfg["source_directories"])

@@ -253,7 +253,8 @@ jobs:
       - name: Install native Borgmatic recovery tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes borgbackup borgmatic sqlite3
+          sudo apt-get install --yes borgbackup sqlite3
+          pip install --quiet borgmatic==2.2.1
 
       - name: Test native Borgmatic backup, check, and restore
         run: python scripts/test-borgmatic-native-restore

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Minimal Borgmatic pre/post export hooks for docker-host.
 
-Handles only what Borgmatic's native SQLite/PostgreSQL/file backup cannot do directly:
-- Omada online MongoDB dump via pinned local mongo tools container (Borgmatic 1.9 lacks mongodump_command)
+Handles only what Borgmatic's native SQLite/PostgreSQL/MongoDB/file backup cannot do directly:
 - Suwayomi (uchiyomi-engine / uchiyomi-x-engine) on-demand GraphQL backup exports
 - Mosquitto SIGUSR1 persistence flush
 - Nextcloud maintenance mode + MariaDB logical dump with guaranteed rollback
@@ -120,37 +119,6 @@ def _dump_to_file(argv: list[str], target: Path, reason: str) -> None:
         raise HookError(reason)
 
 
-def _dump_omada_mongodb(image: str, target: Path) -> None:
-    _dump_to_file(
-        [
-            DOCKER_BIN,
-            "run",
-            "--rm",
-            "--pull=never",
-            "--network",
-            "container:omada",
-            "--read-only",
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges:true",
-            "--user",
-            "65534:65534",
-            "--entrypoint",
-            "mongodump",
-            image,
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "27217",
-            "--archive",
-            "--quiet",
-        ],
-        target,
-        "empty_mongodb_dump:omada",
-    )
-
-
 def _export_suwayomi(container: str, port: int, target: Path) -> None:
     payload = json.dumps({"query": "mutation { createBackup(input: {}) { url } }"}).encode("utf-8")
     response = _run(
@@ -209,7 +177,7 @@ def _flush_mosquitto(timeout_seconds: int = 30) -> None:
         time.sleep(0.1)
 
 
-def prepare(args: argparse.Namespace) -> None:
+def prepare(_args: argparse.Namespace) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o755)
     if EXPORTS_DIR.exists():
         shutil.rmtree(EXPORTS_DIR)
@@ -217,7 +185,6 @@ def prepare(args: argparse.Namespace) -> None:
     os.chmod(EXPORTS_DIR, 0o700)
 
     try:
-        _dump_omada_mongodb(args.omada_mongodump_image, EXPORTS_DIR / "databases/omada.mongo.archive")
         _export_suwayomi("uchiyomi-engine", 4569, EXPORTS_DIR / "native/uchiyomi-engine.tachibk")
         _export_suwayomi("uchiyomi-x-engine", 4570, EXPORTS_DIR / "native/uchiyomi-x-engine.tachibk")
         _flush_mosquitto()
@@ -262,7 +229,6 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     prep = subparsers.add_parser("prepare")
-    prep.add_argument("--omada-mongodump-image", required=True)
     prep.set_defaults(func=prepare)
 
     clean = subparsers.add_parser("cleanup")
