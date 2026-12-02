@@ -88,10 +88,10 @@ stock flows remain data-source references rather than additional writers. The
 identification stage also retains its owned passwordless-flow selector.
 
 Provider 2026.8.0 writes login-stage `network_binding` and `geoip_binding` but
-omits both from its reader. Permanent lifecycle exclusions avoid false import
-updates; the plan-input preflight independently compares both live values to Git
-and refuses drift. Keep the preflight mandatory; remove these exclusions only
-with a provider version that round-trips the fields and a fresh complete plan.
+omits both from its reader. Lifecycle exclusions avoid false import updates,
+so a clean plan cannot verify either field. Compare both live values to Git
+independently. Remove these exclusions only with a provider version that
+round-trips the fields and a fresh complete plan.
 
 ## System and notification boundaries
 

@@ -11,7 +11,7 @@
           ansible.builtin.import_role:
             name: compose_native
             tasks_from: observe
-          tags: [compose]
+          tags: [compose, wolf, shelfmark]
 
         - name: Establish fresh Borgmatic backup before full site convergence
           ansible.builtin.import_role:
@@ -229,6 +229,14 @@
   any_errors_fatal: true
   tags: [verify]
   tasks:
+    - name: Observe the Docker host Tailscale identity for standalone verification
+      ansible.builtin.command:
+        argv: [/usr/bin/tailscale, status, --json]
+      register: private_ingress_verify_node_status
+      changed_when: false
+      check_mode: false
+      when: private_ingress_node_status is not defined and not ansible_check_mode
+
     - name: Observe final Compose state
       ansible.builtin.import_role:
         name: compose_native
@@ -262,10 +270,14 @@
           - --resolve
           - >-
             llm.ts.diloreto.com:443:{{
-              (private_ingress_node_status.stdout | from_json).Self.TailscaleIPs |
+              (private_ingress_verify_node_stdout | from_json).Self.TailscaleIPs |
               select('match', '^[0-9.]+$') | first
             }}
           - https://llm.ts.diloreto.com/management.html
+      vars:
+        private_ingress_verify_node_stdout: >-
+          {{ private_ingress_node_status.stdout if private_ingress_node_status is defined
+             else private_ingress_verify_node_status.stdout }}
       changed_when: false
       check_mode: false
       retries: 12

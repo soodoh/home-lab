@@ -36,10 +36,9 @@ sops secrets/omada-mail.sops.json
 python3 scripts/test-omada-mail-convergence.py
 ```
 
-The checker requires the protected age identity and validates decrypted input in
-a pipe without printing values or writing plaintext under Git. Convergence tests
-exercise native Ansible tasks against a synthetic loopback HTTPS controller; they
-never use production credentials or deliver real email.
+The convergence tests exercise native Ansible tasks against a synthetic loopback
+HTTPS controller; they never use production credentials or deliver real email.
+Use the read-only observer below to validate the production SOPS inputs.
 
 ## Recipient ownership prerequisite
 
@@ -58,9 +57,8 @@ to satisfy mail admission. Requalify the account interface before adding automat
 SOPS `recipients` is the required destination set, not an account-writing grant.
 The SMTP role observes the selected site and requires its account-derived recipient
 set to match exactly before convergence. Missing or unexpected destinations refuse
-both the preview and apply **before any SMTP write**. The playbook runs this
-read-only prerequisite before acquiring production ownership, then rereads under
-ownership. The observer still reports differences without changing anything.
+both the preview and apply **before any SMTP write**. The observer reports
+these differences without changing anything.
 
 ## Observe without applying
 
@@ -75,7 +73,7 @@ no redirects), and refuses unqualified controller versions or absent/ambiguous s
 
 ```sh
 export ANSIBLE_CONFIG=ansible/ansible.cfg
-ansible-playbook ansible/playbooks/observe-omada-mail.yml
+ansible-playbook ansible/playbooks/observe.yml --tags omada-mail
 ansible-playbook ansible/playbooks/converge-omada-mail.yml --check
 ```
 
@@ -83,8 +81,7 @@ The observer is read-only even without `--check`: authentication creates a sessi
 but no configuration PATCH or test-email submission is permitted. Check mode uses
 only the plan identity and reports bounded SMTP change decisions and recipient
 prerequisite status. A missing recipient is not an SMTP-side update to apply.
-The convergence playbook additionally observes host, Compose and backup admission;
-check mode does not acquire a production mutation lock.
+The convergence playbook additionally observes active Compose and backup freshness.
 
 **The controller masks the SMTP token.** Public-settings convergence is not proof
 that the stored token matches SOPS. A normal run does not repeatedly rewrite an
@@ -93,13 +90,11 @@ unreadable credential. A token-only rotation requires the explicit rotation flag
 ## Approved activation or rotation
 
 This source interface is not an apply approval. Review fresh observation and the
-entire intended change, then explicitly approve application. After observing active
-Compose state and running the read-only recipient preflight, the playbook runs
-inside the owner-bound transaction: it acquires the existing Docker-host production
-lock, reobserves Compose, completes strict under-lock backup admission (including a
-fresh local capture), converges SMTP, reobserves Compose, and releases the
-production lock. Export distinct `OMADA_PLAN_*` and `OMADA_APPLY_*` credentials
-in your private controller shell before apply. Do not run OpenTofu notification changes, account subscription changes
+entire intended change, then explicitly approve application. The playbook checks
+backup freshness and active Compose before using the apply identity to check
+recipient admission and converge SMTP. Export distinct `OMADA_PLAN_*` and
+`OMADA_APPLY_*` credentials in your private controller shell before apply.
+Do not run OpenTofu notification changes, account subscription changes
 or manual controller edits concurrently. A reread refuses already-visible edits,
 but cannot eliminate the final read/write race.
 
@@ -131,9 +126,8 @@ sentinel behavior need independent live qualification; successful SMTP persisten
 alone does not qualify test submission or delivery. Synthetic tests are not that
 evidence.
 
-Failure retains the production lock. Reobserve controller and host state, keep
-private evidence and resolve the retained owner using the existing independently
-reviewed lock-clear procedure. Do not automatically roll back or revoke credentials.
+If convergence fails, reobserve controller and host state and preserve private
+evidence before retrying. Do not automatically roll back or revoke credentials.
 
 ## Secret delivery boundary
 

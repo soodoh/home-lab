@@ -14,6 +14,7 @@ locals {
   backend_bucket_env = lookup(local.owner_bucket_envs, local.root_name, "TF_BACKEND_BUCKET")
   backend_bucket     = get_env(local.backend_bucket_env, "")
   plan_file          = get_env("HOME_LAB_PLAN_FILE", "")
+  saved_plan_exists  = startswith(local.plan_file, "/") && try(fileexists(local.plan_file), false)
 }
 
 terraform {
@@ -62,8 +63,14 @@ terraform {
     arguments = local.plan_file != "" ? ["-out=${local.plan_file}"] : []
   }
 
+  before_hook "require_saved_plan_for_apply" {
+    commands = ["apply"]
+    execute  = ["python3", "-c", "import sys; sys.exit('DENY: HOME_LAB_PLAN_FILE must name an existing absolute plan file for apply')"]
+    if       = !local.saved_plan_exists
+  }
+
   extra_arguments "apply_saved_plan" {
     commands  = ["apply"]
-    arguments = local.plan_file != "" ? [local.plan_file] : []
+    arguments = local.saved_plan_exists ? [local.plan_file] : []
   }
 }

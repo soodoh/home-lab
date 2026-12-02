@@ -1,7 +1,7 @@
 ---
 - name: Stop only Shelfmark before merging application-owned settings
   community.docker.docker_compose_v2:
-    project_src: "{{ compose_native_current_dir }}"
+    project_src: "{{ compose_native_observed_dir | default(compose_native_current_dir) }}"
     project_name: "{{ compose_native_project_name }}"
     files: "{{ compose_native_files }}"
     env_files: ["{{ compose_native_runtime_env_path }}"]
@@ -18,7 +18,7 @@
 
 - name: Start Shelfmark with its complete native dependency model and require healthy startup
   community.docker.docker_compose_v2:
-    project_src: "{{ compose_native_current_dir }}"
+    project_src: "{{ compose_native_observed_dir | default(compose_native_current_dir) }}"
     project_name: "{{ compose_native_project_name }}"
     files: "{{ compose_native_files }}"
     env_files: ["{{ compose_native_runtime_env_path }}"]

@@ -451,6 +451,25 @@ print(json.dumps({{"archives": [{{"name": "home-lab-latest", "time": times[repo]
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
+    def test_fresh_backup_serializes_all_steps_on_the_configured_host_lock(self) -> None:
+        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
+        tasks = yaml.safe_load((ROLE / "tasks/fresh.yml").read_text(encoding="utf-8"))
+        self.assertEqual(len(tasks), 1)
+        lock_path = "/synthetic backup/host.lock"
+        env = Environment(loader=FileSystemLoader(str(ROLE / "templates")))
+        defaults["borgmatic_backup_host_lock_path"] = lock_path
+        argv = [env.from_string(arg).render(**defaults) for arg in tasks[0]["ansible.builtin.command"]["argv"]]
+        self.assertEqual(argv[:2], ["/usr/bin/bash", "-ec"])
+        self.assertEqual(argv[3:], [
+            "--", lock_path, defaults["borgmatic_backup_config_path"], defaults["borgmatic_backup_games_repository_path"],
+            defaults["borgmatic_backup_libexec_dir"] + "/borgmatic-hooks",
+        ])
+        self.assertEqual(argv[2].split(" && "), [
+            'test -f "$1"', 'test ! -L "$1"', 'exec 9<"$1"', '/usr/bin/flock --exclusive --timeout 300 9',
+            '/usr/bin/borgmatic --config "$2" --verbosity 1 create --stats',
+            '/usr/bin/chmod -R g+rX,o= "$3"', '"$4" record-success',
+        ])
+
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)

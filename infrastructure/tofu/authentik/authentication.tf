@@ -192,8 +192,8 @@ resource "authentik_stage_user_login" "managed" {
   remember_device          = each.value.remember_device
 
   lifecycle {
-    # Provider 2026.8.0 writes these fields but does not read them. The plan
-    # preflight independently checks them against desired state; do not hide drift.
+    # Provider 2026.8.0 writes these fields but cannot read them back.
+    # Ignore the false plan changes; verify both values independently.
     ignore_changes = [network_binding, geoip_binding]
   }
 }

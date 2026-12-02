@@ -21,6 +21,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
+      - name: Reject tracked OpenTofu state and plans
+        run: |
+          tracked_iac_artifacts=$(git ls-files -- '*.tfstate' '*.tfstate.backup' '*.tfplan')
+          if [ -n "$tracked_iac_artifacts" ]; then
+            echo 'Tracked state or plan files are forbidden.' >&2
+            exit 1
+          fi
+
       - name: Set up source Python and package-download cache
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
