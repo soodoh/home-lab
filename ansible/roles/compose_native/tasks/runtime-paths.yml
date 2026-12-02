@@ -1,11 +1,4 @@
 ---
-- name: Refuse unsafe existing runtime paths before convergence
-  ansible.builtin.include_tasks: verify-paths.yml
-  vars:
-    compose_native_path_specs: "{{ compose_native_runtime_paths }}"
-    compose_native_path_must_exist: false
-    compose_native_path_fail_msg: An existing runtime path must be independently inspected before convergence.
-
 - name: Create protected managed runtime directories
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -13,6 +6,7 @@
     owner: "{{ item.uid }}"
     group: "{{ item.gid }}"
     mode: "{{ item.mode }}"
+    follow: false
   become: true
   loop: "{{ compose_native_runtime_paths | selectattr('kind', 'equalto', 'directory') }}"
   loop_control:
@@ -26,6 +20,7 @@
     group: "{{ item.gid }}"
     mode: "{{ item.mode }}"
     force: false
+    follow: false
   become: true
   diff: false
   no_log: true

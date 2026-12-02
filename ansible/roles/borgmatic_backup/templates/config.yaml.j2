@@ -3,7 +3,6 @@
 # Native Borgmatic 2.x flat configuration for docker-host.
 
 source_directories:
-  - {{ borgmatic_backup_exports_dir }}
   - /etc/docker-compose/production.env
   - /etc/docker-compose/credentials
   - /etc/komodo/secrets
@@ -175,6 +174,15 @@ postgresql_databases:
     psql_command: /usr/bin/docker exec -i --user node uchiyomi-x psql
     restore_hostname: /run/postgresql
 
+mariadb_databases:
+  - name: nextcloud
+    username: root
+    password: "{credential file /etc/docker-compose/credentials/nextcloud-mariadb-root-password}"
+    password_transport: environment
+    options: --single-transaction --quick --hex-blob --default-character-set=utf8mb4
+    mariadb_dump_command: /usr/bin/docker exec --env MYSQL_PWD nextcloud-db mariadb-dump
+    mariadb_command: /usr/bin/docker exec -i --env MYSQL_PWD nextcloud-db mariadb
+
 sqlite_databases:
   - name: vaultwarden
     path: /srv/home-lab-state/vaultwarden-data/db.sqlite3
@@ -242,11 +250,8 @@ commands:
     when: [create]
     run:
       - /usr/bin/docker kill --signal USR1 mosquitto
-      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks export-suwayomi"
       - /usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --on
-      - "{{ borgmatic_backup_libexec_dir }}/borgmatic-hooks dump-nextcloud"
   - after: configuration
     when: [create]
     run:
-      - "/usr/bin/rm -rf {{ borgmatic_backup_exports_dir }}"
       - /usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off

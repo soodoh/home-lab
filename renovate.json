@@ -64,32 +64,6 @@
       "labels": ["compose-routine"]
     },
     {
-      "description": "Include digest-only updates to the existing Wolf UI main channel in the routine batch",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["docker"],
-      "matchFileNames": ["services/data/wolf/security.json"],
-      "matchPackageNames": ["ghcr.io/games-on-whales/wolf-ui"],
-      "matchCurrentValue": "main",
-      "matchUpdateTypes": ["digest"],
-      "groupName": "routine Compose images",
-      "groupSlug": "routine-compose-images",
-      "automerge": true,
-      "labels": ["compose-routine"]
-    },
-    {
-      "description": "Include digest-only updates to the existing Wolf spawned application edge channels in the routine batch",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["docker"],
-      "matchFileNames": ["services/data/wolf/security.json"],
-      "matchPackageNames": ["ghcr.io/games-on-whales/steam", "ghcr.io/games-on-whales/es-de"],
-      "matchCurrentValue": "edge",
-      "matchUpdateTypes": ["digest"],
-      "groupName": "routine Compose images",
-      "groupSlug": "routine-compose-images",
-      "automerge": true,
-      "labels": ["compose-routine"]
-    },
-    {
       "description": "Track qBittorrent application releases: strict SemVer rejects zero-padded Ubuntu tags; exclude year-style tags and the obsolete 14.3.9 alias",
       "matchDatasources": [
         "docker"
@@ -114,8 +88,8 @@
     {
       "description": "Group non-major CI-only Python validators without admitting shared deployment dependencies",
       "matchManagers": ["pip_requirements"],
-      "matchFileNames": ["controller/requirements-ci.txt", "controller/requirements-fixtures.txt"],
-      "matchPackageNames": ["ansible-lint", "yamllint", "requests"],
+      "matchFileNames": ["controller/requirements-ci.txt"],
+      "matchPackageNames": ["ansible-lint", "yamllint"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",
@@ -296,16 +270,6 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>npm|github-tags) depName=(?<depName>[^\\s]+)\\s+(?:[A-Z_]+_VERSION|version): (?<currentValue>[^\\s]+)"
       ]
-    },
-    {
-      "customType": "regex",
-      "description": "Track Wolf spawned-application image digests",
-      "managerFilePatterns": ["/^services/data/wolf/security\\.json$/"],
-      "matchStrings": [
-        "\"image\"\\s*:\\s*\"(?<depName>ghcr\\.io/games-on-whales/[^:\"]+):(?<currentValue>[^@\" ]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
-      ],
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
     }
   ],
   "docker-compose": {

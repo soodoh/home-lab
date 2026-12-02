@@ -17,11 +17,10 @@ CacheDirectory=borgmatic
 CacheDirectoryMode=0700
 Environment="BORG_BASE_DIR=/var/cache/borgmatic"
 Environment="BORGMATIC_STATE_DIR={{ borgmatic_backup_state_dir }}"
-Environment="BORGMATIC_EXPORTS_DIR={{ borgmatic_backup_exports_dir }}"
 # Run create separately so Nextcloud maintenance mode exits before prune/compact/check,
 # while holding host.lock read-only (never creating it under the mirror group) across
-# backup, prune/compact/check, repository permissions, and success-stamp publication.
-ExecStart=/usr/bin/bash -ec 'test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 && "$5" --config "$2" --verbosity 1 create --stats && "$5" --config "$2" --verbosity 1 prune compact check && /usr/bin/chmod -R g+rX,o= "$3" && "$4" record-success' -- {{ borgmatic_backup_host_lock_path }} {{ borgmatic_backup_config_path }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_libexec_dir }}/borgmatic-hooks {{ borgmatic_backup_bin }}
+# backup, prune/compact/check, repository permissions, and success-stamp update.
+ExecStart=/usr/bin/bash -ec 'test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 && "$5" --config "$2" --verbosity 1 create --stats && "$5" --config "$2" --verbosity 1 prune compact check && /usr/bin/chmod -R g+rX,o= "$3" && /usr/bin/install -m 0644 /dev/null "$4"' -- {{ borgmatic_backup_host_lock_path }} {{ borgmatic_backup_config_path }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_last_success_path }} {{ borgmatic_backup_bin }}
 TimeoutStartSec=6h
 KillSignal=SIGINT
 NoNewPrivileges=true

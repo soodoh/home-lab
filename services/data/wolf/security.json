@@ -3,19 +3,5 @@
   "lan_ipv4_subnets": ["192.168.0.0/24"],
   "tailscale_interface": "tailscale0",
   "tcp_ports": [47984, 47989, 48010],
-  "udp_ports": [47999, 48100, 48200],
-  "image_pins": [
-    {
-      "source": "ghcr.io/games-on-whales/wolf-ui:main",
-      "image": "ghcr.io/games-on-whales/wolf-ui:main@sha256:1bdaf38f0fe2b6176fb8282477023513614e195b69fdf5c7a04fc2d7b70462f7"
-    },
-    {
-      "source": "ghcr.io/games-on-whales/steam:edge",
-      "image": "ghcr.io/games-on-whales/steam:edge@sha256:7e2731e86bb7d49c66c8018e7df10e5d3dd9fc176c98fafbdbc727d3f4cababb"
-    },
-    {
-      "source": "ghcr.io/games-on-whales/es-de:edge",
-      "image": "ghcr.io/games-on-whales/es-de:edge@sha256:9dec113cfd83e4ac71f477dab4387c8b2e0c6b7eaf123a275a458392454e7c7a"
-    }
-  ]
+  "udp_ports": [47999, 48100, 48200]
 }

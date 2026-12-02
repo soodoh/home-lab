@@ -1,8 +1,7 @@
 ---
-- name: Require the adopted Wolf security interface
+- name: Require the adopted Wolf firewall policy
   ansible.builtin.assert:
     that:
-      - wolf_security_config_path == '/mnt/games/wolf/cfg/config.toml'
       - wolf_security_rule_path == '/etc/home-lab/wolf/firewall.nft'
       - wolf_security_service == 'home-lab-wolf-firewall.service'
       - wolf_security_policy.lan_interface == 'ens18'
@@ -10,7 +9,7 @@
       - wolf_security_policy.tailscale_interface == 'tailscale0'
       - wolf_security_policy.tcp_ports == [47984, 47989, 48010]
       - wolf_security_policy.udp_ports == [47999, 48100, 48200]
-    fail_msg: Wolf security requires the reviewed LAN, protocol ports and image identities.
+    fail_msg: Wolf firewall requires the reviewed LAN and protocol-port policy.
 
 - name: Require independent console confirmation before live convergence
   ansible.builtin.assert:
@@ -18,43 +17,5 @@
     fail_msg: Confirm working Proxmox console access before applying Wolf firewall rules.
   when: not ansible_check_mode
 
-- name: Validate declared application image pins
-  ansible.builtin.import_tasks: validate-images.yml
-
-- name: Observe the idle Wolf writer before security convergence
-  ansible.builtin.include_tasks: observe-writer.yml
-
-- name: Inspect persisted Wolf configuration ownership
-  ansible.builtin.stat:
-    path: "{{ wolf_security_config_path }}"
-    follow: false
-    get_checksum: false
-  register: wolf_security_config_metadata
-  no_log: true
-
-- name: Require the observed private application-owned configuration
-  ansible.builtin.assert:
-    that:
-      - wolf_security_config_metadata.stat.isreg
-      - not wolf_security_config_metadata.stat.islnk
-      - wolf_security_config_metadata.stat.uid == 1000
-      - wolf_security_config_metadata.stat.gid == 1000
-      - wolf_security_config_metadata.stat.mode == '0600'
-      - wolf_security_config_metadata.stat.nlink == 1
-    fail_msg: Inspect unexpected Wolf configuration metadata before changing images.
-
-- name: Preview only native image-field replacements before any live change
-  ansible.builtin.import_tasks: assignments.yml
-  vars:
-    wolf_security_assignment_check: true
-
-- name: Converge the separately owned protocol-port firewall after configuration admission
+- name: Converge the scoped Wolf protocol-port firewall
   ansible.builtin.include_tasks: firewall.yml
-
-# include_tasks evaluates this condition once, not on every replacement and
-# restart task. A current first pin cannot cancel later pins or writer restart.
-- name: Converge admitted image changes through verified writer restart
-  ansible.builtin.include_tasks: image-pins.yml
-  when:
-    - not ansible_check_mode
-    - wolf_security_assignments.changed | bool # noqa: no-handler - synchronous admitted lifecycle

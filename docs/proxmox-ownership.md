@@ -103,13 +103,6 @@ new credential or persistent controller artifact is required. Qualify the real
 native uploader after the separately approved replacement plan; a mock test or
 API-only import does not prove SSH upload behavior.
 
-The provider checks file presence and its local source, not remote contents.
-Use `ansible/playbooks/observe-proxmox-cloud-init.yml` to verify regular root-owned
-mode-0644 files and exact SHA-256 readback independently. This playbook never
-uploads or repairs. A mismatch is a refusal to investigate. For an intentional
-Git content change, inspect the current protected before-image and explicitly
-review that mismatch as part of the whole replacement plan; do not add a standing
-observer bypass. Require matching observation after apply before completion.
 
 ## Independent access ownership
 
@@ -192,6 +185,5 @@ CI validates all roots with the native provider.
 `tofu -chdir=infrastructure/tofu/<root> test` runs native mock-provider behavior tests directly
 against each root. It covers disk
 identities/indexes, storage references, management networking, snippet content/references, node-scoped privileges and
-independent credential admission. `ansible/tests/proxmox-cloud-init.yml` tests native hash/metadata refusal;
-policy tests cover identity-root isolation and exact snippet-replacement approval.
+independent credential admission.
 These tests do not establish live adoption or grant permission to apply.

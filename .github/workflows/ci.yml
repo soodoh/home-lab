@@ -167,21 +167,11 @@ jobs:
             cmp "$work/lock-before" "$work/lock-after"
           done
 
-      - name: Test native Proxmox cloud-init observations
-        env:
-          ANSIBLE_CONFIG: ansible/ansible.cfg
-        run: |
-          ansible-playbook -i 'localhost,' -c local \
-            ansible/tests/proxmox-cloud-init.yml -e ansible_become=false
-
       - name: Compile retained Python helpers
         run: python -m compileall -q scripts infrastructure ansible/roles
 
       - name: Validate Authentik foundation inventory
         run: python scripts/controller/test-authentik-tofu-foundation.py
-
-      - name: Validate Terragrunt orchestration
-        run: python scripts/controller/test-terragrunt.py
 
       - name: Syntax-check retained playbooks
         env:
@@ -277,26 +267,9 @@ jobs:
 
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
-        with:
-          fixtures: 'true'
-
-      - name: Install application fixture system tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes ffmpeg rsync nftables iproute2
 
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
-
-      - name: Test native Wolf security behavior
-        env:
-          ANSIBLE_CONFIG: ansible/ansible.cfg
-        run: |
-          ansible-playbook -i 'localhost,' -c local \
-            ansible/tests/wolf-admission.yml -e ansible_become=false
-          ansible-playbook -i 'docker-host,' -c local \
-            ansible/tests/wolf-image-pins.yml -e ansible_become=false
-          ansible-playbook -i 'localhost,' -c local ansible/tests/wolf-firewall.yml
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.

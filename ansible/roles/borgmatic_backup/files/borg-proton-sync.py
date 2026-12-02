@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
 import signal
@@ -19,10 +18,10 @@ class SyncError(RuntimeError):
     """Fixed-reason failure that never prints credentials or private paths."""
 
 
-def _atomic_json(path: Path, payload: dict[str, Any], mode: int = 0o644) -> None:
+def _write_stamp(path: Path, mode: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    raw = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    raw = datetime.now(timezone.utc).isoformat() + "\n"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -44,26 +43,18 @@ def _require_verified_local_repo(
     source_repo: Path,
     last_success_path: Path,
     max_local_age_hours: float,
-) -> dict[str, Any]:
+) -> None:
     config_file = source_repo / "config"
     if not config_file.is_file() or config_file.stat().st_size == 0:
         raise SyncError("local_borg_repo_unmounted_or_uninitialized")
     if not last_success_path.is_file():
         raise SyncError("local_borgmatic_success_missing")
     try:
-        stamp = json.loads(last_success_path.read_text(encoding="utf-8"))
-        completed_at = datetime.fromisoformat(stamp["completed_at"])
-        if completed_at.tzinfo is None:
-            completed_at = completed_at.replace(tzinfo=timezone.utc)
-        if stamp.get("status") != "ok":
-            raise ValueError("status_not_ok")
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        age_hours = (time.time() - last_success_path.stat().st_mtime) / 3600.0
+    except OSError as error:
         raise SyncError("local_borgmatic_success_invalid") from error
-
-    age_hours = (datetime.now(timezone.utc) - completed_at).total_seconds() / 3600.0
     if age_hours < -0.5 or age_hours > max_local_age_hours:
         raise SyncError("local_borgmatic_success_stale")
-    return stamp
 
 
 def _rclone_env(rclone_config: Path) -> dict[str, str]:
@@ -187,7 +178,7 @@ def _run_rclone(
 
 
 def run_sync(args: argparse.Namespace) -> None:
-    stamp = _require_verified_local_repo(
+    _require_verified_local_repo(
         args.source_repo,
         args.last_success_path,
         args.max_local_age_hours,
@@ -235,16 +226,7 @@ def run_sync(args: argparse.Namespace) -> None:
         max_stalls=args.max_stalls,
     )
 
-    _atomic_json(
-        args.last_sync_path,
-        {
-            "mode": "sync",
-            "status": "ok",
-            "synced_at": datetime.now(timezone.utc).isoformat(),
-            "local_completed_at": stamp["completed_at"],
-        },
-        mode=0o644,
-    )
+    _write_stamp(args.last_sync_path, mode=0o644)
     print("borg_proton_sync=ok mode=sync")
 
 

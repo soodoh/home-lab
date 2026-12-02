@@ -67,22 +67,12 @@
         tasks_from: observe
       tags: [backups]
 
-- name: Observe Proxmox host services, hardware, packages, and cloud-init
+- name: Observe Proxmox host services and ZFS storage health
   hosts: proxmox
   gather_facts: false
   any_errors_fatal: true
   tasks:
-    - name: Observe Proxmox services and hardware topology
+    - name: Observe Proxmox services and ZFS pool
       ansible.builtin.import_role:
         name: proxmox_observe
       tags: [proxmox]
-
-    - name: Observe installed Proxmox packages
-      ansible.builtin.import_role:
-        name: proxmox_package_observe
-      tags: [proxmox-packages]
-
-    - name: Verify provider-owned Proxmox cloud-init snippets
-      ansible.builtin.import_role:
-        name: proxmox_cloud_init_observe
-      tags: [proxmox-cloud-init]
