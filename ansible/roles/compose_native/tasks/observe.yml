@@ -315,14 +315,62 @@
   register: compose_native_active_preview
   check_mode: true
   no_log: true
+  when: compose_native_observed_dir == compose_native_current_dir
 
-- name: Require the active Compose model to be converged
+- name: Require the active native Compose model to be converged
   ansible.builtin.assert:
     that:
       - not compose_native_active_preview.changed
       - compose_native_active_preview.containers | length == compose_native_declared_services.stdout_lines | length
     fail_msg: Live Compose state differs from the active model.
   no_log: true
+  when: compose_native_observed_dir == compose_native_current_dir
+
+- name: Preview Komodo-managed Compose convergence using Periphery's Compose CLI
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - --workdir
+      - "{{ compose_native_observed_dir }}"
+      - komodo-periphery
+      - docker
+      - compose
+      - --progress
+      - plain
+      - --project-name
+      - "{{ compose_native_project_name }}"
+      - --env-file
+      - "{{ compose_native_runtime_env_path }}"
+      - --file
+      - "{{ compose_native_observed_dir }}/docker-compose.yml"
+      - --dry-run
+      - up
+      - --detach
+      - --pull
+      - never
+      - --no-build
+      - --remove-orphans
+  become: true
+  register: compose_native_komodo_preview
+  changed_when: false
+  check_mode: false
+  no_log: true
+  when: compose_native_observed_dir != compose_native_current_dir
+
+- name: Require the active Komodo-managed Compose model to be converged
+  ansible.builtin.assert:
+    that:
+      - compose_native_komodo_preview_lines | length > 0
+      - compose_native_komodo_preview_lines | reject('match', '^(Container \\S+ (Running|Waiting|Healthy)|Network \\S+ Exists|Volume \\S+ Exists)$') | list | length == 0
+      - compose_native_komodo_preview_lines | select('match', '^Container \\S+ Running$') | list | length == compose_native_declared_services.stdout_lines | length
+    fail_msg: Live Komodo-managed Compose state differs from the active model.
+  vars:
+    compose_native_komodo_preview_lines: >-
+      {{ (compose_native_komodo_preview.stdout_lines + compose_native_komodo_preview.stderr_lines)
+         | map('trim') | reject('equalto', '') | list }}
+  no_log: true
+  when: compose_native_observed_dir != compose_native_current_dir
 
 - name: Publish the bounded Compose observation
   ansible.builtin.debug:
