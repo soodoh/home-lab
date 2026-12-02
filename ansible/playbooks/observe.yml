@@ -2,6 +2,7 @@
 - name: Observe hosts through native Ansible without changing configuration
   hosts: home_lab
   gather_facts: false
+  tags: [hosts]
   tasks:
     - name: Gather selected operating system facts without environment variables
       ansible.builtin.setup:
@@ -47,3 +48,55 @@
                  'home-lab-borg-proton-sync.service',
                  'proxmox-firewall.service', 'pve-firewall.service'
                ]) | items2dict }}
+
+- name: Observe Docker host Compose and backup state
+  hosts: docker-host
+  gather_facts: true
+  gather_subset: ["!all", min]
+  any_errors_fatal: true
+  tasks:
+    - name: Observe active Compose readiness
+      ansible.builtin.import_role:
+        name: compose_native
+        tasks_from: observe
+      tags: [compose]
+
+    - name: Observe Borgmatic and Proton mirror freshness
+      ansible.builtin.import_role:
+        name: borgmatic_backup
+        tasks_from: observe
+      tags: [backups]
+
+- name: Observe Proxmox host services, hardware, packages, and cloud-init
+  hosts: proxmox
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Observe Proxmox services and hardware topology
+      ansible.builtin.import_role:
+        name: proxmox_observe
+      tags: [proxmox]
+
+    - name: Observe installed Proxmox packages
+      ansible.builtin.import_role:
+        name: proxmox_package_observe
+      tags: [proxmox-packages]
+
+    - name: Verify provider-owned Proxmox cloud-init snippets
+      ansible.builtin.import_role:
+        name: proxmox_cloud_init_observe
+      tags: [proxmox-cloud-init]
+
+- name: Observe Omada mail without changing settings or sending email
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  tags: [omada-mail, never]
+  tasks:
+    - name: Compare SMTP and required account recipients using the plan identity
+      ansible.builtin.import_role:
+        name: omada_mail
+      vars:
+        omada_mail_observe_only: true
+      check_mode: true

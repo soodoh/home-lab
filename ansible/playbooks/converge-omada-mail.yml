@@ -1,10 +1,4 @@
 ---
-- name: Observe current host state before changing Omada mail
-  ansible.builtin.import_playbook: observe-hosts.yml
-
-- name: Observe current backup admission before changing Omada mail
-  ansible.builtin.import_playbook: observe-backups.yml
-
 - name: Converge Omada SMTP with account-recipient admission
   hosts: docker-host
   gather_facts: true
@@ -16,6 +10,11 @@
         that: omada_mail_apply_confirmed | default(false) | bool
         fail_msg: Live mail convergence requires omada_mail_apply_confirmed=true.
       when: not ansible_check_mode
+
+    - name: Observe Borgmatic backup freshness before changing Omada mail
+      ansible.builtin.import_role:
+        name: borgmatic_backup
+        tasks_from: observe
 
     - name: Observe active Compose state before converging Omada mail
       ansible.builtin.import_role:

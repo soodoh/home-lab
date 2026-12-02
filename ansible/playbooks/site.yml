@@ -11,17 +11,20 @@
           ansible.builtin.include_role:
             name: compose_native
             tasks_from: stage-source
+          tags: [compose]
 
         - name: Observe active Compose state before convergence
           ansible.builtin.import_role:
             name: compose_native
             tasks_from: observe
+          tags: [compose]
 
         - name: Establish fresh Borgmatic backup before full site convergence
           ansible.builtin.import_role:
             name: borgmatic_backup
             tasks_from: fresh
           when: not ansible_check_mode
+          tags: [compose]
 
         - name: Verify Borgmatic backup freshness before site convergence
           ansible.builtin.import_role:
@@ -30,14 +33,17 @@
           vars:
             borgmatic_backup_observe_admission: strict
           when: not ansible_check_mode
+          tags: [compose]
 
         - name: Converge host locale support for SSH clients
           ansible.builtin.import_role:
             name: host_locales
+          tags: [locales]
 
         - name: Converge Tailscale deployment SSH access
           ansible.builtin.import_role:
             name: tailscale_deploy_access
+          tags: [tailscale]
 
         - name: Observe the Docker host Tailscale identity for private ingress
           ansible.builtin.command:
@@ -187,18 +193,22 @@
         - name: Converge Borgmatic packages, config, helpers, and systemd timers
           ansible.builtin.import_role:
             name: borgmatic_backup
+          tags: [backups]
 
         - name: Converge Wolf protocol-port admission and spawned image pins
           ansible.builtin.import_role:
             name: wolf_security
+          tags: [wolf]
 
         - name: Converge native Docker maintenance
           ansible.builtin.import_role:
             name: docker_maintenance
+          tags: [docker-maintenance]
 
         - name: Converge Prowlarr MyAnonamouse session keepalive
           ansible.builtin.import_role:
             name: prowlarr_mam_keepalive
+          tags: [prowlarr-keepalive]
 
         - name: Reconcile the complete committed Compose project
           ansible.builtin.import_role:
@@ -206,17 +216,25 @@
             tasks_from: deploy
           vars:
             compose_native_apply_confirmed: true
+          tags: [compose]
+
+        - name: Sync Shelfmark settings directly when targeted via tag
+          ansible.builtin.import_role:
+            name: shelfmark
+          tags: [shelfmark, never]
       always:
         - name: Clean up any staged controller archive after site convergence
           ansible.builtin.include_role:
             name: compose_native
             tasks_from: cleanup-staged-source
+          tags: [compose]
 
 - name: Verify the converged native Docker host state
   hosts: docker-host
   gather_facts: true
   gather_subset: ["!all", min]
   any_errors_fatal: true
+  tags: [verify]
   tasks:
     - name: Observe final Compose state
       ansible.builtin.import_role:
@@ -262,3 +280,24 @@
       register: cli_proxy_ui_health
       until: cli_proxy_ui_health.rc == 0
       when: not ansible_check_mode
+
+- name: Converge targeted Proxmox host configuration when selected via tags
+  hosts: proxmox
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Converge Tailscale deployment SSH access on Proxmox
+      ansible.builtin.import_role:
+        name: tailscale_deploy_access
+      tags: [proxmox-tailscale, never]
+
+    - name: Converge Proxmox APT repositories and chrony
+      ansible.builtin.import_role:
+        name: proxmox_maintenance
+      tags: [proxmox-maintenance, never]
+
+    - name: Persist motherboard SATA link-power udev policy on Proxmox
+      ansible.builtin.import_role:
+        name: proxmox_sata_power
+      tags: [proxmox-sata-power, never]

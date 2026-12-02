@@ -2,17 +2,3 @@
 proxmox_observe_node: proxmox
 proxmox_observe_pool: storage
 proxmox_observe_expected_mirror_count: 6
-
-proxmox_observe_absent_authorized_key_paths:
-  - /etc/pve/priv/authorized_keys2
-  - /root/.ssh/authorized_keys2
-  - /home/ansible-deploy/.ssh/authorized_keys
-  - /home/ansible-deploy/.ssh/authorized_keys2
-  - /home/ansible-plan/.ssh/authorized_keys
-  - /home/ansible-plan/.ssh/authorized_keys2
-  - /home/proxmox/.ssh/authorized_keys
-  - /home/proxmox/.ssh/authorized_keys2
-  - /home/tofu-apply/.ssh/authorized_keys
-  - /home/tofu-apply/.ssh/authorized_keys2
-  - /home/tofu-plan/.ssh/authorized_keys
-  - /home/tofu-plan/.ssh/authorized_keys2
