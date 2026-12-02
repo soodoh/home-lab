@@ -5,181 +5,110 @@
       - compose_native_expected_service_count | int > 0
       - compose_native_source_paths | length > 0
       - compose_native_change_class in ['routine', 'data']
-      - compose_native_source_paths | unique | length == compose_native_source_paths | length
       - ansible_check_mode or compose_native_apply_confirmed | bool
       - ansible_check_mode or compose_native_sops_age_keyfile | length > 0
-      - >-
-        compose_native_staged_archive_path | default('') | length == 0 or
-        compose_native_staged_archive_sha256 | default('') is match('^[0-9a-f]{64}$')
-    fail_msg: Compose deployment requires explicit apply confirmation, a nonempty source set, and a valid digest for any pre-staged archive.
+    fail_msg: Compose deployment requires explicit apply confirmation and SOPS_AGE_KEY_FILE.
 
-- name: Stage, preflight, and converge committed Compose source
+- name: Inspect tracked controller checkout state
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/git
+      - --no-optional-locks
+      - status
+      - --porcelain=v1
+      - --untracked-files=no
+    chdir: "{{ compose_native_controller_root }}"
+  delegate_to: localhost
+  become: false
+  register: compose_native_controller_status
+  changed_when: false
+  check_mode: false
+
+- name: Require deployment from committed controller source
+  ansible.builtin.assert:
+    that:
+      - compose_native_controller_status.stdout == ''
+    fail_msg: Commit or discard tracked controller changes before deploying Compose.
+
+- name: Preflight BookOrbit's scoped controller key before any runtime publication
+  ansible.builtin.include_role:
+    name: bookorbit
+    tasks_from: preflight
+  vars:
+    bookorbit_controller_root: "{{ compose_native_controller_root }}"
+  when: lookup('ansible.builtin.fileglob', compose_native_controller_root ~ '/services/bookorbit.yml') | length > 0
+
+- name: Report the check-mode boundary
+  ansible.builtin.debug:
+    msg: Check mode validates the active Compose model; apply syncs committed Git source and converges it natively.
+  when: ansible_check_mode
+
+- name: Sync committed Compose source and converge
+  when: not ansible_check_mode
   block:
-    - name: Stage the committed Compose source when not pre-staged before ownership
-      ansible.builtin.include_tasks: stage-source.yml
-      when:
-        - not (compose_native_source_staged | default(false) | bool)
-        - compose_native_staged_archive_path | default('') | length == 0
+    - name: Create stable Compose directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      become: true
+      loop:
+        - {path: "{{ compose_native_deployment_root }}", mode: "0755"}
+        - {path: /etc/docker-compose, mode: "0700"}
+        - {path: "{{ compose_native_credentials_dir }}", mode: "0700"}
 
-    - name: Preflight BookOrbit's scoped controller key before any runtime publication
-      ansible.builtin.include_role:
-        name: bookorbit
-        tasks_from: preflight
-      vars:
-        bookorbit_controller_root: "{{ compose_native_controller_root }}"
-      when:
-        - not (compose_native_automated | bool)
-        - lookup('ansible.builtin.fileglob', compose_native_controller_root ~ '/services/bookorbit.yml') | length > 0
+    - name: Create a temporary archive of committed Compose source on controller
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .tar
+      delegate_to: localhost
+      become: false
+      register: compose_native_controller_archive
 
-    - name: Report the check-mode boundary
-      ansible.builtin.debug:
-        msg: Check mode validates the active Compose model; apply archives committed Git source and converges it natively.
-      when: ansible_check_mode
+    - name: Archive committed Compose source deterministically
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/git', '--no-optional-locks', 'archive', '--format=tar',
+              '--output=' ~ compose_native_controller_archive.path,
+              'HEAD^{tree}', '--'] + compose_native_source_paths }}
+        chdir: "{{ compose_native_controller_root }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
 
-    - name: Archive and converge committed Compose source
-      when: not ansible_check_mode
-      block:
-        - name: Inspect the controller age identity
-          ansible.builtin.stat:
-            path: "{{ compose_native_sops_age_keyfile }}"
-            follow: false
-            get_checksum: false
-            get_mime: false
-          delegate_to: localhost
-          become: false
-          register: compose_native_controller_age_identity
-          no_log: true
+    - name: Create an incoming Compose source directory on target host
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ compose_native_deployment_root }}"
+        prefix: .incoming-
+      become: true
+      register: compose_native_incoming_source
 
-        - name: Require a protected controller age identity
-          ansible.builtin.assert:
-            that:
-              - compose_native_controller_age_identity.stat.isreg | default(false)
-              - not (compose_native_controller_age_identity.stat.islnk | default(false))
-              - compose_native_controller_age_identity.stat.mode in ['0400', '0600']
-            fail_msg: SOPS deployment requires a protected controller age identity.
-          no_log: true
+    - name: Extract committed Compose source on target host
+      ansible.builtin.unarchive:
+        src: "{{ compose_native_controller_archive.path }}"
+        dest: "{{ compose_native_incoming_source.path }}"
+        owner: root
+        group: root
+        mode: u=rwX,go=rX
+      become: true
 
-        - name: Create stable Compose directories
-          ansible.builtin.file:
-            path: "{{ item.path }}"
-            state: directory
-            owner: root
-            group: root
-            mode: "{{ item.mode }}"
-          become: true
-          loop:
-            - {path: "{{ compose_native_deployment_root }}", mode: "0755"}
-            - {path: /etc/docker-compose, mode: "0700"}
-            - {path: "{{ compose_native_credentials_dir }}", mode: "0700"}
-            - {path: /var/lib/docker-compose, mode: "0711"}
-
-        - name: Transfer the committed source archive
-          ansible.builtin.copy:
-            src: "{{ compose_native_staged_archive_path }}"
-            dest: "{{ compose_native_source_candidate_path }}"
-            owner: root
-            group: root
-            mode: "0600"
-          become: true
-
-        - name: Inspect active and candidate source archives
-          ansible.builtin.stat:
-            path: "{{ item }}"
-            follow: false
-            checksum_algorithm: sha256
-            get_mime: false
-          become: true
-          register: compose_native_source_archives
-          loop:
-            - "{{ compose_native_source_archive_path }}"
-            - "{{ compose_native_source_candidate_path }}"
-
-        - name: Require the transferred candidate archive to match the staged digest
-          ansible.builtin.assert:
-            that:
-              - compose_native_source_archives.results[1].stat.checksum == compose_native_staged_archive_sha256
-            fail_msg: Candidate source archive digest changed between staging and convergence.
-
-        - name: Determine whether committed Compose source changed
-          ansible.builtin.set_fact:
-            compose_native_source_changed: >-
-              {{ not (compose_native_source_archives.results[0].stat.exists | default(false)) or
-                 compose_native_source_archives.results[0].stat.checksum !=
-                 compose_native_source_archives.results[1].stat.checksum }}
-
-        - name: Re-verify routine admission against the active archive under ownership
-          ansible.builtin.script:
-            cmd: >-
-              {{ compose_native_implementation_root }}/scripts/compose-upgrade-admission.py
-              --active-archive {{ compose_native_source_archive_path | quote }}
-              --candidate-archive {{ compose_native_source_candidate_path | quote }}
-            executable: /usr/bin/python3
-          become: true
-          changed_when: false
-          when: compose_native_automated | bool
-
-        - name: Prepare changed source without publishing it
-          when: compose_native_source_changed | bool
-          block:
-            - name: Create an incoming Compose source directory
-              ansible.builtin.tempfile:
-                state: directory
-                path: "{{ compose_native_deployment_root }}"
-                prefix: .incoming-
-              become: true
-              register: compose_native_incoming_source
-
-            - name: Set the incoming Compose source directory identity
-              ansible.builtin.file:
-                path: "{{ compose_native_incoming_source.path }}"
-                state: directory
-                owner: root
-                group: root
-                mode: "0755"
-              become: true
-
-            - name: Extract committed Compose source
-              ansible.builtin.unarchive:
-                src: "{{ compose_native_source_candidate_path }}"
-                dest: "{{ compose_native_incoming_source.path }}"
-                remote_src: true
-                owner: root
-                group: root
-                # Git tar archives default to group-writable source permissions.
-                # Preserve executable bits, but grant writes only to root.
-                mode: u=rwX,go=rX
-              become: true
-
-        - name: Pre-pull candidate digest-pinned images without changing running services
-          community.docker.docker_compose_v2_pull:
-            project_src: "{{ compose_native_incoming_source.path if compose_native_source_changed | bool else compose_native_current_dir }}"
-            project_name: "{{ compose_native_project_name }}"
-            files: "{{ compose_native_files }}"
-            env_files:
-              - "{{ compose_native_runtime_env_path }}"
-            ignore_buildable: true
-            policy: missing
-          register: compose_native_candidate_pull
-          until: compose_native_candidate_pull is succeeded
-          retries: 3
-          delay: 10
-          become: true
-          environment:
-            HOME: "{{ compose_native_home }}"
-          no_log: true
-          when: compose_native_automated | bool
-
-        - name: Publish and converge admitted source
-          ansible.builtin.include_tasks: converge.yml
+    - name: Publish and converge admitted source
+      ansible.builtin.include_tasks: converge.yml
   always:
-    - name: Clean up any staged controller archive after convergence
-      ansible.builtin.include_tasks: cleanup-staged-source.yml
+    - name: Remove temporary controller archive
+      ansible.builtin.file:
+        path: "{{ compose_native_controller_archive.path | default('/nonexistent-compose-archive') }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      when: compose_native_controller_archive.path | default('') | length > 0
 
-    - name: Remove an unpublished incoming source directory
+    - name: Remove temporary incoming source directory
       ansible.builtin.file:
         path: "{{ compose_native_incoming_source.path | default('/nonexistent-compose-incoming') }}"
         state: absent
       become: true
-      when:
-        - not ansible_check_mode
-        - compose_native_incoming_source.path | default('') | length > 0
+      when: compose_native_incoming_source.path | default('') | length > 0

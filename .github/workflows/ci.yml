@@ -79,9 +79,6 @@ jobs:
           npm exec --cache "$work/npm-cache" --yes --package "renovate@$RENOVATE_VERSION" -- \
             renovate-config-validator --strict renovate.json
 
-      - name: Validate pure routine Compose admission on source Python
-        run: python scripts/test-compose-upgrade-admission.py
-
       - name: Validate backup and recovery behavior
         run: |
           python scripts/test-borgmatic-backup.py
@@ -95,7 +92,7 @@ jobs:
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
-          ansible-lint ansible/playbooks ansible/roles ansible/tests/controller-sops.yml
+          ansible-lint ansible/playbooks ansible/roles
           yamllint . --no-warnings
           udevadm verify ansible/roles/proxmox_sata_power/files/*.rules
           git ls-files -z | python -c '
@@ -107,6 +104,8 @@ jobs:
                   sys.stdout.buffer.write(name + b"\0")
           ' | xargs -0 shellcheck
           docker compose config --no-env-resolution --no-interpolate --quiet
+          docker compose -f komodo/compose.yml config --no-env-resolution --no-interpolate --quiet
+          python -c 'import tomllib, pathlib; tomllib.loads(pathlib.Path("komodo/resources.toml").read_text())'
           tofu fmt -check -recursive
           terragrunt hcl fmt --check --working-dir infrastructure/tofu
           SOPS_AGE_KEY_FILE="" terragrunt hcl validate --working-dir infrastructure/tofu
@@ -217,26 +216,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes age rsync
 
-      - name: Test source selection, admission and registry failure isolation
-        run: |
-          python scripts/test-compose-upgrade-admission.py
-          python scripts/test-compose-source-selection.py
-          python scripts/test-compose-image-pull.py
-          python scripts/test-borgmatic-backup.py
-
-      - name: Test native scheduled execution in disposable Linux
-        run: |
-          sudo env HOME_LAB_SYSTEMD_TEST_DISPOSABLE=true "$(command -v python)" scripts/test-compose-schedule-systemd.py
-
-      - name: Test the real pinned SOPS release and candidate collection with synthetic secrets
-        env:
-          ANSIBLE_CONFIG: ansible/ansible.cfg
-        # Run the controller as root too: the lookup must read its private fixture files.
-        run: |
-          sudo env ANSIBLE_CONFIG="$ANSIBLE_CONFIG" PATH="$PATH" \
-            ANSIBLE_COLLECTIONS_PATH="$HOME/.ansible/collections" \
-            "$(command -v ansible-playbook)" -i 'localhost,' -c local ansible/tests/controller-sops.yml \
-            -e "ansible_python_interpreter=$(command -v python)"
+      - name: Test Borgmatic backup helpers on the production Python line
+        run: python scripts/test-borgmatic-backup.py
 
       - name: Test credential delivery once on the production Python line
         run: python scripts/controller/test-compose-credential-files.py --durations=0

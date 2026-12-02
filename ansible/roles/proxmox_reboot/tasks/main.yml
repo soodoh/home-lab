@@ -68,7 +68,6 @@
     - home-lab-borgmatic-daily.service
     - home-lab-borg-proton-sync.service
     - home-lab-borg-proton-check.service
-    - home-lab-compose-routine.service
   register: proxmox_reboot_backup_units
   changed_when: false
   failed_when: false
