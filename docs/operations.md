@@ -795,11 +795,7 @@ repository's Allow auto-merge setting and strict required-check rules enabled;
 Renovate configuration alone does not enforce those platform gates. Komodo's
 `morning-compose-deploy` procedure deploys `main` daily at 06:00 Pacific; a push
 does not trigger deployment immediately, and manual deploys remain available in
-the Komodo UI. Registry age checks are
-best-effort: Docker Hub supports them, whereas GHCR and other registries
-without timestamps do not. The explicit
-`timestamp-optional` setting avoids indefinitely blocking those updates; it does
-**not** provide a three-day cooldown there.
+the Komodo UI.
 
 The 05:00 host-local Pacific Borgmatic timer runs backups independently of
 Compose deployments. Komodo's `morning-compose-deploy` procedure runs daily at

@@ -34,8 +34,6 @@
       ],
       "pinDigests": true,
       "groupName": null,
-      "minimumReleaseAge": "3 days",
-      "minimumReleaseAgeBehaviour": "timestamp-optional",
       "labels": ["compose-manual"],
       "automerge": false
     },
