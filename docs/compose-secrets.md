@@ -122,7 +122,10 @@ instance configuration. URLs remain environmental configuration. The container
 runs as `1000:1000`. [R1, R2]
 
 Ansible renders one read-only secrets YAML file from those same production SOPS
-keys; do not introduce a second credential authority or an environment adapter.
+keys, plus `/etc/docker-compose/credentials/recyclarr-api-key` (`RECYCLARR_API_KEY`
+via native `RECYCLARR_API_KEY_FILE=/run/secrets/recyclarr_api_key`) for Recyclarr
+v9's persistent server; do not introduce a second credential authority or an
+environment adapter.
 
 ## Openfit runtime delivery and obsolete input
 
