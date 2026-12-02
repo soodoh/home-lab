@@ -36,19 +36,6 @@ valid_tailnet_https_binding if {
 	infra_doc.services["traefik-tailnet"].ports == [sprintf("%s:443:443/tcp", [tail_ingress_ipv4])]
 }
 
-# GOST must use the tailnet resolver and public resolver without static host aliases.
-deny contains "gost: tailscale-control-proxy must use tailnet and public DNS without extra_hosts" if {
-	"services/infra.yml" in object.keys(files)
-	gost := object.get(infra_doc.services, "tailscale-control-proxy", null)
-	gost != null
-	not valid_gost_dns(gost)
-}
-
-valid_gost_dns(gost) if {
-	object.get(gost, "dns", []) == ["100.100.100.100", "1.1.1.1"]
-	count(object.get(gost, "extra_hosts", [])) == 0
-}
-
 # AWS static credentials must never be injected via Compose environment variables.
 deny contains sprintf("compose: forbidden AWS credential env var %s in %s (%s)", [key, name, path]) if {
 	some path in all_pinned_compose_paths

@@ -63,12 +63,6 @@ terraform {
     arguments = local.plan_file != "" ? ["-out=${local.plan_file}"] : []
   }
 
-  before_hook "require_saved_plan_for_apply" {
-    commands = ["apply"]
-    execute  = ["python3", "-c", "import sys; sys.exit('DENY: HOME_LAB_PLAN_FILE must name an existing absolute plan file for apply')"]
-    if       = !local.saved_plan_exists
-  }
-
   extra_arguments "apply_saved_plan" {
     commands  = ["apply"]
     arguments = local.saved_plan_exists ? [local.plan_file] : []

@@ -227,35 +227,18 @@ reduce exposure, not that authority. GPU sharing remains unchanged. Steam's
 application-specific capabilities and seccomp/AppArmor exceptions are not removed
 without a qualified gaming test.
 
-[`security.json`](../services/data/wolf/security.json) owns spawned image
-references and the six streaming/control ports. Native Ansible owns only the
-`inet home_lab_wolf` nftables table, its systemd unit and persisted TOML `image`
-assignments. Never flush Docker/Tailscale rules or enable the packaged general
-`nftables.service` with its default flush-ruleset configuration. The scoped unit
-is required before Docker starts on subsequent boots; stopping it leaves its
-rules in place. Its earlier INPUT hook allows loopback, `192.168.0.0/24` on
-`ens18`, and Tailscale ingress. Tailscale separately admits those ports only for
-owner devices, not CI or administrator-only identities. IPv6 LAN streaming is
-not admitted. Shared mDNS port 5353 is unchanged and is not granted over tailnet;
-this policy does not hide LAN discovery or authenticate a backend.
-
-Other app definitions, paired clients, certificates and profile data remain
-Wolf-owned and backed up. The native API supports append/remove, not image-only
-updates. Convergence requires no active sessions or lobbies and admits the
-observed private configuration (UID/GID 1000, mode 0600) before firewall writes.
-It stops only Wolf, retains a protected complete configuration before-image,
-changes only the declared image fields, preserves application ownership and
-checks the complete changed settings again after healthy startup. Unknown, duplicated
-or retargeted images refuse admission. It does not launch Steam or an emulator
-or prove first-use application compatibility. The
-[automatic upgrade policy](operations.md#automatic-compose-updates) admits
-digest-only updates for the existing Wolf server `stable`, Wolf UI `main`, and
-Steam/ES-DE `edge` channels, accepting their unclassified breaking-change risk as
-routine. Scheduled Compose convergence uses the shared image-only role before
-accepting source; it never changes firewall rules. Already-current assignments do
-not require idle sessions or a restart. Changed assignments retain the same idle,
-ownership, stopped-writer and before-image safeguards. Tag/repository changes,
-image-set changes and firewall settings still require separate review.
+[`security.json`](../services/data/wolf/security.json) owns the six
+streaming/control ports and interface/subnet policy. Native Ansible owns only
+the `inet home_lab_wolf` nftables table and its systemd unit. Never flush
+Docker/Tailscale rules or enable the packaged general `nftables.service` with
+its default flush-ruleset configuration. The scoped unit is required before
+Docker starts on subsequent boots; stopping it leaves its rules in place. Its
+earlier INPUT hook allows loopback, `192.168.0.0/24` on `ens18`, and Tailscale
+ingress. Tailscale separately admits those ports only for owner devices, not CI
+or administrator-only identities. IPv6 LAN streaming is not admitted. Shared
+mDNS port 5353 is unchanged and is not granted over tailnet; this policy does not
+hide LAN discovery or authenticate a backend. App definitions, paired clients,
+certificates and profile data remain Wolf-owned and backed up.
 
 ## OpenTofu state and plans
 

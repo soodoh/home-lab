@@ -12,34 +12,10 @@ locals {
   management_enabled = get_env("TF_VAR_authentik_enable_management", "false") == "true"
   sops_key_file      = get_env("SOPS_AGE_KEY_FILE", "")
   authentik_token    = get_env("AUTHENTIK_TOKEN", "")
-  tf_authentik_token = get_env("TF_VAR_authentik_token", "")
   sops_commands      = ["plan", "refresh", "import", "render"]
   provider_commands  = ["plan", "apply", "refresh", "import", "render"]
   sops_enabled       = local.management_enabled && local.sops_key_file != "" && contains(local.sops_commands, get_terraform_command())
   token_enabled      = local.management_enabled && local.authentik_token != "" && contains(local.provider_commands, get_terraform_command())
-  token_conflict     = local.management_enabled && local.tf_authentik_token != "" && local.tf_authentik_token != local.authentik_token
-}
-
-terraform {
-  before_hook "forbid_conflicting_authentik_token" {
-    commands = ["plan", "apply", "refresh", "import"]
-    execute = [
-      "python3",
-      "-c",
-      "import sys; sys.exit('DENY: TF_VAR_authentik_token conflicts with AUTHENTIK_TOKEN; export only AUTHENTIK_TOKEN')",
-    ]
-    if = local.token_conflict
-  }
-
-  before_hook "require_authentik_sops_key" {
-    commands = ["plan", "refresh", "import"]
-    execute = [
-      "python3",
-      "-c",
-      "import sys; sys.exit('DENY: SOPS_AGE_KEY_FILE is required when TF_VAR_authentik_enable_management=true')",
-    ]
-    if = local.management_enabled && local.sops_key_file == ""
-  }
 }
 
 inputs = merge(

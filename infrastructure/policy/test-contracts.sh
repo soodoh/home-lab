@@ -18,7 +18,6 @@ conftest test --strict --combine \
   services/data/traefik-tailnet/traefik.yml \
   services/data/traefik-tailnet/routes.yml \
   services/credentials.json \
-  services/data/wolf/security.json \
   infrastructure/tofu/authentik/desired.json \
   infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json \
   infrastructure/tofu/authentik/*.sops.json \

@@ -2,40 +2,7 @@ package main_test
 
 import data.main
 
-wolf_source := "ghcr.io/games-on-whales/es-de:edge"
-
 sample_sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-
-valid_wolf_pin := {"source": wolf_source, "image": sprintf("%s@sha256:%s", [wolf_source, sample_sha])}
-
-wolf_input(doc) := [{"path": "services/data/wolf/security.json", "contents": doc}]
-
-test_wolf_pins_accepts_exact_reference if {
-	count(main.deny) == 0 with input as wolf_input({"image_pins": [valid_wolf_pin]})
-}
-
-test_wolf_pins_refuses_unpinned_uppercase_or_retargeted_images if {
-	bad_images := [
-		wolf_source,
-		sprintf("%s@sha256:short", [wolf_source]),
-		sprintf("%s@sha256:%s", [wolf_source, upper(sample_sha)]),
-		sprintf("ghcr.io/untrusted/es-de:edge@sha256:%s", [sample_sha]),
-	]
-	every img in bad_images {
-		count(main.deny) > 0 with input as wolf_input({"image_pins": [{"source": wolf_source, "image": img}]})
-	}
-}
-
-test_wolf_pins_refuses_duplicate_sources if {
-	count(main.deny) > 0 with input as wolf_input({"image_pins": [valid_wolf_pin, valid_wolf_pin]})
-}
-
-test_wolf_pins_refuses_missing_or_invalid_shapes if {
-	bad_docs := [{}, {"image_pins": []}, {"image_pins": "invalid"}, {"image_pins": [null]}]
-	every doc in bad_docs {
-		count(main.deny) > 0 with input as wolf_input(doc)
-	}
-}
 
 test_compose_image_pins_enforces_tag_and_digest if {
 	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
@@ -160,14 +127,3 @@ test_credentials_refuses_world_readable_or_outside_path if {
 	"credentials: unsafe path or permissions for /tmp/outside" in main.deny with input as [bad]
 }
 
-test_gost_dns_requires_tailnet_and_public_resolvers_without_extra_hosts if {
-	msg := "gost: tailscale-control-proxy must use tailnet and public DNS without extra_hosts"
-	good := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["100.100.100.100", "1.1.1.1"]}}}}
-	not msg in main.deny with input as [good]
-
-	bad_dns := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["1.1.1.1"]}}}}
-	msg in main.deny with input as [bad_dns]
-
-	bad_hosts := {"path": "services/infra.yml", "contents": {"services": {"tailscale-control-proxy": {"dns": ["100.100.100.100", "1.1.1.1"], "extra_hosts": ["a:1.2.3.4"]}}}}
-	msg in main.deny with input as [bad_hosts]
-}

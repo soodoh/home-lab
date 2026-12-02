@@ -1,4 +1,4 @@
--r requirements-fixtures.txt
+-r requirements.txt
 
 ansible-lint==26.11.1
 yamllint==1.38.0

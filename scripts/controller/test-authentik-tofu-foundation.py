@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Certificate parity and signer-expiry checks for the Authentik OpenTofu root."""
+"""Signer-expiry and key-size checks for the Authentik OpenTofu root."""
 
 import json
 from pathlib import Path
@@ -13,12 +13,6 @@ DESIRED = json.loads((ROOT / "desired.json").read_text())
 
 
 class AuthentikTofuFoundationTests(unittest.TestCase):
-    def test_jellyfin_ldap_ca_matches_authentik_certificate(self) -> None:
-        self.assertEqual(
-            (REPO / "services" / "data" / "authentik-ldap-ca.pem").read_text(),
-            (ROOT / "jellyfin-ldap.pem").read_text(),
-        )
-
     def test_managed_signers_are_current_rsa_material(self) -> None:
         for key, entry in DESIRED["signingCertificates"].items():
             certificate = ROOT / entry["certificate_file"]

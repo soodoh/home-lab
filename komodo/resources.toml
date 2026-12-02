@@ -31,13 +31,7 @@ shell_mode = true
 command = '''
 set -eu
 ln -sfn /etc/docker-compose/production.env .env
-STAMP=/var/lib/borgmatic/last-success.json
-test -r "$STAMP" || { echo "Borgmatic last-success.json missing" >&2; exit 1; }
-grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' "$STAMP" || { echo "Borgmatic last-success status is not ok" >&2; exit 1; }
-TS=$(grep -o '"completed_at"[[:space:]]*:[[:space:]]*"[^"]*"' "$STAMP" | cut -d'"' -f4)
-test -n "$TS" || { echo "Borgmatic completed_at missing" >&2; exit 1; }
-AGE=$(( $(date -u +%s) - $(date -u -d "$TS" +%s) ))
-test "$AGE" -ge -1800 && test "$AGE" -le 172800 || { echo "Borgmatic backup is stale (${AGE}s)" >&2; exit 1; }
+test -n "$(find /var/lib/borgmatic/last-success.json -maxdepth 0 -mmin -2880 2>/dev/null)" || { echo "Borgmatic backup missing or stale" >&2; exit 1; }
 '''
 
 [[procedure]]

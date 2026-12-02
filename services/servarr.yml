@@ -289,6 +289,9 @@ services:
       MALLOC_ARENA_MAX: "2"
       WEB_UI_ENABLED: "false"
       AUTO_DOWNLOAD_CHAPTERS: "false"
+      BACKUP_INTERVAL: "1"
+      BACKUP_TIME: "04:00"
+      BACKUP_TTL: "7"
       FLARESOLVERR_ENABLED: "true"
       FLARESOLVERR_URL: http://127.0.0.1:8191
     volumes:

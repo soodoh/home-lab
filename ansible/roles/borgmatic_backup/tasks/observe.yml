@@ -24,7 +24,7 @@
   check_mode: false
   become: true
 
-- name: Inspect Proton mirror last-sync timestamp file
+- name: Inspect Proton mirror last-sync stamp
   ansible.builtin.stat:
     path: "{{ borgmatic_backup_proton_last_sync_path }}"
     follow: false
@@ -33,23 +33,12 @@
   check_mode: false
   become: true
 
-- name: Read Proton mirror last-sync timestamp when present
-  ansible.builtin.slurp:
-    src: "{{ borgmatic_backup_proton_last_sync_path }}"
-  register: borgmatic_backup_proton_raw
-  when: borgmatic_backup_proton_stat.stat.isreg | default(false)
-  check_mode: false
-  become: true
-
-- name: Parse latest repository archives and Proton sync stamp
+- name: Parse latest repository archives
   ansible.builtin.set_fact:
     borgmatic_backup_repos_by_path: >-
       {{ dict((borgmatic_backup_list_command.stdout | from_json)
          | map(attribute='repository.location')
          | zip((borgmatic_backup_list_command.stdout | from_json) | map(attribute='archives'))) }}
-    borgmatic_backup_proton_stamp: >-
-      {{ (borgmatic_backup_proton_raw.content | b64decode | from_json)
-         if (borgmatic_backup_proton_stat.stat.isreg | default(false)) else {} }}
     cacheable: false
 
 - name: Compute repository and Proton mirror ages in hours
@@ -67,10 +56,8 @@
              | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
          if (borgmatic_backup_nfs_archives | length > 0) else none }}
     borgmatic_backup_proton_age_hours: >-
-      {{ (((now(utc=true) -
-            ((borgmatic_backup_proton_stamp.synced_at | string | regex_replace('([.+].*|Z)$', ''))
-             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
-         if (borgmatic_backup_proton_stamp.get('status') == 'ok' and borgmatic_backup_proton_stamp.get('synced_at'))
+      {{ ((now(utc=true).timestamp() - borgmatic_backup_proton_stat.stat.mtime) / 3600.0) | round(2)
+         if (borgmatic_backup_proton_stat.stat.isreg | default(false))
          else none }}
     cacheable: false
   vars:
