@@ -279,8 +279,8 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         mariadb_dbs = cfg["mariadb_databases"]
         self.assertEqual(len(mariadb_dbs), 1)
         self.assertEqual(mariadb_dbs[0]["name"], "nextcloud")
-        self.assertEqual(mariadb_dbs[0]["password_transport"], "environment")
-        self.assertIn("nextcloud-db", mariadb_dbs[0]["mariadb_dump_command"])
+        self.assertEqual(mariadb_dbs[0]["container"], "nextcloud-db")
+        self.assertIs(mariadb_dbs[0]["tls"], False)
         self.assertEqual(len(cfg["sqlite_databases"]), 15)
         mongo_dbs = cfg["mongodb_databases"]
         self.assertEqual(len(mongo_dbs), 1)
