@@ -77,4 +77,3 @@ proxmox_maintenance_policy:
 
 proxmox_observe_node: proxmox
 proxmox_observe_pool: storage
-proxmox_observe_permitted_root_key_fingerprint: SHA256:Je+jcqxxdCTlcMc8sZToiF3oZrLIJ+N6mxNhiosUIXw

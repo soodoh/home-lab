@@ -178,11 +178,6 @@
     - src: borg-proton-sync.py
       dest: borg-proton-sync
 
-- name: Remove retired Borgmatic observer helper script
-  ansible.builtin.file:
-    path: "{{ borgmatic_backup_libexec_dir }}/borgmatic-observe"
-    state: absent
-
 - name: Check whether /etc/borgmatic already exists before rendering in check mode
   ansible.builtin.stat:
     path: /etc/borgmatic

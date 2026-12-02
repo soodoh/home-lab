@@ -1,7 +1,0 @@
----
-# Image-only deployment interface: never installs or changes the host firewall.
-# The caller holds production ownership and has admitted backup/source policy.
-- name: Converge the admitted image-only lifecycle
-  ansible.builtin.include_tasks: lifecycle.yml
-  vars:
-    wolf_security_full_convergence: false

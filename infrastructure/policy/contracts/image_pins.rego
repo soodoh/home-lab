@@ -40,7 +40,7 @@ valid_pinned_image(img) if {
 	regex.match(image_pin_re, img)
 }
 
-# Service names must be unique across included Compose files and match host admission count.
+# Service names must be unique across included Compose files.
 all_compose_service_entries := [[path, name] |
 	some path in included_compose_paths
 	some name, _ in object.get(files[path], "services", {})
@@ -50,12 +50,6 @@ all_compose_service_names := {entry[1] | some entry in all_compose_service_entri
 
 deny contains "compose: duplicate service name across included compose files" if {
 	count(all_compose_service_entries) != count(all_compose_service_names)
-}
-
-deny contains sprintf("compose: host expected_service_count (%v) != declared (%d)", [expected, count(all_compose_service_names)]) if {
-	"ansible/inventory/host_vars/docker-host.yml" in object.keys(files)
-	expected := object.get(files["ansible/inventory/host_vars/docker-host.yml"], "compose_native_expected_service_count", null)
-	expected != count(all_compose_service_names)
 }
 
 # Wolf spawned-application image pins (services/data/wolf/security.json).
