@@ -1,4 +1,3 @@
 ---
 proxmox_observe_node: proxmox
 proxmox_observe_pool: storage
-proxmox_observe_expected_mirror_count: 6

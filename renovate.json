@@ -115,7 +115,7 @@
       "description": "Group non-major CI-only Python validators without admitting shared deployment dependencies",
       "matchManagers": ["pip_requirements"],
       "matchFileNames": ["controller/requirements-ci.txt", "controller/requirements-fixtures.txt"],
-      "matchPackageNames": ["ansible-lint", "jsonschema", "yamllint", "requests"],
+      "matchPackageNames": ["ansible-lint", "yamllint", "requests"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development and CI tooling",
       "groupSlug": "development-ci-tooling",

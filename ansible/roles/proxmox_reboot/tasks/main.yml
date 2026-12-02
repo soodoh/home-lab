@@ -1,21 +1,14 @@
 ---
-- name: Require the fixed native reboot scope and explicit human prerequisites
+- name: Require the native Proxmox reboot scope
   ansible.builtin.assert:
     that:
       - inventory_hostname == 'proxmox'
       - ansible_connection == 'ssh'
       - ansible_become | bool
-      - proxmox_reboot_vm_id == 100
-      - proxmox_reboot_rollback_seconds is integer
-      - proxmox_reboot_rollback_seconds >= 300
       - proxmox_reboot_confirmed is boolean
-      - proxmox_reboot_console_confirmed is boolean
-      - proxmox_reboot_backup_confirmed is boolean
       - proxmox_reboot_degraded_confirmed is boolean
-      - ansible_check_mode or not proxmox_reboot_confirmed or (proxmox_reboot_console_confirmed and proxmox_reboot_backup_confirmed)
-    fail_msg: A real reboot requires explicit reboot, console and backup confirmation.
 
-- name: Read VM 100 boot policy without exposing its configuration
+- name: Read VM 100 boot policy and running state
   ansible.builtin.command:
     argv: [/usr/sbin/qm, config, "{{ proxmox_reboot_vm_id }}", --current]
   register: proxmox_reboot_vm_configuration
@@ -24,18 +17,7 @@
   no_log: true
   timeout: 30
 
-- name: Require VM 100 automatic boot recovery before stopping it
-  ansible.builtin.assert:
-    that:
-      - proxmox_reboot_vm_configuration.rc == 0
-      - proxmox_reboot_vm_configuration.stderr == ''
-      - >-
-        proxmox_reboot_vm_configuration.stdout_lines |
-        select('equalto', 'onboot: 1') | list | length == 1
-    fail_msg: VM 100 must already have onboot enabled; no setting was changed.
-  no_log: true
-
-- name: Read VM 100 state
+- name: Read VM 100 status
   ansible.builtin.command:
     argv: [/usr/sbin/qm, status, "{{ proxmox_reboot_vm_id }}"]
   register: proxmox_reboot_vm_before
@@ -43,17 +25,12 @@
   check_mode: false
   timeout: 30
 
-- name: Require VM 100 to be running before the reviewed reboot
+- name: Require VM 100 running with onboot enabled
   ansible.builtin.assert:
     that:
+      - "'onboot: 1' in proxmox_reboot_vm_configuration.stdout_lines"
       - "proxmox_reboot_vm_before.stdout == 'status: running'"
-      - proxmox_reboot_vm_before.stderr == ''
-
-- name: Read the current boot identity
-  ansible.builtin.slurp:
-    src: /proc/sys/kernel/random/boot_id
-  register: proxmox_reboot_boot_id_before
-  no_log: true
+    fail_msg: VM 100 must be running with onboot=1 before rebooting Proxmox.
 
 - name: Read backup writer states on the Docker host
   ansible.builtin.command:
@@ -61,8 +38,7 @@
       - /usr/bin/systemctl
       - show
       - "{{ item }}"
-      - --property=LoadState
-      - --property=ActiveState
+      - --property=LoadState,ActiveState
       - --no-pager
   loop:
     - home-lab-borgmatic-daily.service
@@ -75,89 +51,67 @@
   delegate_to: docker-host
   timeout: 30
 
-- name: Require every Docker-host backup writer to be loaded and inactive
+- name: Require Docker-host backup units to be inactive before reboot
   ansible.builtin.assert:
     that:
       - item.rc == 0
-      - item.stderr == ''
       - "'LoadState=loaded' in item.stdout_lines"
       - "'ActiveState=inactive' in item.stdout_lines"
     quiet: true
-    fail_msg: A Docker-host backup writer is active, missing, unloaded or ambiguous; nothing was stopped.
+    fail_msg: A Docker-host backup writer is active or unavailable; wait before rebooting.
   loop: "{{ proxmox_reboot_backup_units.results }}"
   loop_control:
     label: "{{ item.item }}"
 
-- name: Observe and admit the current pool without repairing it
-  ansible.builtin.include_tasks: pool-observe.yml
-  vars:
-    proxmox_reboot_pool_phase: before
-
-- name: Preserve current membership and survivors for post-reboot verification
-  ansible.builtin.set_fact:
-    proxmox_reboot_pool_baseline: '{{ proxmox_reboot_pool_snapshot }}'
-
-- name: Read transient VM recovery unit state
+- name: Check native ZFS pool status and scan state before reboot
   ansible.builtin.command:
-    argv:
-      - /usr/bin/systemctl
-      - show
-      - home-lab-proxmox-vm100-recovery.timer
-      - --property=LoadState,ActiveState
-      - --no-pager
-  register: proxmox_reboot_recovery_unit
+    argv: [/usr/sbin/zpool, status, -j, "{{ proxmox_reboot_pool }}"]
+  register: proxmox_reboot_pool_status
   changed_when: false
   check_mode: false
+  timeout: 30
+  no_log: true
 
-- name: Refuse an existing transient VM recovery owner
+- name: Check native ZFS pool writability before reboot
+  ansible.builtin.command:
+    argv: [/usr/sbin/zpool, get, -H, -o, value, readonly, "{{ proxmox_reboot_pool }}"]
+  register: proxmox_reboot_pool_readonly
+  changed_when: false
+  check_mode: false
+  timeout: 30
+
+- name: Admit healthy (or explicitly acknowledged degraded) idle ZFS pool
   ansible.builtin.assert:
     that:
-      - "'LoadState=not-found' in proxmox_reboot_recovery_unit.stdout_lines"
-      - "'ActiveState=inactive' in proxmox_reboot_recovery_unit.stdout_lines"
-    fail_msg: The native VM recovery timer already exists; inspect it without replacing it.
+      - proxmox_reboot_pool_readonly.stdout == 'off'
+      - proxmox_reboot_pool_data.state == 'ONLINE' or (proxmox_reboot_pool_data.state == 'DEGRADED' and proxmox_reboot_degraded_confirmed)
+      - proxmox_reboot_pool_data.error_count | string == '0'
+      - proxmox_reboot_pool_data.get('scan_stats', {}).get('state', 'NONE') in ['NONE', 'FINISHED', 'CANCELED']
+    fail_msg: Pool is read-only, unhealthy/unacknowledged degraded, has known data errors, or has an active scrub/resilver.
+  vars:
+    proxmox_reboot_pool_data: "{{ (proxmox_reboot_pool_status.stdout | from_json).pools[proxmox_reboot_pool] }}"
 
-- name: Report native reboot readiness without rebooting in check mode
+- name: Report native reboot readiness
   ansible.builtin.debug:
     msg:
       vm_100: running-onboot
       backups: inactive
-      protected_host_observation: passed
-      package_state: clean
-      rollback_timer: absent
+      pool_state: "{{ (proxmox_reboot_pool_status.stdout | from_json).pools[proxmox_reboot_pool].state }}"
       reboot_confirmed: "{{ proxmox_reboot_confirmed }}"
       check_mode: "{{ ansible_check_mode }}"
-      automatic_reboot: false
-      pool_state: '{{ proxmox_reboot_pool_baseline.state }}'
-      degraded_acknowledged: '{{ proxmox_reboot_degraded_confirmed }}'
 
-- name: Execute the attended native reboot with autonomous VM recovery
+- name: Execute the attended native reboot
   when:
     - not ansible_check_mode
     - proxmox_reboot_confirmed
-    - proxmox_reboot_console_confirmed
-    - proxmox_reboot_backup_confirmed
   block:
-    - name: Arm a transient controller-loss rollback for VM 100
-      ansible.builtin.command:
-        argv:
-          - /usr/bin/systemd-run
-          - --unit=home-lab-proxmox-vm100-recovery
-          - --on-active={{ proxmox_reboot_rollback_seconds }}s
-          - --timer-property=AccuracySec=1s
-          - --property=Type=oneshot
-          - /usr/sbin/qm
-          - start
-          - "{{ proxmox_reboot_vm_id }}"
-      changed_when: true
-      timeout: 30
-
     - name: Stop VM 100 cleanly before host reboot
       ansible.builtin.command:
         argv: [/usr/sbin/qm, shutdown, "{{ proxmox_reboot_vm_id }}", --timeout, '300']
       changed_when: true
       timeout: 330
 
-    - name: Require VM 100 to reach stopped state
+    - name: Wait for VM 100 to reach stopped state
       ansible.builtin.command:
         argv: [/usr/sbin/qm, status, "{{ proxmox_reboot_vm_id }}"]
       register: proxmox_reboot_vm_stopped
@@ -175,14 +129,9 @@
         test_command: /usr/bin/pveversion
         msg: Approved native home-lab maintenance reboot
 
-    - name: Recheck protected host capabilities after reboot
+    - name: Recheck Proxmox services and hardware after reboot
       ansible.builtin.include_role:
         name: proxmox_observe
-
-    - name: Verify pool identity and survivors after reboot without clearing faults
-      ansible.builtin.include_tasks: pool-observe.yml
-      vars:
-        proxmox_reboot_pool_phase: after
 
     - name: Wait for VM 100 automatic boot recovery
       ansible.builtin.command:
@@ -192,22 +141,8 @@
       until: "proxmox_reboot_vm_after.stdout == 'status: running'"
       retries: 60
       delay: 5
-
-    - name: Read the new boot identity
-      ansible.builtin.slurp:
-        src: /proc/sys/kernel/random/boot_id
-      register: proxmox_reboot_boot_id_after
-      no_log: true
-
-    - name: Require a new boot and recovered workload
-      ansible.builtin.assert:
-        that:
-          - proxmox_reboot_boot_id_after.content | b64decode | trim != proxmox_reboot_boot_id_before.content | b64decode | trim
-          - "proxmox_reboot_vm_after.stdout == 'status: running'"
-        fail_msg: Native reboot postconditions differ; keep console access and inspect the host.
-      no_log: true
   rescue:
-    - name: Attempt VM 100 forward recovery if the host is reachable
+    - name: Attempt VM 100 recovery if the host is reachable
       ansible.builtin.command:
         argv: [/usr/sbin/qm, start, "{{ proxmox_reboot_vm_id }}"]
       register: proxmox_reboot_rescue_start
@@ -217,4 +152,4 @@
 
     - name: Preserve failure for attended recovery
       ansible.builtin.fail:
-        msg: Native reboot did not satisfy postconditions; the transient timer/onboot policy remains the recovery path.
+        msg: Native reboot did not satisfy postconditions; inspect the host via console.

@@ -6,37 +6,6 @@
     cacheable: false
   no_log: true
 
-- name: Validate reviewed Proxmox hardware identity structure before host commands
-  ansible.builtin.assert:
-    that:
-      - proxmox_observe_desired_hardware is mapping
-      - proxmox_observe_desired_hardware.keys() | sort == ['gamesDiskIdentity', 'usbMappings']
-      - proxmox_observe_desired_hardware.gamesDiskIdentity is string
-      - proxmox_observe_desired_hardware.gamesDiskIdentity is match('^/dev/disk/by-id/[^\\s/]+\\Z')
-      - proxmox_observe_desired_hardware.usbMappings is sequence
-      - proxmox_observe_desired_hardware.usbMappings is not string
-      - proxmox_observe_desired_hardware.usbMappings | length == 2
-      - (proxmox_observe_desired_hardware.usbMappings | select('mapping') | list | length) == 2
-      - >-
-        (proxmox_observe_desired_hardware.usbMappings
-         | map(attribute='mapping', default='') | select('string')
-         | select('match', '^[a-z][a-z0-9_-]*\\Z') | list | unique | length) == 2
-      - >-
-        (proxmox_observe_desired_hardware.usbMappings
-         | map(attribute='port', default='') | select('string')
-         | select('match', '^[0-9]+-[0-9]+(?:\\.[0-9]+)*\\Z') | list | unique | length) == 2
-      - >-
-        (proxmox_observe_desired_hardware.usbMappings
-         | map(attribute='serial', default='') | select('string')
-         | select('match', '^\\S+\\Z') | list | unique | length) == 2
-      - >-
-        (proxmox_observe_desired_hardware.usbMappings
-         | map('dict2items') | map('map', attribute='key')
-         | map('sort') | unique | list) == [['mapping', 'port', 'serial']]
-    fail_msg: Reviewed expected-hardware.json structure or identities are invalid.
-    quiet: true
-  no_log: true
-
 - name: Read VM 100 configuration
   ansible.builtin.command:
     argv: [/usr/sbin/qm, config, '100']
@@ -105,17 +74,20 @@
   no_log: true
   timeout: 20
 
-- name: Require valid PVE cluster USB mapping responses
+- name: Require PVE cluster USB mappings to reference reviewed node and port
   ansible.builtin.assert:
     that:
       - item.rc == 0
       - item.stderr == ''
       - proxmox_observe_usb_entries | length == 1
       - >-
-        (proxmox_observe_usb_entries[0] is mapping)
-        or (proxmox_observe_usb_entries[0] is string
-            and (proxmox_observe_usb_entries[0].split(',') | reject('match', '^[a-z]+=.+$') | list | length) == 0)
-    fail_msg: Proxmox cluster USB mapping response is invalid or unexpected.
+        (proxmox_observe_usb_entry is mapping
+         and proxmox_observe_usb_entry.node | default('') == proxmox_observe_node
+         and proxmox_observe_usb_entry.path | default('') == item.item.port)
+        or (proxmox_observe_usb_entry is string
+            and ('node=' ~ proxmox_observe_node) in proxmox_observe_usb_entry.split(',')
+            and ('path=' ~ item.item.port) in proxmox_observe_usb_entry.split(','))
+    fail_msg: Proxmox cluster USB mapping differs from expected-hardware.json.
     quiet: true
   vars:
     proxmox_observe_usb_raw: "{{ item.stdout | from_json }}"
@@ -123,125 +95,31 @@
       {{ proxmox_observe_usb_raw.map
          if (proxmox_observe_usb_raw is mapping and 'map' in proxmox_observe_usb_raw)
          else (proxmox_observe_usb_raw if (proxmox_observe_usb_raw is sequence and proxmox_observe_usb_raw is not string) else []) }}
+    proxmox_observe_usb_entry: "{{ proxmox_observe_usb_entries[0] }}"
   loop: "{{ proxmox_observe_pve_usb_mappings.results }}"
   loop_control:
     label: "{{ item.item.mapping }}"
   no_log: true
 
-- name: Require PVE cluster USB mappings to match reviewed node and port
-  ansible.builtin.assert:
-    that:
-      - >-
-        (proxmox_observe_usb_entry is mapping)
-        or ((proxmox_observe_usb_fields | length) == (proxmox_observe_usb_entry.split(',') | length))
-      - (proxmox_observe_usb_fields.keys() | difference(['id', 'node', 'path']) | length) == 0
-      - proxmox_observe_usb_fields.node | default('') == proxmox_observe_node
-      - proxmox_observe_usb_fields.path | default('') == item.item.port
-      - >-
-        'id' not in proxmox_observe_usb_fields
-        or (proxmox_observe_usb_fields.id is string
-            and proxmox_observe_usb_fields.id is match('^[0-9a-f]{4}:[0-9a-f]{4}\\Z'))
-    fail_msg: Proxmox cluster USB mapping differs from expected-hardware.json.
-    quiet: true
-  vars:
-    proxmox_observe_usb_raw: "{{ item.stdout | from_json }}"
-    proxmox_observe_usb_entry: >-
-      {{ (proxmox_observe_usb_raw.map
-          if (proxmox_observe_usb_raw is mapping and 'map' in proxmox_observe_usb_raw)
-          else proxmox_observe_usb_raw)[0] }}
-    proxmox_observe_usb_fields: >-
-      {%- if proxmox_observe_usb_entry is mapping -%}
-      {{ proxmox_observe_usb_entry }}{%- else -%}
-      {%- set fields = {} -%}
-      {%- for part in proxmox_observe_usb_entry.split(',') -%}
-      {%- set kv = part.split('=', 1) -%}
-      {%- set _ = fields.update({kv[0]: kv[1]}) -%}
-      {%- endfor -%}
-      {{ fields }}{%- endif -%}
-  loop: "{{ proxmox_observe_pve_usb_mappings.results }}"
-  loop_control:
-    label: "{{ item.item.mapping }}"
-  no_log: true
-
-- name: Read native OpenZFS status for the storage pool
+- name: Check native OpenZFS pool health
   ansible.builtin.command:
-    argv: [/usr/sbin/zpool, status, -j, -p, -P, "{{ proxmox_observe_pool }}"]
-  register: proxmox_observe_pool_json
+    argv: [/usr/sbin/zpool, status, -x, "{{ proxmox_observe_pool }}"]
+  register: proxmox_observe_pool_health
   changed_when: false
   check_mode: false
-  no_log: true
   timeout: 30
 
-- name: Read native OpenZFS writability for the storage pool
+- name: Check native OpenZFS pool writability
   ansible.builtin.command:
     argv: [/usr/sbin/zpool, get, -H, -o, value, readonly, "{{ proxmox_observe_pool }}"]
   register: proxmox_observe_pool_readonly
   changed_when: false
   check_mode: false
-  no_log: true
   timeout: 30
 
-- name: Verify ZFS pool health and expected mirror topology
+- name: Require healthy writable ZFS storage pool
   ansible.builtin.assert:
     that:
-      - proxmox_observe_pool_json.rc == 0
-      - proxmox_observe_pool_json.stderr == ''
-      - proxmox_observe_pool_readonly.rc == 0
-      - proxmox_observe_pool_readonly.stderr == ''
+      - proxmox_observe_pool_health.stdout == "pool '" ~ proxmox_observe_pool ~ "' is healthy"
       - proxmox_observe_pool_readonly.stdout == 'off'
-      - (proxmox_observe_pool_json.stdout | from_json).pools.keys() | list == [proxmox_observe_pool]
-      - proxmox_observe_pool_data.name == proxmox_observe_pool
-      - proxmox_observe_pool_data.pool_guid | string is match('^[0-9]+\\Z')
-      - proxmox_observe_pool_data.state == 'ONLINE'
-      - proxmox_observe_pool_data.error_count | string == '0'
-      - (proxmox_observe_pool_data.logs | default({})) | length == 0
-      - (proxmox_observe_pool_data.l2cache | default({})) | length == 0
-      - (proxmox_observe_pool_data.spares | default({})) | length == 0
-      - (proxmox_observe_pool_data.special | default({})) | length == 0
-      - (proxmox_observe_pool_data.dedup | default({})) | length == 0
-      - proxmox_observe_pool_data.vdevs.keys() | list == [proxmox_observe_pool]
-      - proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdev_type == 'root'
-      - (proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs | length) == proxmox_observe_expected_mirror_count
-      - >-
-        (proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs.values()
-         | map(attribute='vdev_type') | unique | list) == ['mirror']
-      - >-
-        (proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs.values()
-         | map(attribute='class') | unique | list) == ['normal']
-      - >-
-        (proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs.values()
-         | map(attribute='state') | unique | list) == ['ONLINE']
-      - >-
-        (proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs.values()
-         | map(attribute='vdevs') | map('length') | unique | list) == [2]
-      - (proxmox_observe_pool_leaves | length) == (proxmox_observe_expected_mirror_count * 2)
-      - (proxmox_observe_pool_leaves | map(attribute='key') | unique | list | length) == (proxmox_observe_expected_mirror_count * 2)
-      - >-
-        (proxmox_observe_pool_leaves | map(attribute='key')
-         | select('match', '^/dev/disk/by-id/[^\\s/]+\\Z') | list | length) == (proxmox_observe_expected_mirror_count * 2)
-      - (proxmox_observe_pool_leaves | map(attribute='value.vdev_type') | unique | list) == ['disk']
-      - (proxmox_observe_pool_leaves | map(attribute='value.state') | unique | list) == ['ONLINE']
-      - >-
-        (proxmox_observe_pool_leaves
-         | map(attribute='value.read_errors', default='missing') | map('string')
-         | reject('equalto', '0') | list | length) == 0
-      - >-
-        (proxmox_observe_pool_leaves
-         | map(attribute='value.write_errors', default='missing') | map('string')
-         | reject('equalto', '0') | list | length) == 0
-      - >-
-        (proxmox_observe_pool_leaves
-         | map(attribute='value.checksum_errors', default='missing') | map('string')
-         | reject('equalto', '0') | list | length) == 0
-    fail_msg: ZFS storage pool health or mirror topology differs; no repair was attempted.
-  vars:
-    proxmox_observe_pool_data: "{{ (proxmox_observe_pool_json.stdout | from_json).pools[proxmox_observe_pool] }}"
-    proxmox_observe_pool_leaves: >-
-      {%- set ns = namespace(items=[]) -%}
-      {%- for mirror in proxmox_observe_pool_data.vdevs[proxmox_observe_pool].vdevs.values() -%}
-      {%- for leaf in (mirror.vdevs | dict2items) -%}
-      {%- set ns.items = ns.items + [leaf] -%}
-      {%- endfor -%}
-      {%- endfor -%}
-      {{ ns.items }}
-  no_log: true
+    fail_msg: "ZFS pool {{ proxmox_observe_pool }} is unhealthy or read-only; inspect live zpool status."

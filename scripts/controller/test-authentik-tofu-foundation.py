@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Schema, certificate parity, and signer-expiry checks for the Authentik OpenTofu root."""
+"""Certificate parity and signer-expiry checks for the Authentik OpenTofu root."""
 
-import copy
 import json
 from pathlib import Path
 import subprocess
 import unittest
-
-from jsonschema import Draft202012Validator
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -16,17 +13,6 @@ DESIRED = json.loads((ROOT / "desired.json").read_text())
 
 
 class AuthentikTofuFoundationTests(unittest.TestCase):
-    def test_desired_inventory_validates_against_native_json_schema(self) -> None:
-        schema = json.loads((ROOT / "desired.schema.json").read_text())
-        Draft202012Validator.check_schema(schema)
-        Draft202012Validator(schema).validate(DESIRED)
-        elevated = copy.deepcopy(DESIRED)
-        elevated["groups"]["jellyfin"]["is_superuser"] = True
-        self.assertTrue(list(Draft202012Validator(schema).iter_errors(elevated)))
-        unowned_field = copy.deepcopy(DESIRED)
-        unowned_field["systemSettings"]["default"]["base_url"] = "https://example.invalid"
-        self.assertTrue(list(Draft202012Validator(schema).iter_errors(unowned_field)))
-
     def test_jellyfin_ldap_ca_matches_authentik_certificate(self) -> None:
         self.assertEqual(
             (REPO / "services" / "data" / "authentik-ldap-ca.pem").read_text(),

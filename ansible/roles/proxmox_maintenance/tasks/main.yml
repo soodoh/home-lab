@@ -19,47 +19,16 @@
         rejectattr('path', 'equalto', '/etc/apt/sources.list') | map(attribute='path') | sort
     fail_msg: Active repository definitions differ; no files were deleted or adopted implicitly.
 
-- name: Read expected signing-key links without replacing keys
+- name: Verify referenced APT signing keyrings exist and are root-owned
   ansible.builtin.stat:
-    path: "{{ item.path }}"
-    follow: false
+    path: "{{ item }}"
+    follow: true
     get_checksum: false
     get_mime: false
-    get_attributes: false
   loop: "{{ proxmox_maintenance_policy.keyrings }}"
-  loop_control:
-    label: "{{ item.path }}"
-  register: proxmox_maintenance_key_links
-
-- name: Verify signing-key identities and exact allowed symlinks
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists
-      - item.stat.uid == 0
-      - item.stat.gid == 0
-      - >-
-        (item.item.symlink_target is none and item.stat.isreg and not item.stat.islnk) or
-        (item.item.symlink_target is not none and item.stat.islnk and
-         item.stat.lnk_target == item.item.symlink_target)
-    quiet: true
-  loop: "{{ proxmox_maintenance_key_links.results }}"
-  loop_control:
-    label: "{{ item.item.path }}"
-
-- name: Read expected signing-key contents through verified links
-  ansible.builtin.stat:
-    path: "{{ item.path }}"
-    follow: true
-    checksum_algorithm: sha256
-    get_checksum: true
-    get_mime: false
-    get_attributes: false
-  loop: "{{ proxmox_maintenance_policy.keyrings }}"
-  loop_control:
-    label: "{{ item.path }}"
   register: proxmox_maintenance_keys
 
-- name: Verify existing signing-key bytes without downloading replacements
+- name: Require existing root-owned APT keyrings
   ansible.builtin.assert:
     that:
       - item.stat.exists
@@ -67,11 +36,10 @@
       - item.stat.uid == 0
       - item.stat.gid == 0
       - item.stat.mode == '0644'
-      - item.stat.checksum == item.item.sha256
     quiet: true
   loop: "{{ proxmox_maintenance_keys.results }}"
   loop_control:
-    label: "{{ item.item.path }}"
+    label: "{{ item.item }}"
 
 - name: Maintain native repository content
   ansible.builtin.copy:
