@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   shelfmark:
-    image: ghcr.io/calibrain/shelfmark:v1.7.2@sha256:85784338c06994740d66ff377bfa4e350baf0b8e826ef9a58ddf2d1069cbb01c
+    image: ghcr.io/calibrain/shelfmark:v1.8.0@sha256:6a7a7976b907a2a551a29cf5ac6e2d95d5335465d6d3d9ef9591899bd534e895
     container_name: shelfmark
     restart: unless-stopped
     logging: *default-logging
@@ -391,7 +391,7 @@ services:
       RADARR_URL: $RADARR_URL
 
   sonarr:
-    image: ghcr.io/linuxserver/sonarr:4.0.20@sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86
+    image: ghcr.io/linuxserver/sonarr:4.0.20@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b
     container_name: sonarr
     restart: unless-stopped
     logging: *default-logging
@@ -413,7 +413,7 @@ services:
       - ${MEDIA_PATH}:/data
 
   radarr:
-    image: ghcr.io/linuxserver/radarr:7.0.3@sha256:044788f5508b7f67a3e0368cdd142c77c4d4cd5aec2efaba53e1a68b6b6231e7
+    image: ghcr.io/linuxserver/radarr:7.0.3@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b
     container_name: radarr
     restart: unless-stopped
     logging: *default-logging
