@@ -1,0 +1,83 @@
+# Declarative Komodo Resource Sync for home-lab.
+# Komodo owns Compose stack convergence (morning schedule + manual UI trigger).
+# Ansible owns host configuration, SOPS credential rendering, and cross-app token rotations.
+
+[[server]]
+name = "docker-host"
+description = "Primary Home Lab Docker host"
+[server.config]
+enabled = true
+
+[[stack]]
+name = "home-lab"
+description = "Single root Compose stack for all Home Lab services"
+tags = ["home-lab"]
+[stack.config]
+server = "docker-host"
+project_name = "docker-compose"
+git_provider = "github.com"
+repo = "soodoh/home-lab"
+branch = "main"
+file_paths = ["docker-compose.yml"]
+auto_pull = true
+extra_args = ["--remove-orphans"]
+# Serialize Compose up against Borgmatic daily backup and weekly image prune via host.lock.
+compose_cmd_wrapper = "exec 9</var/lib/home-lab/host.lock && flock --exclusive --timeout 300 9 && [[COMPOSE_COMMAND]]"
+compose_cmd_wrapper_include = ["up"]
+
+[stack.config.pre_deploy]
+path = "."
+command = """
+set -eu
+ln -sfn /etc/docker-compose/production.env .env
+STAMP=/var/lib/borgmatic/last-success.json
+test -r "$STAMP" || { echo "Borgmatic last-success.json missing" >&2; exit 1; }
+grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' "$STAMP" || { echo "Borgmatic last-success status is not ok" >&2; exit 1; }
+TS=$(sed -n 's/.*"completed_at"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$STAMP")
+test -n "$TS" || { echo "Borgmatic completed_at missing" >&2; exit 1; }
+AGE=$(( $(date -u +%s) - $(date -u -d "$TS" +%s) ))
+test "$AGE" -ge -1800 && test "$AGE" -le 172800 || { echo "Borgmatic backup is stale (${AGE}s)" >&2; exit 1; }
+"""
+
+[[procedure]]
+name = "morning-compose-deploy"
+description = "Daily morning Compose convergence from main after the 05:00 Borgmatic backup window"
+tags = ["home-lab"]
+[procedure.config]
+schedule_format = "Cron"
+schedule = "0 0 6 * * *"
+schedule_timezone = "America/Los_Angeles"
+schedule_enabled = true
+
+[[procedure.config.stage]]
+name = "Deploy Home Lab Compose stack"
+executions = [
+  { execution.type = "DeployStack", execution.params.stack = "home-lab" },
+]
+
+[[procedure]]
+name = "backup-komodo-database"
+description = "Daily Komodo Core database backup to /srv/home-lab-state/komodo-data/backups"
+tags = ["komodo"]
+[procedure.config]
+schedule_format = "Cron"
+schedule = "0 30 4 * * *"
+schedule_timezone = "America/Los_Angeles"
+schedule_enabled = true
+
+[[procedure.config.stage]]
+name = "Backup Komodo Core database"
+executions = [
+  { execution.type = "BackupCoreDatabase", execution.params = {} },
+]
+
+[[resource_sync]]
+name = "home-lab-sync"
+description = "Sync Komodo stack and procedure definitions from Git"
+tags = ["komodo"]
+[resource_sync.config]
+git_provider = "github.com"
+repo = "soodoh/home-lab"
+branch = "main"
+resource_path = ["komodo/resources.toml"]
+managed = false

@@ -1,0 +1,137 @@
+---
+- name: Create Komodo deployment, runtime, secrets, and state directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ komodo_deploy_dir }}", mode: "0755"}
+    - {path: "{{ komodo_root_dir }}", mode: "0755"}
+    - {path: "{{ komodo_secrets_dir }}", mode: "0700"}
+    - {path: "{{ komodo_state_dir }}", mode: "0700"}
+    - {path: "{{ komodo_state_dir }}/mongo", mode: "0700"}
+    - {path: "{{ komodo_state_dir }}/backups", mode: "0700"}
+    - {path: "{{ komodo_host_lock_path | dirname }}", mode: "0700"}
+  become: true
+
+- name: Ensure shared host flock file exists for deploy/backup serialization
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ komodo_host_lock_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+    follow: false
+  become: true
+  when: not ansible_check_mode
+
+- name: Generate durable internal Komodo secrets once if absent
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.password', '/dev/null length=48 chars=ascii_letters,digits') }}"
+    dest: "{{ komodo_secrets_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0400"
+    force: false
+    follow: false
+  loop:
+    - db-password
+    - jwt-secret
+    - webhook-secret
+  become: true
+  diff: false
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Provision Komodo Authentik OIDC client secret from SOPS
+  when: not ansible_check_mode
+  no_log: true
+  block:
+    - name: Require SOPS_AGE_KEY_FILE to render the Komodo OIDC client secret
+      ansible.builtin.assert:
+        that:
+          - komodo_sops_age_keyfile | length > 0
+        fail_msg: Export SOPS_AGE_KEY_FILE before converging Komodo.
+
+    - name: Decrypt Authentik OIDC secrets once for Komodo
+      ansible.builtin.set_fact:
+        komodo_oidc_secrets: >-
+          {{ lookup('community.sops.sops', komodo_authentik_sops_file,
+                    input_type='json', output_type='json',
+                    sops_binary=komodo_sops_binary,
+                    age_keyfile=komodo_sops_age_keyfile) | from_json }}
+        cacheable: false
+
+    - name: Require a configured komodo OIDC client_secret in client-secrets.sops.json
+      ansible.builtin.assert:
+        that:
+          - "'komodo' in (komodo_oidc_secrets.oauthProviders | default({}))"
+          - komodo_oidc_secrets.oauthProviders.komodo.client_secret | default('') | length >= 32
+        fail_msg: Add oauthProviders.komodo.client_secret to infrastructure/tofu/authentik/client-secrets.sops.json first.
+
+    - name: Install Komodo OIDC client secret file
+      ansible.builtin.copy:
+        content: "{{ komodo_oidc_secrets.oauthProviders.komodo.client_secret }}"
+        dest: "{{ komodo_secrets_dir }}/oidc-client-secret"
+        owner: root
+        group: root
+        mode: "0400"
+        follow: false
+      become: true
+      diff: false
+  always:
+    - name: Clear decrypted Komodo OIDC secret fact
+      ansible.builtin.set_fact:
+        komodo_oidc_secrets: {}
+        cacheable: false
+
+- name: Install Komodo Compose stack and declarative Resource Sync file
+  ansible.builtin.copy:
+    src: "{{ komodo_controller_root }}/komodo/{{ item }}"
+    dest: "{{ komodo_deploy_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - compose.yml
+    - resources.toml
+  become: true
+
+- name: Ensure komodo-ingress internal bridge exists before starting Komodo
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - network
+      - create
+      - --driver
+      - bridge
+      - --internal
+      - --subnet
+      - 172.26.25.0/29
+      - komodo-ingress
+  become: true
+  register: komodo_ingress_network
+  changed_when: komodo_ingress_network.rc == 0
+  failed_when: >-
+    komodo_ingress_network.rc != 0 and
+    'already exists' not in (komodo_ingress_network.stderr | default(''))
+  when: not ansible_check_mode
+
+- name: Converge the standalone Komodo bootstrap stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ komodo_deploy_dir }}"
+    project_name: "{{ komodo_project_name }}"
+    files:
+      - compose.yml
+    state: present
+    pull: missing
+    build: never
+    recreate: auto
+    remove_orphans: true
+    wait: true
+    wait_timeout: 180
+  become: true
+  when: not ansible_check_mode

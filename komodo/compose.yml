@@ -1,0 +1,130 @@
+---
+# Separate bootstrap Compose project for Komodo (/srv/komodo), managed by
+# ansible/roles/komodo so Komodo can deploy the main docker-compose project
+# without restarting itself mid-deploy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  komodo-mongo:
+    image: mongo:8.0.19@sha256:827a738d5c6e5ae5508a19d4b90ff95b3cf8244d40fe76f3f9a35a10213288e5
+    container_name: komodo-mongo
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      komodo.skip: "true"
+    command: --quiet --wiredTigerCacheSizeGB 0.25
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/komodo_db_password
+    secrets:
+      - komodo_db_password
+    volumes:
+      - /srv/home-lab-state/komodo-data/mongo:/data/db
+      - komodo-mongo-config:/data/configdb
+    networks:
+      - komodo-internal
+
+  komodo-core:
+    image: ghcr.io/moghtech/komodo-core:2.3.4@sha256:91b2afd7b3bb2abea0ebd3046d65ec457eb1f3d505868d1d60cb0f8562490ef9
+    container_name: komodo-core
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      komodo.skip: "true"
+    depends_on:
+      - komodo-mongo
+    environment:
+      TZ: America/Los_Angeles
+      KOMODO_TITLE: Home Lab
+      KOMODO_HOST: https://komodo.ts.diloreto.com
+      KOMODO_FIRST_SERVER_NAME: docker-host
+      KOMODO_PERIPHERY_PUBLIC_KEY: file:/config/keys/periphery.pub
+      KOMODO_DISABLE_INIT_RESOURCES: "true"
+      KOMODO_DATABASE_ADDRESS: komodo-mongo:27017
+      KOMODO_DATABASE_USERNAME: admin
+      KOMODO_DATABASE_PASSWORD_FILE: /run/secrets/komodo_db_password
+      KOMODO_JWT_SECRET_FILE: /run/secrets/komodo_jwt_secret
+      KOMODO_JWT_TTL: 1-day
+      KOMODO_WEBHOOK_SECRET_FILE: /run/secrets/komodo_webhook_secret
+      KOMODO_LOCAL_AUTH: "false"
+      KOMODO_DISABLE_USER_REGISTRATION: "true"
+      KOMODO_OIDC_ENABLED: "true"
+      KOMODO_OIDC_AUTO_REDIRECT: "true"
+      KOMODO_OIDC_PROVIDER: https://auth.diloreto.com/application/o/komodo/
+      KOMODO_OIDC_CLIENT_ID: komodo
+      KOMODO_OIDC_CLIENT_SECRET_FILE: /run/secrets/komodo_oidc_client_secret
+    secrets:
+      - komodo_db_password
+      - komodo_jwt_secret
+      - komodo_webhook_secret
+      - komodo_oidc_client_secret
+    volumes:
+      - komodo-keys:/config/keys
+      - /srv/home-lab-state/komodo-data/backups:/backups
+      - ./resources.toml:/syncs/resources.toml:ro
+    networks:
+      - komodo-internal
+      - komodo-egress
+      - komodo-ingress
+
+  komodo-periphery:
+    image: ghcr.io/moghtech/komodo-periphery:2.3.4@sha256:fb4b52961fcce7a31e3776930e422967b6640f653de876f59f26dea243e29beb
+    container_name: komodo-periphery
+    init: true
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      komodo.skip: "true"
+    depends_on:
+      - komodo-core
+    environment:
+      TZ: America/Los_Angeles
+      PERIPHERY_CORE_ADDRESS: ws://komodo-core:9120
+      PERIPHERY_CONNECT_AS: docker-host
+      PERIPHERY_CORE_PUBLIC_KEYS: file:/config/keys/core.pub
+      PERIPHERY_ROOT_DIRECTORY: /etc/komodo
+      PERIPHERY_DISABLE_TERMINALS: "true"
+      PERIPHERY_DISABLE_CONTAINER_TERMINALS: "true"
+      PERIPHERY_INCLUDE_DISK_MOUNTS: /etc/hostname
+    volumes:
+      - komodo-keys:/config/keys
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/proc
+      # Host and container paths must match so Docker resolves relative bind mounts identically.
+      - /etc/komodo:/etc/komodo
+      # Read-only access to Ansible-rendered Compose env and secret files.
+      - /etc/docker-compose:/etc/docker-compose:ro
+      # Read-only access to Borgmatic last-success.json for pre-deploy freshness checks.
+      - /var/lib/borgmatic:/var/lib/borgmatic:ro
+      # Shared host.lock for flock serialization against Borgmatic and Docker prune.
+      - /var/lib/home-lab:/var/lib/home-lab:ro
+    networks:
+      - komodo-internal
+      - komodo-egress
+
+secrets:
+  komodo_db_password:
+    file: /etc/komodo/secrets/db-password
+  komodo_jwt_secret:
+    file: /etc/komodo/secrets/jwt-secret
+  komodo_webhook_secret:
+    file: /etc/komodo/secrets/webhook-secret
+  komodo_oidc_client_secret:
+    file: /etc/komodo/secrets/oidc-client-secret
+
+volumes:
+  komodo-mongo-config:
+  komodo-keys:
+
+networks:
+  komodo-internal:
+    internal: true
+  komodo-egress: {}
+  komodo-ingress:
+    name: komodo-ingress
+    external: true

@@ -19,6 +19,14 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    komodo:
+      rule: "Host(`komodo.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: komodo
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     uchiyomi-x:
       rule: "Host(`x.ts.diloreto.com`)"
       entryPoints: [tailnet]
@@ -99,6 +107,10 @@ http:
       loadBalancer:
         servers:
           - url: http://cli-proxy-api:8317
+    komodo:
+      loadBalancer:
+        servers:
+          - url: http://komodo-core:9120
     uchiyomi-x:
       loadBalancer:
         servers:

@@ -24,9 +24,11 @@ deny contains "compose: root docker-compose.yml must declare services via includ
 	count(object.get(files["docker-compose.yml"], "services", {})) > 0
 }
 
-# Every Compose service image must retain both a tag and an exact lowercase SHA-256 digest.
+# Every Compose service image (including standalone Komodo) must retain both a tag and an exact lowercase SHA-256 digest.
+all_pinned_compose_paths := array.concat(included_compose_paths, [p | p := "komodo/compose.yml"; p in object.keys(files)])
+
 deny contains sprintf("compose_image_pins: %s (%s) must pin tag and sha256 digest", [name, path]) if {
-	some path in included_compose_paths
+	some path in all_pinned_compose_paths
 	doc := files[path]
 	some name, svc in object.get(doc, "services", {})
 	img := object.get(svc, "image", null)

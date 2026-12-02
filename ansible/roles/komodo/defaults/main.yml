@@ -1,0 +1,11 @@
+---
+komodo_controller_root: "{{ playbook_dir }}/../.."
+komodo_project_name: komodo
+komodo_deploy_dir: /srv/komodo
+komodo_root_dir: /etc/komodo
+komodo_secrets_dir: /etc/komodo/secrets
+komodo_state_dir: /srv/home-lab-state/komodo-data
+komodo_host_lock_path: /var/lib/home-lab/host.lock
+komodo_authentik_sops_file: "{{ komodo_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
+komodo_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
+komodo_sops_binary: sops

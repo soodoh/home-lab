@@ -334,7 +334,8 @@
   ],
   "docker-compose": {
     "managerFilePatterns": [
-      "/(^|/)services/[^/]+\\.ya?ml$/"
+      "/(^|/)services/[^/]+\\.ya?ml$/",
+      "/^komodo/compose\\.yml$/"
     ]
   }
 }

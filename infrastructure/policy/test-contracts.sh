@@ -11,6 +11,7 @@ conftest verify --strict --policy "$contracts_dir"
 conftest test --strict --combine \
   --policy "$contracts_dir" \
   docker-compose.yml \
+  komodo/compose.yml \
   services/*.yml \
   services/data/traefik/traefik.yml \
   services/data/traefik/routes.yml \
