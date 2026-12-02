@@ -59,7 +59,48 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
-    # Provider access is limited to native API paths; UI routes remain public/Authentik-owned.
+    prowlarr:
+      rule: "Host(`prowlarr.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    qb:
+      rule: "Host(`qb.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    radarr:
+      rule: "Host(`radarr.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    sabnzbd:
+      rule: "Host(`sabnzbd.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    sonarr:
+      rule: "Host(`sonarr.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: authentik
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    # Native API paths bypass Authentik for OpenTofu/keepalive X-Api-Key callers;
+    # browser UI routes above stay Authentik-gated on the same tailnet hosts.
     sonarr-api:
       rule: "Host(`sonarr.ts.diloreto.com`) && (Path(`/api/v3`) || PathPrefix(`/api/v3/`))"
       entryPoints: [tailnet]
