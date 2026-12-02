@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests for Terragrunt orchestration, Conftest hooks, and SOPS inputs."""
+"""Behavior tests for Terragrunt orchestration and SOPS inputs."""
 
 from __future__ import annotations
 
@@ -118,120 +118,6 @@ class TerragruntTests(unittest.TestCase):
                     doc["terraform"]["extra_arguments"]["init_backend_bucket"]["arguments"],
                     [f"-backend-config=bucket={root}-owner-bucket"],
                 )
-
-    def _make_fake_tofu(self, plan_json: dict, apply_marker: Path) -> Path:
-        fake_bin = self.work / "fake-bin"
-        fake_bin.mkdir(exist_ok=True)
-        plan_json_path = self.work / "fake-plan.json"
-        plan_json_path.write_text(json.dumps(plan_json), encoding="utf-8")
-        fake_tofu = fake_bin / "tofu"
-        fake_tofu.write_text(
-            "#!/usr/bin/env python3\n"
-            "import json, sys\n"
-            "from pathlib import Path\n"
-            "args = sys.argv[1:]\n"
-            "if '-version' in args or 'version' in args:\n"
-            "    print('OpenTofu v1.13.10')\n"
-            "    raise SystemExit(0)\n"
-            "if 'show' in args and '-json' in args:\n"
-            f"    print(Path({str(plan_json_path)!r}).read_text(encoding='utf-8'))\n"
-            "    raise SystemExit(0)\n"
-            "if 'plan' in args:\n"
-            "    for arg in args:\n"
-            "        if arg.startswith('-out='):\n"
-            "            Path(arg.split('=', 1)[1]).write_bytes(b'synthetic-plan-bytes')\n"
-            "    raise SystemExit(0)\n"
-            "if 'apply' in args:\n"
-            f"    Path({str(apply_marker)!r}).write_text(json.dumps(args), encoding='utf-8')\n"
-            "    raise SystemExit(0)\n",
-            encoding="utf-8",
-        )
-        os.chmod(fake_tofu, 0o755)
-        return fake_bin
-
-    def test_plan_and_apply_hooks_enforce_conftest_policy(self) -> None:
-        apply_marker = self.work / "apply-ran.json"
-        plan_file = self.work / "saved.plan"
-
-        # 1. Safe no-op plan passes plan after_hook and apply before_hook.
-        fake_bin = self._make_fake_tofu(
-            {"complete": True, "errored": False, "resource_changes": []},
-            apply_marker,
-        )
-        env = {
-            "PATH": f"{fake_bin}:{os.environ['PATH']}",
-            "TOFU_BIN": str(fake_bin / "tofu"),
-            "HOME_LAB_PLAN_FILE": str(plan_file),
-        }
-        plan_res = self._run_tg(
-            ["plan", "--working-dir", str(TOFU_DIR / "proxmox"), "--", "-input=false"],
-            env_extra=env,
-        )
-        self.assertEqual(plan_res.returncode, 0, plan_res.stdout + plan_res.stderr)
-        self.assertIn("plan policy passed: actions=0", plan_res.stdout + plan_res.stderr)
-        self.assertTrue(plan_file.is_file())
-
-        apply_res = self._run_tg(
-            ["apply", "--working-dir", str(TOFU_DIR / "proxmox"), "--", "-input=false"],
-            env_extra=env,
-        )
-        self.assertEqual(apply_res.returncode, 0, apply_res.stdout + apply_res.stderr)
-        self.assertTrue(apply_marker.is_file())
-        self.assertIn(str(plan_file), json.loads(apply_marker.read_text(encoding="utf-8")))
-
-        # 2. Apply without HOME_LAB_PLAN_FILE is refused before tofu apply runs.
-        apply_marker.unlink()
-        uninspected = self._run_tg(
-            ["apply", "--working-dir", str(TOFU_DIR / "proxmox")],
-            env_extra={"PATH": f"{fake_bin}:{os.environ['PATH']}", "TOFU_BIN": str(fake_bin / "tofu")},
-        )
-        self.assertNotEqual(uninspected.returncode, 0)
-        self.assertIn("HOME_LAB_PLAN_FILE", uninspected.stderr + uninspected.stdout)
-        self.assertFalse(apply_marker.exists())
-
-        # 3. Unapproved deletion is denied by Conftest in plan after_hook AND blocked on apply.
-        delete_plan = {
-            "complete": True,
-            "errored": False,
-            "resource_changes": [{
-                "address": "proxmox_virtual_environment_vm.debian",
-                "type": "proxmox_virtual_environment_vm",
-                "mode": "managed",
-                "change": {"actions": ["delete"], "before": {"vm_id": 100}, "after": None},
-            }],
-        }
-        self._make_fake_tofu(delete_plan, apply_marker)
-        denied_plan = self._run_tg(
-            ["plan", "--working-dir", str(TOFU_DIR / "proxmox")],
-            env_extra=env,
-        )
-        self.assertNotEqual(denied_plan.returncode, 0)
-        self.assertIn("deletion/replacement requires exact saved-plan approval", denied_plan.stderr + denied_plan.stdout)
-
-        denied_apply = self._run_tg(
-            ["apply", "--working-dir", str(TOFU_DIR / "proxmox")],
-            env_extra=env,
-        )
-        self.assertNotEqual(denied_apply.returncode, 0)
-        self.assertFalse(apply_marker.exists())
-
-        # 4. Tailscale hook auto-loads infrastructure/policy/allow/tailscale.txt.
-        acl_plan = {
-            "complete": True,
-            "errored": False,
-            "resource_changes": [{
-                "address": "tailscale_acl.policy[0]",
-                "type": "tailscale_acl",
-                "mode": "managed",
-                "change": {"actions": ["update"], "before": {"acl": "{}"}, "after": {"acl": "{\"a\":1}"}},
-            }],
-        }
-        self._make_fake_tofu(acl_plan, apply_marker)
-        ts_plan = self._run_tg(
-            ["plan", "--working-dir", str(TOFU_DIR / "tailscale")],
-            env_extra=env,
-        )
-        self.assertEqual(ts_plan.returncode, 0, ts_plan.stdout + ts_plan.stderr)
 
     def test_servarr_sops_decrypt_in_memory(self) -> None:
         if not shutil.which("age-keygen") or not shutil.which("sops"):

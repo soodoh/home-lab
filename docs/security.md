@@ -270,9 +270,9 @@ image-set changes and firewall settings still require separate review.
 ## OpenTofu state and plans
 
 Active roots use remote S3 backends. Run `tofu init` and a fresh plan for every
-session. Keep saved plans in a private temporary directory and never inspect them by
-printing raw JSON. Use Terragrunt hooks or [`scripts/inspect-tofu-plan`](../scripts/inspect-tofu-plan)
-for bounded Conftest (OPA/Rego) policy inspection over stdin without writing plan JSON to disk.
+session. Keep saved plans in a private temporary directory and never log or commit
+raw plan output. Critical stateful resources are protected with native OpenTofu
+`lifecycle { prevent_destroy = true }`.
 
 A local-state-only root is not deployable. Migrate or retire its ownership before
 removing local state.

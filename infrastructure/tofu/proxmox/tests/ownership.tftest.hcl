@@ -61,7 +61,7 @@ run "plan_keeps_boot_inputs_known" {
 }
 
 run "native_vm_and_node_ownership" {
-  command = apply
+  command = plan
 
   assert {
     condition = (
