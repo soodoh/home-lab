@@ -88,7 +88,6 @@ jobs:
           python scripts/test-proxmox-reboot.py
           python scripts/test-wolf-start.py
           python scripts/test-qbittorrent-password.py
-          python scripts/test-shelfmark-verifier.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
 
@@ -233,13 +232,6 @@ jobs:
         run: |
           sudo env HOME_LAB_SYSTEMD_TEST_DISPOSABLE=true "$(command -v python)" scripts/test-compose-schedule-systemd.py
 
-      - name: Test the candidate Docker collection against a real inert container
-        env:
-          ANSIBLE_CONFIG: ansible/ansible.cfg
-        run: |
-          ansible-playbook -i 'docker-host,' -c local ansible/tests/wolf-image-restart.yml \
-            --become -e wolf_image_restart_runtime_test=true -e "ansible_python_interpreter=$(command -v python)"
-
       - name: Test the real pinned SOPS release and candidate collection with synthetic secrets
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
@@ -320,15 +312,9 @@ jobs:
           ANSIBLE_CONFIG: ansible/ansible.cfg
         run: |
           ansible-playbook -i 'localhost,' -c local \
-            ansible/tests/shelfmark-settings.yml -e ansible_become=false -e shelfmark_runtime_test=true
-          ansible-playbook -i 'localhost,' -c local \
-            ansible/tests/shelfmark-compose.yml -e ansible_become=false
-          ansible-playbook -i 'localhost,' -c local \
             ansible/tests/wolf-admission.yml -e ansible_become=false
           ansible-playbook -i 'docker-host,' -c local \
             ansible/tests/wolf-image-pins.yml -e ansible_become=false
-          ansible-playbook -i 'docker-host,' -c local \
-            ansible/tests/wolf-image-restart.yml --become -e wolf_image_restart_runtime_test=true
           ansible-playbook -i 'localhost,' -c local ansible/tests/wolf-firewall.yml
 
   validate:

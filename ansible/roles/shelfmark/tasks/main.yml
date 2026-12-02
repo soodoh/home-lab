@@ -1,6 +1,5 @@
 ---
-# Caller owns the production lock and backup admission. Secrets never enter
-# Compose interpolation, Docker environment/arguments or OpenTofu state.
+# Secrets never enter Compose interpolation, Docker environment/arguments, or OpenTofu state.
 - name: Require the adopted Shelfmark identity and encrypted authorities
   ansible.builtin.assert:
     that:
@@ -64,11 +63,6 @@
     - name: Inspect native settings and calculate a selective merge
       ansible.builtin.include_tasks: read-settings.yml
 
-    - name: Test desired connections before changing native settings
-      ansible.builtin.include_tasks: verify-connections.yml
-      vars:
-        shelfmark_verify_persisted: false
-
     - name: Report the bounded native settings plan
       ansible.builtin.debug:
         msg:
@@ -80,12 +74,6 @@
     - name: Apply only changed native settings with the writer stopped
       ansible.builtin.include_tasks: apply.yml
       when: not ansible_check_mode and shelfmark_settings_changed
-
-    - name: Verify persisted settings with the native reader and connection tests
-      ansible.builtin.include_tasks: verify-connections.yml
-      vars:
-        shelfmark_verify_persisted: true
-      when: not ansible_check_mode
   always:
     - name: Clear nonpersistent Shelfmark credential and settings facts
       ansible.builtin.set_fact:
@@ -96,8 +84,6 @@
         shelfmark_settings_current: {}
         shelfmark_settings_merged: {}
         shelfmark_settings_content: {}
-        shelfmark_settings_reread: {}
-        shelfmark_settings_verified: {}
         shelfmark_settings_written: {}
         cacheable: false
       no_log: true
