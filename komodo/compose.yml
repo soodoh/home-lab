@@ -10,7 +10,7 @@ x-logging: &default-logging
 
 services:
   komodo-mongo:
-    image: mongo:8.0.19@sha256:827a738d5c6e5ae5508a19d4b90ff95b3cf8244d40fe76f3f9a35a10213288e5
+    image: mongo:8.3.17@sha256:b9f675f8a4ee52851581f6d4639119c50bd678a9836541ff7849d6e0c0655d7b
     container_name: komodo-mongo
     restart: unless-stopped
     logging: *default-logging
