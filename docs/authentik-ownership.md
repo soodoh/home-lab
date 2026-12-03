@@ -26,6 +26,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Jellyfin (existing media entitlement) | family | Jellyfin, Seerr |
 | Karaoke Users | family | Karaoke Eternal |
 | Books Users | personal | BookOrbit |
+| Hermes Users | personal | Hermes |
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
@@ -37,6 +38,11 @@ operator group or assign BookOrbit roles from token claims. Keep the stable
 `bookorbit` issuer and subject. Allow only the exact authorization callbacks
 `https://books.diloreto.com/oauth2-callback` for browsers and
 `bookorbit://oauth2-callback` for the native app.
+Hermes has its own confidential authorization-code + refresh-token client and
+supplied RSA signer (`hermes-oidc.pem`), with `offline_access` enabled so
+Hermex on iOS can refresh bearer sessions via Hermes's `/auth/native/*` PKCE
+broker. Its only access binding is `Hermes Users` (`personal`: redacted-member-3 and
+redacted-member-4); allow only the exact callback `https://hermes.diloreto.com/auth/callback`.
 Uchiyomi has a separate create-only OIDC application, client and signer in the
 same authorities. `Uchiyomi Users` admits redacted-member-3, Redacted member 1 and Redacted member 2; Uchiyomi
 reads `App Operators` (redacted-member-3 only) from the signed `profile` claim for its own
@@ -109,8 +115,9 @@ outside this root; a change to their recipient policy requires separate approval
 
 ## Signing material
 
-Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `komodo-oidc.pem`,
-`uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate material
+Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `hermes-oidc.pem`,
+`komodo-oidc.pem`, `uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and
+`vaultwarden-oidc.pem`) are public certificate material
 whose private keys are authoritative in the separately encrypted
 `signing-keys.sops.json`, decrypted in memory by Terragrunt's native
 `sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key

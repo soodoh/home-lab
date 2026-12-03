@@ -23,6 +23,7 @@ services:
     networks:
       - egress
       - cli-proxy-ingress
+      - hermes-llm
 
 networks:
   cli-proxy-ingress:

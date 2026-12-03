@@ -96,6 +96,7 @@ services:
       auth-ingress: {}
       bookorbit-ingress: {}
       comics-ingress: {}
+      hermes-ingress: {}
       media-public-ingress: {}
       mindwtr-ingress: {}
       nextcloud-ingress:

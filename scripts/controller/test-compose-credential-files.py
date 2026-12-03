@@ -64,6 +64,7 @@ class NativeFileRendering(unittest.TestCase):
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
+                    "hermes": {"client_secret": "h" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -111,6 +112,8 @@ class NativeFileRendering(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), production[item["key"]].encode())
 
             self.assertEqual((work / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
+            self.assertEqual((work / "hermes-oidc-client-secret").read_text(), "h" * 64)
+            self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), cli_proxy["API_KEY"])
             self.assertEqual(
                 (work / "uchiyomi-oidc.env").read_text(),
                 f"OIDC_CLIENT_ID={desired['oauthProviders']['uchiyomi']['client_id']}\nOIDC_CLIENT_SECRET={'u' * 64}\n",
@@ -179,6 +182,7 @@ class NativeFileRendering(unittest.TestCase):
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
+                    "hermes": {"client_secret": "h" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -232,7 +236,10 @@ class NativeFileRendering(unittest.TestCase):
             }])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((creds_dir / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
+            self.assertEqual((creds_dir / "hermes-oidc-client-secret").read_text(), "h" * 64)
+            self.assertEqual((creds_dir / "hermes-cli-proxy-api-key").read_text(), cli_proxy["API_KEY"])
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
+            self.assertNotIn("h" * 64, result.stdout + result.stderr)
 
             env = {**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(work / "ansible"), "ANSIBLE_NOCOLOR": "1"}
             for extra_flags in ([], ["--check"]):

@@ -38,6 +38,7 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/uchiyomi-x/backups, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi-x/engine, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/cli-proxy-api/auths, kind: directory, uid: 0, gid: 0, mode: '0700'}
+  - {path: /srv/home-lab-state/hermes-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/traefik-data, kind: directory, uid: 0, gid: 0, mode: '0700'}
   - {path: /srv/home-lab-state/traefik-tailnet-data, kind: directory, uid: 0, gid: 0, mode: '0700'}
   - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600'}

@@ -4,6 +4,9 @@
     "bookorbit-oidc": {
       "private_key": "-----BEGIN PRIVATE KEY-----\nsynthetic-bookorbit-test-key-not-valid-PEM\n-----END PRIVATE KEY-----"
     },
+    "hermes-oidc": {
+      "private_key": "-----BEGIN PRIVATE KEY-----\nsynthetic-hermes-test-key-not-valid-PEM\n-----END PRIVATE KEY-----"
+    },
     "komodo-oidc": {
       "private_key": "-----BEGIN PRIVATE KEY-----\nsynthetic-komodo-test-key-not-valid-PEM\n-----END PRIVATE KEY-----"
     },

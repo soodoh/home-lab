@@ -356,6 +356,31 @@ visible to the plan token and that the next full plan is a no-op. An unexpected
 create for an already-owned object is a refusal to investigate, not permission
 to recreate it or to broaden the token's grants.
 
+### Hermes authentication and Hermex iOS
+
+Hermes (`https://hermes.diloreto.com`) runs `nousresearch/hermes-agent` in
+supervised gateway + dashboard mode (`HERMES_DASHBOARD=1`, port `9119`) behind
+Traefik on the dedicated `hermes-ingress` bridge (`172.26.29.0/29`). It uses
+Authentik's self-hosted OIDC provider (`https://auth.diloreto.com/application/o/hermes/`)
+exclusively (`HERMES_DASHBOARD_OIDC_*`); basic auth and Nous Portal OAuth are
+unconfigured, and Hermes has no local user accounts or manual user creation.
+Access is gated solely by the Git-owned `Hermes Users` Authentik group (`redacted-member-3`
+and `redacted-member-4`). Because Hermes is single-operator, admitted users share one
+workspace under `/srv/home-lab-state/hermes-data`.
+
+`services/data/hermes/03-hermes-secrets` runs during s6 init to inject the
+rendered OIDC client secret (`HERMES_DASHBOARD_OIDC_CLIENT_SECRET`) and
+`cli-proxy-api` API key (`OPENAI_API_KEY`, paired with
+`OPENAI_BASE_URL=http://cli-proxy-api:8317/v1` over the internal `hermes-llm`
+bridge) into s6's `container_environment`, and ensures `dashboard.trusted_proxies`
+in `/opt/data/config.yaml` trusts `172.26.29.0/29` for `Secure` OAuth cookies.
+Test this hook with `python3 scripts/test-hermes-init.py`.
+
+To connect Hermex 2.0+ on iOS, enter `https://hermes.diloreto.com` as the server
+URL and complete **Sign In with Browser** through Authentik; Hermex completes
+native PKCE via Hermes's `/auth/native/*` broker and rotates sessions with
+Authentik refresh tokens (`offline_access`).
+
 ### Uchiyomi authentication, libraries and imports
 
 Uchiyomi uses Authentik OIDC only and creates accounts on the first successful

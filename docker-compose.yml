@@ -3,6 +3,7 @@ include:
   - ./services/apps.yml
   - ./services/bookorbit.yml
   - ./services/cli-proxy-api.yml
+  - ./services/hermes.yml
   - ./services/hass.yml
   - ./services/gaming.yml
   - ./services/nextcloud.yml
