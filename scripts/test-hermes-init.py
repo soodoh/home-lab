@@ -78,6 +78,29 @@ class HermesSecretsHookTest(unittest.TestCase):
         parsed_again = yaml.safe_load(cfg.read_text(encoding="utf-8"))
         self.assertEqual(parsed_again["dashboard"]["trusted_proxies"], ["172.26.29.0/29"])
 
+    def test_with_contenv_env_scrub_does_not_loop(self) -> None:
+        self.write_valid_secrets()
+        fake_with_contenv = Path(self.work.name) / "with-contenv"
+        fake_with_contenv.write_text(
+            "#!/bin/sh\n"
+            f"exec env -i PATH={os.environ['PATH']} "
+            f"HERMES_SECRETS_DIR={self.secrets_dir} "
+            f"HERMES_S6_ENV_DIR={self.s6_env_dir} "
+            f"HERMES_HOME={self.hermes_home} "
+            f"HERMES_PYTHON={sys.executable} "
+            "HERMES_DASHBOARD_TRUSTED_PROXY_CIDR=172.26.29.0/29 "
+            f"HERMES_WITH_CONTENV={fake_with_contenv} "
+            "\"$@\"\n",
+            encoding="utf-8",
+        )
+        fake_with_contenv.chmod(0o755)
+        res = self.run_hook(env={**self.env, "HERMES_WITH_CONTENV": str(fake_with_contenv)})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            (self.s6_env_dir / "HERMES_DASHBOARD_OIDC_CLIENT_SECRET").read_text(encoding="utf-8"),
+            "synthetic-oidc-secret",
+        )
+
     def test_creates_config_yaml_when_absent(self) -> None:
         self.write_valid_secrets()
         res = self.run_hook()
