@@ -46,11 +46,11 @@ resource "seerr_sonarr_server" "default" {
 }
 
 resource "seerr_jellyfin_settings" "default" {
-  ip                           = "watch.pauld.link"
-  port                         = 443
-  use_ssl                      = true
+  ip                           = "jellyfin"
+  port                         = 8096
+  use_ssl                      = false
   url_base                     = ""
-  external_hostname            = ""
+  external_hostname            = "https://watch.diloreto.com"
   jellyfin_forgot_password_url = ""
   api_key                      = jellyfin_api_key.seerr.access_token
 }
