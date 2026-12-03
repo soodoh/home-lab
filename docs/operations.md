@@ -94,7 +94,9 @@ an up-to-date successful combined `validate` CI check:
   updates retain tracker-compatibility review.
 - **Development and CI tooling:** non-major CI validators, the Renovate validator,
   versioned Action references, JavaScript development dependencies, shared
-  `ansible-core`, the three declared Ansible collections, Python/OpenTofu workflow
+  `ansible-core`, the three declared Ansible collections, the pinned Borgmatic
+  PyPI release in `ansible/roles/borgmatic_backup/defaults/main.yml` (exercised
+  by `native-recovery` CI), Python/OpenTofu workflow
   inputs, Node's `.nvmrc` and Bun's `packageManager` pin, OpenTofu root runtime
   constraints and the SOPS release/checksum pair. Runtime constraints resolve
   against OpenTofu releases, not Terraform. Arbitrary Action inputs, runner changes,
@@ -138,8 +140,9 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 Unadmitted updates and major releases remain separate manual PRs. Non-major is
 not a compatibility guarantee, particularly for Python/Ansible and pre-1.0
 providers. Host tooling updates still require separate review and approval
-when source pins automerge. Borgmatic/Borg/rclone host packages remain coordinated
-manual changes, not independent Renovate updates.
+when source pins automerge. Host installation of Borgmatic (via
+`site.yml --tags backups`) and Borg/rclone host packages remain separately
+reviewed host changes even when Borgmatic's non-major source pin automerges.
 
 ## Observe before deciding
 
@@ -786,6 +789,14 @@ Compose deployments. Komodo's `morning-compose-deploy` procedure runs daily at
 A successful backup does not trigger a deploy. The Komodo stack command checks
 Borgmatic's success stamp and takes `host.lock` for Compose `pull` and `up`; it
 does not reproduce the manual Ansible admission and credential rendering.
+
+Because Komodo cannot recreate its own `komodo-core` and `komodo-periphery`
+containers mid-deploy, `home-lab-komodo-update.timer` runs outside Docker daily
+at 06:30 Pacific (with up to 10 minutes randomized delay) under `host.lock`. It
+fetches `komodo/compose.yml` and `komodo/resources.toml` from `main`, validates
+and pulls before replacing `/srv/komodo/`, and applies only changed files
+without needing SOPS secrets. Run `configure-komodo.yml` manually for bootstrap,
+unit updates, or Komodo OIDC client-secret rotation:
 
 ```sh
 ansible-playbook ansible/playbooks/configure-komodo.yml --check

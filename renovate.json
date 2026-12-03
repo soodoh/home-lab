@@ -154,6 +154,18 @@
       "labels": ["tooling-routine"]
     },
     {
+      "description": "Automerge non-major Borgmatic source pins exercised by native-recovery CI; host installation remains separately approved",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchFileNames": ["ansible/roles/borgmatic_backup/defaults/main.yml"],
+      "matchPackageNames": ["borgmatic"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development and CI tooling",
+      "groupSlug": "development-ci-tooling",
+      "automerge": true,
+      "labels": ["tooling-routine"]
+    },
+    {
       "description": "Admit tested Python and mise workflow inputs, not arbitrary Action inputs or runners",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["uses-with"],
@@ -291,6 +303,14 @@
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>npm|github-tags) depName=(?<depName>[^\\s]+)\\s+(?:[A-Z_]+_VERSION|version): (?<currentValue>[^\\s]+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Track annotated Ansible role tool versions not extracted by native managers",
+      "managerFilePatterns": ["/^ansible/roles/borgmatic_backup/defaults/main\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>pypi) depName=(?<depName>[^\\s]+)\\s+[a-z0-9_]+_version:\\s*\"(?<currentValue>[^\"]+)\""
       ]
     }
   ],

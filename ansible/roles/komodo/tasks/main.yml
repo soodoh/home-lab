@@ -165,3 +165,81 @@
       (komodo_oidc_secret_copy.changed | default(false)) or
       (komodo_stack_files_copy.results | selectattr('item', 'equalto', 'resources.toml')
        | selectattr('changed') | list | length > 0)
+
+- name: Ensure git is installed for scheduled Komodo stack updates
+  ansible.builtin.apt:
+    name: [git]
+    state: present
+    install_recommends: false
+  become: true
+
+- name: Install native Komodo auto-update helper
+  ansible.builtin.copy:
+    src: komodo-update.sh
+    dest: "{{ komodo_update_helper_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install native Komodo auto-update service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ komodo_update_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Update standalone Komodo stack from Git main
+      After=network-online.target docker.service
+      Wants=network-online.target
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=10min
+      Environment=KOMODO_DEPLOY_DIR={{ komodo_deploy_dir }}
+      Environment=KOMODO_PROJECT_NAME={{ komodo_project_name }}
+      Environment=KOMODO_UPDATE_REPO_URL={{ komodo_update_repo_url }}
+      Environment=KOMODO_UPDATE_BRANCH={{ komodo_update_branch }}
+      ExecStart=/usr/bin/flock --exclusive --timeout 300 {{ komodo_host_lock_path }} {{ komodo_update_helper_path }}
+      UMask=0077
+      NoNewPrivileges=true
+      PrivateTmp=true
+      ProtectHome=true
+      ProtectSystem=strict
+      ReadWritePaths={{ komodo_deploy_dir }} {{ komodo_host_lock_path | dirname }} /run/docker.sock
+  become: true
+  notify: Reload systemd daemon for Komodo
+
+- name: Install native daily Komodo auto-update timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ komodo_update_timer }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Schedule daily standalone Komodo stack updates from Git main
+
+      [Timer]
+      OnCalendar={{ komodo_update_calendar }}
+      RandomizedDelaySec={{ komodo_update_randomized_delay }}
+      Persistent=true
+      Unit={{ komodo_update_service }}
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  notify: Reload systemd daemon for Komodo
+
+- name: Flush systemd daemon reload before managing Komodo auto-update timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Manage native Komodo auto-update timer
+  ansible.builtin.systemd_service:
+    name: "{{ komodo_update_timer }}"
+    enabled: "{{ komodo_update_enabled | bool }}"
+    state: "{{ 'started' if komodo_update_enabled | bool else 'stopped' }}"
+  become: true
+  when: not ansible_check_mode

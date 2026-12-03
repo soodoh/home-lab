@@ -94,6 +94,7 @@ jobs:
           python scripts/test-qbittorrent-password.py
           python scripts/test-mosquitto-passwd.py
           python scripts/test-gluetun-hooks.py
+          python scripts/test-komodo-update.py
           python scripts/test-prowlarr-mam-keepalive.py
 
       - name: Run native source validators
@@ -244,7 +245,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes borgbackup sqlite3
-          pip install --quiet borgmatic==2.2.1
+          borgmatic_version=$(python -c "import pathlib, yaml; print(yaml.safe_load(pathlib.Path('ansible/roles/borgmatic_backup/defaults/main.yml').read_text())['borgmatic_backup_version'])")
+          pip install --quiet "borgmatic==${borgmatic_version}"
 
       - name: Test native Borgmatic backup, check, and restore
         run: python scripts/test-borgmatic-native-restore
