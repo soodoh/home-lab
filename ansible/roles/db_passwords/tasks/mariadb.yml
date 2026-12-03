@@ -1,0 +1,197 @@
+---
+# Idempotent MariaDB user/root password check and rotation using the currently
+# mounted root secret BEFORE Compose credential files are overwritten.
+# Also keeps Nextcloud's config.php dbpassword synchronized via native `occ`,
+# since Nextcloud only reads MYSQL_PASSWORD_FILE on initial installation.
+- name: Probe MariaDB app user TCP authentication with desired SOPS password
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u "$1" -Nse "SELECT 1"'
+      - _
+      - "{{ db_passwords_mariadb_target.app_user }}"
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  register: db_passwords_mariadb_app_probe
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Probe Nextcloud config.php dbpassword against desired SOPS password
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - -u
+      - www-data
+      - nextcloud
+      - sh
+      - -c
+      - 'desired="$(cat)"; current="$(php /var/www/html/occ config:system:get dbpassword)"; [ "$current" = "$desired" ]'
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  register: db_passwords_nextcloud_cfg_probe
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Probe MariaDB root TCP authentication with desired SOPS password
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u root -Nse "SELECT 1"'
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  register: db_passwords_mariadb_root_probe
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Rotate MariaDB app user password when out of sync
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat "$1")" mariadb -u root'
+      - _
+      - "{{ db_passwords_mariadb_target.root_secret_path }}"
+    stdin: >-
+      ALTER USER '{{ db_passwords_mariadb_target.app_user }}'@'%' IDENTIFIED BY
+      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      FLUSH PRIVILEGES;
+  become: true
+  changed_when: true
+  when:
+    - db_passwords_mariadb_app_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Update Nextcloud config.php dbpassword via native occ when out of sync
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - -u
+      - www-data
+      - nextcloud
+      - sh
+      - -c
+      - 'php /var/www/html/occ config:system:set dbpassword --value="$(cat)"'
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  changed_when: true
+  when:
+    - db_passwords_nextcloud_cfg_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Rotate MariaDB root password when out of sync
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat "$1")" mariadb -u root'
+      - _
+      - "{{ db_passwords_mariadb_target.root_secret_path }}"
+    stdin: >-
+      ALTER USER 'root'@'localhost' IDENTIFIED BY
+      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      ALTER USER 'root'@'%' IDENTIFIED BY
+      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      FLUSH PRIVILEGES;
+  become: true
+  changed_when: true
+  when:
+    - db_passwords_mariadb_root_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Verify MariaDB app user authentication after rotation
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u "$1" -Nse "SELECT 1"'
+      - _
+      - "{{ db_passwords_mariadb_target.app_user }}"
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  changed_when: false
+  when:
+    - db_passwords_mariadb_app_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Verify Nextcloud connects to MariaDB cleanly via native occ status
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -u
+      - www-data
+      - nextcloud
+      - php
+      - /var/www/html/occ
+      - status
+  become: true
+  changed_when: false
+  when:
+    - db_passwords_mariadb_app_probe.rc != 0 or db_passwords_nextcloud_cfg_probe.rc != 0
+    - not ansible_check_mode
+
+- name: Verify MariaDB root authentication after rotation
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_mariadb_target.container }}"
+      - sh
+      - -c
+      - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u root -Nse "SELECT 1"'
+    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  changed_when: false
+  when:
+    - db_passwords_mariadb_root_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Record affected MariaDB services for Compose recreation
+  ansible.builtin.set_fact:
+    db_passwords_recreate_services: "{{ db_passwords_recreate_services + db_passwords_mariadb_target.recreate_services }}"
+    cacheable: false
+  when: db_passwords_mariadb_app_probe.rc != 0 or db_passwords_nextcloud_cfg_probe.rc != 0 or db_passwords_mariadb_root_probe.rc != 0

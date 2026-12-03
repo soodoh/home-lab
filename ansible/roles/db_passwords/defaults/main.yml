@@ -1,0 +1,27 @@
+---
+db_passwords_controller_root: "{{ playbook_dir }}/../.."
+db_passwords_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
+db_passwords_production_sops_file: "{{ db_passwords_controller_root }}/secrets/production.sops.yaml"
+
+db_passwords_postgres_targets:
+  - name: authentik
+    container: authentik-postgres
+    user: authentik
+    database: authentik
+    sops_key: AUTHENTIK_DB_PASSWORD
+    recreate_services: [postgres, authentik-server, authentik-worker]
+  - name: bookorbit
+    container: bookorbit-db
+    user: bookorbit
+    database: bookorbit
+    sops_key: BOOKORBIT_DB_PASSWORD
+    recreate_services: [bookorbit-db, bookorbit]
+
+db_passwords_mariadb_target:
+  name: nextcloud
+  container: nextcloud-db
+  app_user: nextcloud
+  app_sops_key: NEXTCLOUD_DB_PASSWORD
+  root_sops_key: NEXTCLOUD_DB_ROOT_PASSWORD
+  root_secret_path: /run/secrets/nextcloud_mariadb_root_password
+  recreate_services: [nextcloud-db, nextcloud, nextcloud-cron]

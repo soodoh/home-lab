@@ -64,8 +64,9 @@ services:
       TZ: $TZ
     volumes:
       - type: bind
-        source: /srv/home-lab-state/mosquitto-data/config
-        target: /mosquitto/config
+        source: ./data/mosquitto/mosquitto.conf
+        target: /mosquitto/config/mosquitto.conf
+        read_only: true
       - type: bind
         source: /srv/home-lab-state/mosquitto-data/data
         target: /mosquitto/data
@@ -73,8 +74,10 @@ services:
         source: /srv/home-lab-state/mosquitto-data/log
         target: /mosquitto/log
     ports:
-      # HA uses localhost; LAN IoT devices use the host's LAN IP.
+      # Port 1884 is localhost-only for Home Assistant (no password required);
+      # port 1883 stays strictly authenticated for Frigate and LAN IoT devices.
       - 127.0.0.1:1883:1883
+      - 127.0.0.1:1884:1884
       - ${INTERNAL_HOST_IP:?Set INTERNAL_HOST_IP in .env}:1883:1883
     networks:
       - hass
