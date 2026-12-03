@@ -96,6 +96,7 @@ jobs:
           python scripts/test-gluetun-hooks.py
           python scripts/test-komodo-update.py
           python scripts/test-prowlarr-mam-keepalive.py
+          python scripts/test-hermes-init.py
 
       - name: Run native source validators
         env:

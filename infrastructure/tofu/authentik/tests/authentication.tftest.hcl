@@ -145,7 +145,30 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   assert {
     condition = (
-      length(authentik_certificate_key_pair.signing) == 5 &&
+      authentik_provider_oauth2.providers["hermes"].signing_key == authentik_certificate_key_pair.signing["hermes-oidc"].id &&
+      authentik_certificate_key_pair.signing["hermes-oidc"].certificate_data == "${trimspace(file("${path.module}/hermes-oidc.pem"))}\n" &&
+      authentik_provider_oauth2.providers["hermes"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["hermes"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["hermes"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["hermes"].grant_types) == toset(["authorization_code", "refresh_token"]) &&
+      contains(authentik_provider_oauth2.providers["hermes"].property_mappings, "cbbb63aa-2eac-45b6-a979-c5cde850a462") &&
+      length(authentik_provider_oauth2.providers["hermes"].allowed_redirect_uris) == 1 &&
+      authentik_provider_oauth2.providers["hermes"].allowed_redirect_uris[0].matching_mode == "strict" &&
+      authentik_provider_oauth2.providers["hermes"].allowed_redirect_uris[0].redirect_uri_type == "authorization" &&
+      authentik_provider_oauth2.providers["hermes"].allowed_redirect_uris[0].url == "https://hermes.diloreto.com/auth/callback" &&
+      tostring(authentik_application.applications["hermes"].protocol_provider) == authentik_provider_oauth2.providers["hermes"].id &&
+      !authentik_application.applications["hermes"].meta_hide &&
+      authentik_application.applications["hermes"].meta_launch_url == "https://hermes.diloreto.com/" &&
+      length([for binding in values(local.application_policy_bindings) : binding if binding.application_slug == "hermes"]) == 1 &&
+      authentik_policy_binding.application_access["da4e5ce1-840b-46a2-b643-97c17ba1c9c5"].group == authentik_group.managed["hermes-users"].id &&
+      toset(authentik_group.managed["hermes-users"].users) == toset([5003, 5004])
+    )
+    error_message = "Hermes must have its own signed OIDC client with refresh_token and offline_access for Hermex, exact web callback, and only Paul and Sarabeth."
+  }
+
+  assert {
+    condition = (
+      length(authentik_certificate_key_pair.signing) == 6 &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].id != authentik_certificate_key_pair.signing["vaultwarden-oidc"].id &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].certificate_data == "${trimspace(file("${path.module}/bookorbit-oidc.pem"))}\n" &&
       authentik_certificate_key_pair.signing["bookorbit-oidc"].key_data == "${trimspace(var.authentik_signing_keys.certificates["bookorbit-oidc"].private_key)}\n"

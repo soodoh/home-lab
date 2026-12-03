@@ -1,5 +1,18 @@
 {
   "applicationPolicyBindings": {
+    "da4e5ce1-840b-46a2-b643-97c17ba1c9c5": {
+      "application_slug": "hermes",
+      "enabled": true,
+      "failure_result": false,
+      "group": null,
+      "group_ref": "hermes-users",
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null
+    },
     "d8de5f8e-3eed-410d-85f4-661d300731ad": {
       "application_slug": "bookorbit",
       "enabled": true,
@@ -269,6 +282,23 @@
     }
   },
   "applications": {
+    "hermes": {
+      "backchannel_provider_ids": [],
+      "group": "Other",
+      "import_existing": false,
+      "meta_description": "Hermes Agent dashboard",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://hermes.diloreto.com/",
+      "meta_publisher": "",
+      "name": "Hermes",
+      "open_in_new_tab": false,
+      "policy_engine_mode": "any",
+      "provider_id": "hermes",
+      "provider_type": "oauth2",
+      "slug": "hermes",
+      "uuid": null
+    },
     "komodo": {
       "backchannel_provider_ids": [],
       "group": "Infrastructure",
@@ -833,6 +863,46 @@
     }
   },
   "oauthProviders": {
+    "hermes": {
+      "pk": null,
+      "name": "Hermes OIDC",
+      "authentication_flow": null,
+      "authorization_flow": "0277d983-7cb2-470c-98fd-45e3fa80f5cb",
+      "invalidation_flow": "fc7a2b42-79d4-4cb7-98f7-6d82dd34f227",
+      "client_id": "hermes",
+      "client_type": "confidential",
+      "allowed_redirect_uris": [
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "authorization",
+          "url": "https://hermes.diloreto.com/auth/callback"
+        }
+      ],
+      "access_code_validity": "minutes=1",
+      "access_token_validity": "hours=1",
+      "refresh_token_validity": "days=30",
+      "refresh_token_threshold": "seconds=0",
+      "include_claims_in_id_token": true,
+      "issuer_mode": "per_provider",
+      "sub_mode": "user_uuid",
+      "property_mappings": [
+        "36d7d782-9fa4-453a-8a65-d379d2f3ff73",
+        "e72b12d8-ef3e-4b73-b172-0df830d666d7",
+        "f371dd37-1069-4154-823e-01efd372eb06",
+        "cbbb63aa-2eac-45b6-a979-c5cde850a462"
+      ],
+      "signing_key": null,
+      "signing_certificate_ref": "hermes-oidc",
+      "encryption_key": null,
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "logout_method": "frontchannel",
+      "logout_uri": "",
+      "jwt_federation_sources": [],
+      "jwt_federation_providers": []
+    },
     "komodo": {
       "pk": null,
       "name": "Komodo OIDC",
@@ -1596,6 +1666,15 @@
     }
   },
   "groups": {
+    "hermes-users": {
+      "attributes": {},
+      "is_superuser": false,
+      "membership_set": "personal",
+      "name": "Hermes Users",
+      "parents": [],
+      "pk": null,
+      "roles": []
+    },
     "uchiyomi-users": {
       "attributes": {},
       "is_superuser": false,
@@ -1824,6 +1903,11 @@
     }
   },
   "signingCertificates": {
+    "hermes-oidc": {
+      "certificate_file": "hermes-oidc.pem",
+      "name": "Hermes OIDC",
+      "pk": null
+    },
     "komodo-oidc": {
       "certificate_file": "komodo-oidc.pem",
       "name": "Komodo OIDC",
