@@ -1,17 +1,22 @@
 ---
-# Owner-bound download-client rotation seam: loads SOPS authorities once from
-# the selected application source and passes them explicitly to every consumer.
-- name: Converge download-client providers and downstream consumers
+# Owner-bound media/download-client convergence seam: loads SOPS authorities
+# once from the selected application source and runs each consumer cleanly by tag.
+- name: Converge download-client providers and downstream media consumers
   block:
     - name: Load reviewed production and download-client credentials once
-      ansible.builtin.include_tasks: load-credentials.yml
+      ansible.builtin.include_tasks:
+        file: load-credentials.yml
+        apply:
+          tags: [always]
       vars:
         download_client_load_production: true
+      tags: [always]
 
     - name: Require prior active Compose observation before checking BookOrbit activation
       ansible.builtin.assert:
         that: compose_native_declared_services.stdout_lines is defined
         fail_msg: Download-client convergence requires prior Compose service observation inside the owner-bound transaction.
+      tags: [always]
 
     - name: Refuse to rotate credentials while BookOrbit acquisition is only partially activated
       ansible.builtin.assert:
@@ -19,34 +24,75 @@
           ('bookorbit' in compose_native_declared_services.stdout_lines) ==
           (download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined)
         fail_msg: Complete BookOrbit acquisition activation with the scoped SOPS key before rotating credentials.
+      tags: [always]
 
     - name: Preflight the configured BookOrbit consumer before starting a provider rotation
       ansible.builtin.include_role:
         name: bookorbit
         tasks_from: preflight
+        apply:
+          tags: [download-clients, bookorbit]
       vars:
         bookorbit_controller_root: "{{ download_client_controller_root }}"
         bookorbit_production: "{{ download_client_production_secrets }}"
         bookorbit_download_clients: "{{ download_client_desired }}"
       when: download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined
+      tags: [download-clients, bookorbit]
 
     - name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
       ansible.builtin.include_role:
         name: bookorbit
         tasks_from: verify
+        apply:
+          tags: [download-clients]
       when: download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined
+      tags: [download-clients]
 
-    - name: Converge native download-client credentials
-      ansible.builtin.include_tasks: main.yml
+    - name: Converge native download-client credentials and SABnzbd host whitelist
+      ansible.builtin.include_tasks:
+        file: main.yml
+        apply:
+          tags: [download-clients]
+      tags: [download-clients]
 
-    - name: Sync BookOrbit from the same loaded SOPS revision following native rotation
+    - name: Ensure BookOrbit download-client categories on qBittorrent and SABnzbd
+      ansible.builtin.include_tasks:
+        file: categories.yml
+        apply:
+          tags: [download-clients]
+      when: download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined
+      tags: [download-clients]
+
+    - name: Sync BookOrbit connections and Authentik OIDC secret from the same SOPS revision
       ansible.builtin.include_role:
         name: bookorbit
+        apply:
+          tags: [download-clients, bookorbit]
       vars:
         bookorbit_controller_root: "{{ download_client_controller_root }}"
         bookorbit_production: "{{ download_client_production_secrets }}"
         bookorbit_download_clients: "{{ download_client_desired }}"
       when: download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined
+      tags: [download-clients, bookorbit]
+
+    - name: Trigger Prowlarr ApplicationIndexerSync for Sonarr and Radarr
+      ansible.builtin.include_tasks:
+        file: prowlarr-sync.yml
+        apply:
+          tags: [prowlarr-sync]
+      tags: [prowlarr-sync]
+
+    - name: Selectively converge Jellyfin LDAP-Auth plugin settings preserving LdapUsers
+      ansible.builtin.include_tasks:
+        file: jellyfin-ldap.yml
+        apply:
+          tags: [jellyfin-ldap]
+      when: download_client_production_secrets.JELLYFIN_LDAP_BIND_PASSWORD is defined
+      tags: [jellyfin-ldap]
   always:
     - name: Clear nonpersistent download-client credential facts
-      ansible.builtin.include_tasks: clear-credentials.yml
+      ansible.builtin.include_tasks:
+        file: clear-credentials.yml
+        apply:
+          tags: [always]
+      tags: [always]

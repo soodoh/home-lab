@@ -116,3 +116,35 @@
     (download_client_sab_verified.json | default({})).get('auth') != 'apikey'
   check_mode: false
   no_log: true
+
+- name: Read current SABnzbd host_whitelist setting
+  ansible.builtin.set_fact:
+    download_client_sab_host_whitelists: >-
+      {{ (download_client_sab_current.content | b64decode) |
+         regex_findall('(?m)^host_whitelist\s*=\s*(.+?)\s*$') }}
+    cacheable: false
+  no_log: true
+
+- name: Converge SABnzbd host_whitelist for tailnet ingress when out of sync
+  ansible.builtin.uri:
+    url: "http://{{ download_client_arr_ip }}:8080/api"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      mode: set_config
+      section: misc
+      keyword: host_whitelist
+      value: "{{ download_client_sab_host_whitelist }}"
+      apikey: "{{ download_client_desired.sabnzbd_api_key }}"
+      output: json
+    status_code: 200
+    return_content: true
+  register: download_client_sab_whitelist_update
+  changed_when: true
+  failed_when: >-
+    download_client_sab_whitelist_update.status != 200 or
+    (download_client_sab_whitelist_update.json | default({})).get('error') is not none
+  when:
+    - not ansible_check_mode
+    - (download_client_sab_host_whitelists | first | default('') | trim) != download_client_sab_host_whitelist
+  no_log: true
