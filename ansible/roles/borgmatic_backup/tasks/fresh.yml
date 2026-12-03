@@ -1,16 +1,30 @@
 ---
 - name: Create and record a fresh Borgmatic backup under the shared host lock
-  ansible.builtin.script:
-    cmd: >-
-      borgmatic-host.py capture
-      --mode create
-      --lock-path {{ borgmatic_backup_host_lock_path | quote }}
-      --borgmatic-bin {{ borgmatic_backup_bin | quote }}
-      --config {{ borgmatic_backup_config_path | quote }}
-      --games-repo {{ borgmatic_backup_games_repository_path | quote }}
-      --last-success-path {{ borgmatic_backup_last_success_path | quote }}
-      --borg-base-dir {{ borgmatic_backup_cache_dir | default('/var/cache/borgmatic') | quote }}
-      --state-dir {{ borgmatic_backup_state_dir | quote }}
-    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - -ec
+      - >-
+        lock=$1; flock_bin=$2; timeout=$3; borgmatic_bin=$4; config=$5; last_success=$6;
+        test -f "$lock" && test ! -L "$lock";
+        exec 9<"$lock";
+        "$flock_bin" --exclusive --timeout "$timeout" 9;
+        "$borgmatic_bin" --config "$config" --verbosity 1 create --stats;
+        mkdir -p -- "$(dirname "$last_success")";
+        tmp=$(mktemp "${last_success}.XXXXXX");
+        trap 'rm -f -- "$tmp"' EXIT;
+        printf '{"completed_at":"%s","mode":"create"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp";
+        chmod 0644 "$tmp";
+        mv -f -- "$tmp" "$last_success"
+      - --
+      - "{{ borgmatic_backup_host_lock_path }}"
+      - "{{ borgmatic_backup_flock_bin }}"
+      - "{{ borgmatic_backup_flock_timeout | string }}"
+      - "{{ borgmatic_backup_bin }}"
+      - "{{ borgmatic_backup_config_path }}"
+      - "{{ borgmatic_backup_last_success_path }}"
+  environment:
+    BORG_BASE_DIR: "{{ borgmatic_backup_cache_dir | default('/var/cache/borgmatic') }}"
+    BORGMATIC_STATE_DIR: "{{ borgmatic_backup_state_dir }}"
   become: true
   changed_when: true

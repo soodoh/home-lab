@@ -1,4 +1,4 @@
 ---
 - name: Refuse an implicit SOPS authority role action
   ansible.builtin.fail:
-    msg: Import sops_authority with tasks_from=load or tasks_from=clear.
+    msg: Import sops_authority with tasks_from=load.

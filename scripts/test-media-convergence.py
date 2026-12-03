@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise jellyfin_ldap and prowlarr_sync roles via synthetic HTTP and fixture adapters."""
+"""Exercise jellyfin_ldap and prowlarr_sync roles via synthetic HTTP and ephemeral SOPS fixtures."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -88,15 +89,32 @@ class StubMediaServer:
 
 class MediaConvergenceTest(unittest.TestCase):
     def _run_role(self, role: str, extra_vars: dict[str, object], *flags: str) -> subprocess.CompletedProcess[str]:
+        age_keygen = shutil.which("age-keygen")
+        sops_bin = shutil.which("sops")
+        if not age_keygen or not sops_bin:
+            raise RuntimeError("Media convergence tests require age-keygen and sops on PATH")
         with tempfile.TemporaryDirectory(prefix=f"{role}-test-") as raw:
             work = Path(raw)
-            inputs_dir = work / "inputs"
-            inputs_dir.mkdir(mode=0o700)
-            (inputs_dir / "production.json").write_text(json.dumps({
+            age_key = work / "age.key"
+            subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
+            age_key.chmod(0o600)
+            recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
+            plain = work / "plain-production.json"
+            prod_sops = work / "production.sops.yaml"
+            plain.write_text(json.dumps({
                 "JELLYFIN_API_KEY": JELLYFIN_API_KEY,
                 "JELLYFIN_LDAP_BIND_PASSWORD": LDAP_BIND_PASSWORD,
                 "PROWLARR_API_KEY": PROWLARR_API_KEY,
             }), encoding="utf-8")
+            try:
+                subprocess.run(
+                    [sops_bin, "--encrypt", "--age", recipient, "--input-type", "json", "--output-type", "yaml", "--output", str(prod_sops), str(plain)],
+                    cwd=work,
+                    check=True,
+                    capture_output=True,
+                )
+            finally:
+                plain.unlink(missing_ok=True)
             play = work / "play.yml"
             play.write_text(
                 f"---\n- hosts: localhost\n  gather_facts: false\n  tasks:\n"
@@ -105,7 +123,9 @@ class MediaConvergenceTest(unittest.TestCase):
             )
             vars_file = work / "vars.json"
             vars_file.write_text(json.dumps({
-                "sops_authority_inputs_dir": str(inputs_dir),
+                "sops_authority_production_file": str(prod_sops),
+                "sops_authority_age_keyfile": str(age_key),
+                "sops_authority_sops_binary": sops_bin,
                 **extra_vars,
             }), encoding="utf-8")
             res = subprocess.run(

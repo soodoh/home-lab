@@ -36,6 +36,34 @@ def _synthetic_production() -> dict[str, str]:
     return values
 
 
+def _make_age_key(work: Path) -> tuple[Path, str, str]:
+    age_keygen = shutil.which("age-keygen")
+    sops_bin = shutil.which("sops")
+    if not age_keygen or not sops_bin:
+        raise RuntimeError("Native SOPS tests require age-keygen and sops on PATH")
+    age_key = work / "age.key"
+    subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
+    age_key.chmod(0o600)
+    recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
+    return age_key, recipient, sops_bin
+
+
+def _encrypt_sops(work: Path, sops_bin: str, recipient: str, name: str, payload: dict, fmt: str) -> Path:
+    plain = work / f"plain-{name}.{fmt}"
+    enc = work / f"{name}.sops.{fmt}"
+    plain.write_text(json.dumps(payload) if fmt == "json" else yaml.safe_dump(payload), encoding="utf-8")
+    try:
+        subprocess.run(
+            [sops_bin, "--encrypt", "--age", recipient, "--input-type", fmt, "--output-type", fmt, "--output", str(enc), str(plain)],
+            cwd=work,
+            check=True,
+            capture_output=True,
+        )
+    finally:
+        plain.unlink(missing_ok=True)
+    return enc
+
+
 def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None = None, expected: int = 0) -> subprocess.CompletedProcess[str]:
     playbook_path = work / "play.yml"
     playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
@@ -75,8 +103,10 @@ class NativeFileRendering(unittest.TestCase):
             }
             cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
-            inputs_dir = work / "inputs"
-            inputs_dir.mkdir(mode=0o700)
+            age_key, recipient, sops_bin = _make_age_key(work)
+            prod_sops = work / "production.sops.yaml"
+            oidc_sops = _encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = _encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
             environment_path = work / "production.env"
             playbook = [{
                 "name": "Exercise native credential rendering",
@@ -88,7 +118,11 @@ class NativeFileRendering(unittest.TestCase):
                     "compose_native_controller_root": str(ROOT),
                     "compose_native_credentials_dir": str(work),
                     "compose_native_credentials": credentials,
-                    "compose_native_credential_inputs_dir": str(inputs_dir),
+                    "compose_native_sops_file": str(prod_sops),
+                    "compose_native_authentik_sops_file": str(oidc_sops),
+                    "compose_native_cli_proxy_sops_file": str(cli_sops),
+                    "compose_native_sops_binary": sops_bin,
+                    "compose_native_sops_age_keyfile": str(age_key),
                     "compose_native_runtime_env_path": str(environment_path),
                     "compose_native_runtime_env_owner": uid,
                     "compose_native_runtime_env_group": gid,
@@ -99,9 +133,7 @@ class NativeFileRendering(unittest.TestCase):
             }]
 
             def render(values: dict[str, str], expected_status: int = 0) -> str:
-                (inputs_dir / "production.json").write_text(json.dumps(values))
-                (inputs_dir / "authentik.json").write_text(json.dumps(oidc_secrets))
-                (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
+                _encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
                 result = _run_play(work, playbook)
                 self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
                 return result.stdout + result.stderr
@@ -169,17 +201,10 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual((work / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
 
     def test_community_sops_end_to_end_decryption_and_compose_validation(self) -> None:
-        age_keygen = shutil.which("age-keygen")
-        sops_bin = shutil.which("sops")
-        if not age_keygen or not sops_bin:
-            self.skipTest("Native SOPS decryption test requires age-keygen and sops")
         with tempfile.TemporaryDirectory(prefix="native-sops-e2e-") as directory:
             work = Path(directory)
             uid, gid = str(os.getuid()), str(os.getgid())
-            age_key = work / "age.key"
-            subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
-            age_key.chmod(0o600)
-            recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
+            age_key, recipient, sops_bin = _make_age_key(work)
 
             production = _synthetic_production()
             oidc_secrets = {
@@ -193,22 +218,9 @@ class NativeFileRendering(unittest.TestCase):
             }
             cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
-            def encrypt(name: str, payload: dict, fmt: str) -> Path:
-                plain = work / f"plain-{name}.{fmt}"
-                enc = work / f"{name}.sops.{fmt}"
-                plain.write_text(json.dumps(payload) if fmt == "json" else yaml.safe_dump(payload))
-                subprocess.run(
-                    [sops_bin, "--encrypt", "--age", recipient, "--input-type", fmt, "--output-type", fmt, "--output", str(enc), str(plain)],
-                    cwd=work,
-                    check=True,
-                    capture_output=True,
-                )
-                plain.unlink()
-                return enc
-
-            prod_sops = encrypt("production", production, "yaml")
-            oidc_sops = encrypt("client-secrets", oidc_secrets, "json")
-            cli_sops = encrypt("cli-proxy-api", cli_proxy, "yaml")
+            prod_sops = _encrypt_sops(work, sops_bin, recipient, "production", production, "yaml")
+            oidc_sops = _encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = _encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
 
             creds_dir = work / "creds"
             creds_dir.mkdir(mode=0o700)
@@ -329,27 +341,35 @@ class NativeFileRendering(unittest.TestCase):
             self.assertRegex(res2.stdout, r"changed=0\s")
             self.assertEqual(certificate.read_text(), "synthetic-private-certificate")
 
-    def test_hass_oidc_converges_via_sops_authority_fixture_adapter(self) -> None:
+    def test_hass_oidc_converges_via_sops_authority(self) -> None:
         with tempfile.TemporaryDirectory(prefix="hass-oidc-test-") as directory:
             work = Path(directory)
             uid, gid = str(os.getuid()), str(os.getgid())
             secrets_yaml = work / "secrets.yaml"
             secrets_yaml.write_text("other: keep\nhass_oidc_client_secret: old-secret\n", encoding="utf-8")
             secrets_yaml.chmod(0o600)
-            inputs_dir = work / "inputs"
-            inputs_dir.mkdir(mode=0o700)
+            age_key, recipient, sops_bin = _make_age_key(work)
             new_secret = "H" * 52
-            (inputs_dir / "authentik.json").write_text(json.dumps({
-                "schemaVersion": 2,
-                "oauthProviders": {"21": {"client_secret": new_secret}},
-            }), encoding="utf-8")
+            authentik_sops = _encrypt_sops(
+                work,
+                sops_bin,
+                recipient,
+                "client-secrets",
+                {
+                    "schemaVersion": 2,
+                    "oauthProviders": {"21": {"client_secret": new_secret}},
+                },
+                "json",
+            )
             play = [{
                 "hosts": "localhost",
                 "gather_facts": False,
                 "vars": {
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
-                    "sops_authority_inputs_dir": str(inputs_dir),
+                    "sops_authority_authentik_file": str(authentik_sops),
+                    "sops_authority_age_keyfile": str(age_key),
+                    "sops_authority_sops_binary": sops_bin,
                     "hass_oidc_secrets_path": str(secrets_yaml),
                     "hass_oidc_owner": uid,
                     "hass_oidc_group": gid,

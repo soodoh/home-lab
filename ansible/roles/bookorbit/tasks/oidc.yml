@@ -21,11 +21,6 @@
       return_content: true
       body_format: json
   block:
-    - name: Initialize BookOrbit OIDC loaded-authority tracking
-      ansible.builtin.set_fact:
-        bookorbit_oidc_loaded_authorities: []
-        cacheable: false
-
     - name: Load BookOrbit OIDC client secret from Authentik SOPS when not caller-supplied
       when: bookorbit_oidc_client_secret is not defined or bookorbit_oidc_client_secret | length == 0
       block:
@@ -41,7 +36,6 @@
 
         - name: Select the managed BookOrbit OIDC client secret
           ansible.builtin.set_fact:
-            bookorbit_oidc_loaded_authorities: "{{ sops_authority_loaded_now }}"
             bookorbit_oidc_client_secret: "{{ sops_authority_data.authentik.oauthProviders.bookorbit.client_secret | default('') }}"
             cacheable: false
 
@@ -86,17 +80,3 @@
       failed_when: bookorbit_oidc_test.status != 200 or not (bookorbit_oidc_test.json.success | default(true))
       changed_when: false
       when: not ansible_check_mode
-  always:
-    - name: Clear decrypted Authentik OIDC authority loaded for BookOrbit
-      ansible.builtin.include_role:
-        name: sops_authority
-        tasks_from: clear
-      vars:
-        sops_authority_clear_names: "{{ bookorbit_oidc_loaded_authorities | default([]) }}"
-
-    - name: Clear nonpersistent BookOrbit OIDC credential facts
-      ansible.builtin.set_fact:
-        bookorbit_oidc_loaded_authorities: []
-        bookorbit_oidc_client_secret: ""
-        bookorbit_oidc_existing: {}
-        cacheable: false

@@ -15,11 +15,6 @@
         sops_authority_controller_root: "{{ prowlarr_sync_controller_root }}"
         sops_authority_names: [production]
 
-    - name: Record Prowlarr sync loaded authorities for scoped cleanup
-      ansible.builtin.set_fact:
-        prowlarr_sync_loaded_authorities: "{{ sops_authority_loaded_now }}"
-        cacheable: false
-
     - name: Require Prowlarr API key in production SOPS
       ansible.builtin.assert:
         that:
@@ -42,10 +37,3 @@
         return_content: false
       changed_when: true
       when: not ansible_check_mode
-  always:
-    - name: Clear decrypted SOPS authorities loaded for Prowlarr sync
-      ansible.builtin.include_role:
-        name: sops_authority
-        tasks_from: clear
-      vars:
-        sops_authority_clear_names: "{{ prowlarr_sync_loaded_authorities | default([]) }}"

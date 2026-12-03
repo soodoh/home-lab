@@ -63,6 +63,8 @@ repositories:
 
 encryption_passcommand: cat {{ borgmatic_backup_passphrase_path }}
 compression: auto,zstd,3
+# Interpreted as octal 0027 by Borgmatic (YAML integer without leading 0).
+umask: 27
 lock_wait: 60
 archive_name_format: "home-lab-{now:%Y-%m-%dT%H:%M:%S}"
 one_file_system: false

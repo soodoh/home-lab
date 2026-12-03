@@ -4,6 +4,7 @@
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -125,21 +126,61 @@ class Convergence(unittest.TestCase):
     - ansible.builtin.include_role:
         name: bookorbit
 ''')
+        age_keygen = shutil.which('age-keygen')
+        self.sops_bin = shutil.which('sops')
+        if not age_keygen or not self.sops_bin:
+            raise RuntimeError('BookOrbit convergence tests require age-keygen and sops on PATH')
+        self.age_key = self.work / 'age.key'
+        subprocess.run([age_keygen, '-o', str(self.age_key)], check=True, capture_output=True)
+        self.age_key.chmod(0o600)
+        self.age_recipient = subprocess.run(
+            [age_keygen, '-y', str(self.age_key)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def _encrypt_sops(self, name, payload, fmt):
+        plain = self.work / f'plain-{name}.json'
+        enc = self.work / f'{name}.sops.{fmt}'
+        plain.write_text(json.dumps(payload), encoding='utf-8')
+        try:
+            subprocess.run(
+                [self.sops_bin, '--encrypt', '--age', self.age_recipient, '--input-type', 'json', '--output-type', fmt, '--output', str(enc), str(plain)],
+                cwd=self.work,
+                check=True,
+                capture_output=True,
+            )
+        finally:
+            plain.unlink(missing_ok=True)
+        return enc
 
     def run_playbook(self, *args, succeeds=True):
+        prod_sops = self._encrypt_sops('production', {
+            'BOOKORBIT_CONVERGENCE_API_KEY': 'bok_fixture',
+            'BOOKORBIT_REQUEST_ENCRYPTION_KEY': 'b' * 64,
+            'PROWLARR_API_KEY': self.server.current['prowlarr'],
+        }, 'yaml')
+        dc_sops = self._encrypt_sops('download-clients', {
+            'qbittorrent_username': 'fixture',
+            'qbittorrent_password': self.server.current['qbittorrent'],
+        }, 'yaml')
+        oidc_sops = self._encrypt_sops('client-secrets', {
+            'schemaVersion': 2,
+            'oauthProviders': {
+                'bookorbit': {'client_secret': self.server.oidc_secret},
+            },
+        }, 'json')
         variables = self.work / 'vars.json'
         variables.write_text(json.dumps({
             'bookorbit_api_url': f'http://127.0.0.1:{self.server.server_port}/api/v1',
-            'bookorbit_oidc_client_secret': self.server.oidc_secret,
-            'bookorbit_production': {
-                'BOOKORBIT_CONVERGENCE_API_KEY': 'bok_fixture',
-                'BOOKORBIT_REQUEST_ENCRYPTION_KEY': 'b' * 64,
-                'PROWLARR_API_KEY': self.server.current['prowlarr'],
-            },
-            'bookorbit_download_clients': {
-                'qbittorrent_username': 'fixture',
-                'qbittorrent_password': self.server.current['qbittorrent'],
-            },
+            'bookorbit_sops_age_keyfile': str(self.age_key),
+            'bookorbit_authentik_sops_file': str(oidc_sops),
+            'sops_authority_production_file': str(prod_sops),
+            'sops_authority_download_clients_file': str(dc_sops),
+            'sops_authority_authentik_file': str(oidc_sops),
+            'sops_authority_age_keyfile': str(self.age_key),
+            'sops_authority_sops_binary': self.sops_bin,
         }))
         result = subprocess.run(
             ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(self.play), '-e', f'@{variables}', *args],

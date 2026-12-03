@@ -1,7 +1,5 @@
 ---
-# Unified Selected application source loader. Supports two adapters at one seam:
-# native community.sops decryption in production and a synthetic JSON inputs
-# directory in isolated controller tests.
+# Single-responsibility SOPS authority loader using native community.sops decryption.
 - name: Load requested SOPS credential authorities
   no_log: true
   vars:
@@ -27,7 +25,6 @@
                         | selectattr('value', 'truthy')
                         | map(attribute='key') | list)
          | list }}
-    sops_authority_use_fixtures: "{{ (sops_authority_inputs_dir | default('') | length) > 0 }}"
   block:
     - name: Validate requested SOPS authority names
       ansible.builtin.assert:
@@ -36,32 +33,17 @@
           - (sops_authority_requested | difference(sops_authority_registry.keys() | list)) | length == 0
         fail_msg: "sops_authority=refused reason=unknown_authority"
 
-    - name: Record authorities loaded by this invocation
+    - name: Initialize SOPS authority cache fact
       ansible.builtin.set_fact:
-        sops_authority_loaded_now: "{{ sops_authority_missing }}"
         sops_authority_data: "{{ sops_authority_existing }}"
         cacheable: false
-
-    - name: Load synthetic authority fixtures for isolated testing
-      ansible.builtin.set_fact:
-        sops_authority_data: >-
-          {{ sops_authority_data | combine({
-               item: (lookup('ansible.builtin.file', sops_authority_inputs_dir ~ '/' ~ item ~ '.json') | from_json)
-             }) }}
-        cacheable: false
-      loop: "{{ sops_authority_missing }}"
-      when:
-        - sops_authority_missing | length > 0
-        - sops_authority_use_fixtures | bool
 
     - name: Require a controller age key file for native SOPS decryption
       ansible.builtin.assert:
         that:
           - sops_authority_age_keyfile | default('') | length > 0
         fail_msg: "sops_authority=refused reason=missing_age_key_file"
-      when:
-        - sops_authority_missing | length > 0
-        - not (sops_authority_use_fixtures | bool)
+      when: sops_authority_missing | length > 0
 
     - name: Decrypt missing SOPS authorities natively via community.sops
       ansible.builtin.set_fact:
@@ -84,9 +66,7 @@
              }) }}
         cacheable: false
       loop: "{{ sops_authority_missing }}"
-      when:
-        - sops_authority_missing | length > 0
-        - not (sops_authority_use_fixtures | bool)
+      when: sops_authority_missing | length > 0
 
     - name: Validate Authentik OIDC authority schema
       ansible.builtin.assert:

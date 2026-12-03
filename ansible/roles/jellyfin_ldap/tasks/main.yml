@@ -36,11 +36,6 @@
         sops_authority_controller_root: "{{ jellyfin_ldap_controller_root }}"
         sops_authority_names: [production]
 
-    - name: Record Jellyfin LDAP loaded authorities for scoped cleanup
-      ansible.builtin.set_fact:
-        jellyfin_ldap_loaded_authorities: "{{ sops_authority_loaded_now }}"
-        cacheable: false
-
     - name: Require Jellyfin API key and LDAP bind password in production SOPS
       ansible.builtin.assert:
         that:
@@ -86,16 +81,3 @@
       when:
         - not ansible_check_mode
         - jellyfin_ldap_current.json != jellyfin_ldap_merged
-  always:
-    - name: Clear decrypted SOPS authorities loaded for Jellyfin LDAP
-      ansible.builtin.include_role:
-        name: sops_authority
-        tasks_from: clear
-      vars:
-        sops_authority_clear_names: "{{ jellyfin_ldap_loaded_authorities | default([]) }}"
-
-    - name: Clear nonpersistent Jellyfin LDAP configuration facts
-      ansible.builtin.set_fact:
-        jellyfin_ldap_current: {}
-        jellyfin_ldap_merged: {}
-        cacheable: false
