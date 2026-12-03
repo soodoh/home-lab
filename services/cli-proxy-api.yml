@@ -21,9 +21,13 @@ services:
         source: /srv/home-lab-state/cli-proxy-api/auths
         target: /root/.cli-proxy-api
     networks:
-      - egress
-      - cli-proxy-ingress
-      - hermes-llm
+      egress: {}
+      cli-proxy-ingress: {}
+      hermes-llm:
+        # Distinct alias so Docker DNS resolves exclusively to this ICC-on bridge
+        # rather than the shared ICC-off egress bridge.
+        aliases:
+          - cli-proxy-api-internal
 
 networks:
   cli-proxy-ingress:

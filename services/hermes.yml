@@ -25,7 +25,7 @@ services:
       HERMES_DASHBOARD_OIDC_ISSUER: "https://auth.diloreto.com/application/o/hermes/"
       HERMES_DASHBOARD_OIDC_CLIENT_ID: "hermes"
       HERMES_DASHBOARD_OIDC_SCOPES: "openid profile email offline_access"
-      OPENAI_BASE_URL: "http://cli-proxy-api:8317/v1"
+      OPENAI_BASE_URL: "http://cli-proxy-api-internal:8317/v1"
     secrets:
       - hermes_oidc_client_secret
       - hermes_cli_proxy_api_key
