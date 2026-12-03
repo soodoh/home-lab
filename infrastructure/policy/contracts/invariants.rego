@@ -89,6 +89,8 @@ deny contains sprintf("authentik: desired.json must not contain secret field %s"
 # Credential files must stay under /etc/docker-compose/credentials/, root-owned, and non-world-accessible.
 credentials_path := "services/credentials.json"
 
+valid_credential_sources := {"production", "authentik", "cli_proxy"}
+
 deny contains sprintf("credentials: unsafe path or permissions for %s", [entry.path]) if {
 	credentials_path in object.keys(files)
 	some entry in object.get(files[credentials_path], "files", [])
@@ -99,4 +101,60 @@ valid_credential_file(entry) if {
 	startswith(entry.path, "/etc/docker-compose/credentials/")
 	entry.owner == "0"
 	regex.match(`^0[0-7]{2}0$`, entry.mode)
+}
+
+deny contains sprintf("credentials: invalid source or selector for %s", [entry.path]) if {
+	credentials_path in object.keys(files)
+	some entry in object.get(files[credentials_path], "files", [])
+	not valid_credential_selector(entry)
+}
+
+valid_credential_selector(entry) if {
+	has_key := "key" in object.keys(entry)
+	has_template := "template" in object.keys(entry)
+	has_key != has_template
+	source := object.get(entry, "source", "production")
+	source in valid_credential_sources
+}
+
+compose_referenced_credential_paths := {file |
+	some path in included_compose_paths
+	path in object.keys(files)
+	some _, secret in object.get(files[path], "secrets", {})
+	file := object.get(secret, "file", "")
+	is_string(file)
+	startswith(file, "/etc/docker-compose/credentials/")
+} | {src |
+	some path in included_compose_paths
+	path in object.keys(files)
+	some _, svc in object.get(files[path], "services", {})
+	some vol in object.get(svc, "volumes", [])
+	src := compose_volume_source(vol)
+	startswith(src, "/etc/docker-compose/credentials/")
+}
+
+compose_volume_source(vol) := split(vol, ":")[0] if {
+	is_string(vol)
+} else := vol.source if {
+	is_object(vol)
+	is_string(vol.source)
+} else := ""
+
+declared_credential_paths := {entry.path |
+	credentials_path in object.keys(files)
+	some entry in object.get(files[credentials_path], "files", [])
+}
+
+deny contains sprintf("credentials: Compose mounts undeclared credential file %s", [path]) if {
+	"docker-compose.yml" in object.keys(files)
+	credentials_path in object.keys(files)
+	some path in compose_referenced_credential_paths
+	not (path in declared_credential_paths)
+}
+
+deny contains sprintf("credentials: declared credential file %s is not referenced by Compose", [path]) if {
+	"docker-compose.yml" in object.keys(files)
+	credentials_path in object.keys(files)
+	some path in declared_credential_paths
+	not (path in compose_referenced_credential_paths)
 }

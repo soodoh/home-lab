@@ -22,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 ROLE = ROOT / "ansible/roles/borgmatic_backup"
 SYNC_SCRIPT = ROLE / "files/borg-proton-sync.py"
+HOST_SCRIPT = ROLE / "files/borgmatic-host.py"
 
 
 class BorgProtonSyncBehaviorTest(unittest.TestCase):
@@ -239,25 +240,102 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
-    def test_fresh_backup_serializes_all_steps_on_the_configured_host_lock(self) -> None:
-        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
-        tasks = yaml.safe_load((ROLE / "tasks/fresh.yml").read_text(encoding="utf-8"))
-        self.assertEqual(len(tasks), 1)
-        lock_path = "/synthetic backup/host.lock"
-        env = Environment(loader=FileSystemLoader(str(ROLE / "templates")))
-        defaults["borgmatic_backup_host_lock_path"] = lock_path
-        defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
-        argv = [env.from_string(arg).render(**defaults) for arg in tasks[0]["ansible.builtin.command"]["argv"]]
-        self.assertEqual(argv[:2], ["/usr/bin/bash", "-ec"])
-        self.assertEqual(argv[3:], [
-            "--", lock_path, defaults["borgmatic_backup_config_path"], defaults["borgmatic_backup_games_repository_path"],
-            defaults["borgmatic_backup_last_success_path"],
-            defaults["borgmatic_backup_bin"],
-        ])
-        self.assertIn("/usr/bin/flock --exclusive --timeout 300 9", argv[2])
-        self.assertIn('"$5" --config "$2" --verbosity 1 create --stats', argv[2])
-        self.assertIn('/usr/bin/chmod -R g+rX,o= "$3"', argv[2])
-        self.assertIn('/usr/bin/install -m 0644 /dev/null "$4"', argv[2])
+    def test_host_capture_enforces_lock_permissions_modes_and_json_stamp(self) -> None:
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            lock_path = tmp / "synthetic backup" / "host.lock"
+            lock_path.parent.mkdir(parents=True)
+            lock_path.write_text("", encoding="utf-8")
+            games_repo = tmp / "games/borg/home-lab"
+            (games_repo / "data").mkdir(parents=True)
+            repo_file = games_repo / "data/chunk"
+            repo_file.write_text("chunk", encoding="utf-8")
+            repo_file.chmod(0o604)
+            (games_repo / "data").chmod(0o705)
+            last_success = tmp / "state/last-success.json"
+            calls_log = tmp / "borgmatic-calls.jsonl"
+
+            fake_borgmatic = tmp / "borgmatic"
+            fake_borgmatic.write_text(
+                f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+""",
+                encoding="utf-8",
+            )
+            fake_borgmatic.chmod(0o755)
+
+            base_cmd = [
+                sys.executable,
+                str(HOST_SCRIPT),
+                "capture",
+                "--lock-path",
+                str(lock_path),
+                "--lock-timeout",
+                "0.2",
+                "--borgmatic-bin",
+                str(fake_borgmatic),
+                "--config",
+                str(tmp / "config.yaml"),
+                "--games-repo",
+                str(games_repo),
+                "--last-success-path",
+                str(last_success),
+                "--borg-base-dir",
+                str(tmp / "cache"),
+                "--state-dir",
+                str(tmp / "state"),
+            ]
+
+            # Symlinked host lock must be refused
+            link_lock = tmp / "link.lock"
+            link_lock.symlink_to(lock_path)
+            sym_res = subprocess.run(
+                [sys.executable, str(HOST_SCRIPT), "capture", "--mode", "create", "--lock-path", str(link_lock)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(sym_res.returncode, 0)
+            self.assertIn("host_lock_unavailable", sym_res.stderr)
+
+            # Contended host lock times out without running borgmatic
+            with lock_path.open("rb") as holder:
+                fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    contended = subprocess.run([*base_cmd, "--mode", "create"], capture_output=True, text=True, check=False)
+                finally:
+                    fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            self.assertNotEqual(contended.returncode, 0)
+            self.assertIn("host_lock_timeout", contended.stderr)
+            self.assertFalse(calls_log.exists())
+
+            # Create mode runs only create, fixes g+rX,o=, writes JSON stamp
+            create_res = subprocess.run([*base_cmd, "--mode", "create"], capture_output=True, text=True, check=False)
+            self.assertEqual(create_res.returncode, 0, create_res.stderr)
+            calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][-2:], ["create", "--stats"])
+            self.assertEqual(repo_file.stat().st_mode & 0o777, 0o640)
+            self.assertEqual((games_repo / "data").stat().st_mode & 0o777, 0o750)
+            self.assertEqual(last_success.stat().st_mode & 0o777, 0o644)
+            stamp = json.loads(last_success.read_text(encoding="utf-8"))
+            self.assertEqual(stamp["mode"], "create")
+            self.assertIn("completed_at", stamp)
+
+            # Daily mode runs create followed by prune compact check
+            calls_log.unlink()
+            daily_res = subprocess.run([*base_cmd, "--mode", "daily"], capture_output=True, text=True, check=False)
+            self.assertEqual(daily_res.returncode, 0, daily_res.stderr)
+            daily_calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(daily_calls), 2)
+            self.assertEqual(daily_calls[0][-2:], ["create", "--stats"])
+            self.assertEqual(daily_calls[1][-3:], ["prune", "compact", "check"])
+            self.assertEqual(json.loads(last_success.read_text(encoding="utf-8"))["mode"], "daily")
 
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))

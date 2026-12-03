@@ -123,11 +123,45 @@ test_credentials_refuses_world_readable_or_outside_path if {
 	bad := {
 		"path": "services/credentials.json",
 		"contents": {"files": [
-			{"path": "/etc/docker-compose/credentials/a", "owner": "0", "mode": "0644"},
-			{"path": "/tmp/outside", "owner": "0", "mode": "0400"},
+			{"path": "/etc/docker-compose/credentials/a", "key": "A", "owner": "0", "mode": "0644"},
+			{"path": "/tmp/outside", "key": "B", "owner": "0", "mode": "0400"},
+			{"path": "/etc/docker-compose/credentials/bad-src", "source": "unknown", "key": "C", "owner": "0", "mode": "0400"},
 		]},
 	}
 	"credentials: unsafe path or permissions for /etc/docker-compose/credentials/a" in main.deny with input as [bad]
 	"credentials: unsafe path or permissions for /tmp/outside" in main.deny with input as [bad]
+	"credentials: invalid source or selector for /etc/docker-compose/credentials/bad-src" in main.deny with input as [bad]
+}
+
+test_credentials_bidirectional_compose_manifest_invariant if {
+	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
+	sample := {
+		"path": "services/sample.yml",
+		"contents": {
+			"services": {"app": {
+				"image": sprintf("example/app:1.2.3@sha256:%s", [sample_sha]),
+				"volumes": [{"type": "bind", "source": "/etc/docker-compose/credentials/bind-cfg", "target": "/cfg"}],
+			}},
+			"secrets": {"s1": {"file": "/etc/docker-compose/credentials/secret-a"}},
+		},
+	}
+	matching_creds := {
+		"path": "services/credentials.json",
+		"contents": {"files": [
+			{"path": "/etc/docker-compose/credentials/secret-a", "key": "SECRET_A", "owner": "0", "mode": "0400"},
+			{"path": "/etc/docker-compose/credentials/bind-cfg", "template": "services/data/cfg.j2", "owner": "0", "mode": "0400"},
+		]},
+	}
+	count(main.deny) == 0 with input as [compose_root, sample, matching_creds]
+
+	drifted_creds := {
+		"path": "services/credentials.json",
+		"contents": {"files": [
+			{"path": "/etc/docker-compose/credentials/orphan-b", "key": "ORPHAN_B", "owner": "0", "mode": "0400"},
+			{"path": "/etc/docker-compose/credentials/bind-cfg", "template": "services/data/cfg.j2", "owner": "0", "mode": "0400"},
+		]},
+	}
+	"credentials: Compose mounts undeclared credential file /etc/docker-compose/credentials/secret-a" in main.deny with input as [compose_root, sample, drifted_creds]
+	"credentials: declared credential file /etc/docker-compose/credentials/orphan-b is not referenced by Compose" in main.deny with input as [compose_root, sample, drifted_creds]
 }
 

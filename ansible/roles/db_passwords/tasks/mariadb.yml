@@ -15,7 +15,7 @@
       - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u "$1" -Nse "SELECT 1"'
       - _
       - "{{ db_passwords_mariadb_target.app_user }}"
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
   register: db_passwords_mariadb_app_probe
@@ -40,7 +40,7 @@
         include "/var/www/html/config/config.php";
         $desired = stream_get_contents(STDIN);
         exit((isset($CONFIG["dbpassword"]) && hash_equals((string)$CONFIG["dbpassword"], $desired)) ? 0 : 1);
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
   register: db_passwords_nextcloud_cfg_probe
@@ -59,7 +59,7 @@
       - sh
       - -c
       - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u root -Nse "SELECT 1"'
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.root_sops_key] }}"
     stdin_add_newline: false
   become: true
   register: db_passwords_mariadb_root_probe
@@ -82,7 +82,7 @@
       - "{{ db_passwords_mariadb_target.root_secret_path }}"
     stdin: >-
       ALTER USER '{{ db_passwords_mariadb_target.app_user }}'@'%' IDENTIFIED BY
-      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      '{{ sops_authority_data.production[db_passwords_mariadb_target.app_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
       FLUSH PRIVILEGES;
   become: true
   changed_when: true
@@ -113,7 +113,7 @@
         if (file_put_contents($tmp, $out, LOCK_EX) === false) { exit(3); }
         chmod($tmp, 0640);
         if (!rename($tmp, $f)) { @unlink($tmp); exit(4); }
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
   changed_when: true
@@ -136,9 +136,9 @@
       - "{{ db_passwords_mariadb_target.root_secret_path }}"
     stdin: >-
       ALTER USER 'root'@'localhost' IDENTIFIED BY
-      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      '{{ sops_authority_data.production[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
       ALTER USER 'root'@'%' IDENTIFIED BY
-      '{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
+      '{{ sops_authority_data.production[db_passwords_mariadb_target.root_sops_key] | replace("\\", "\\\\") | replace("'", "''") }}';
       FLUSH PRIVILEGES;
   become: true
   changed_when: true
@@ -159,7 +159,7 @@
       - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u "$1" -Nse "SELECT 1"'
       - _
       - "{{ db_passwords_mariadb_target.app_user }}"
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
   changed_when: false
@@ -195,7 +195,7 @@
       - sh
       - -c
       - 'MYSQL_PWD="$(cat)" mariadb -h 127.0.0.1 -u root -Nse "SELECT 1"'
-    stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.root_sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_mariadb_target.root_sops_key] }}"
     stdin_add_newline: false
   become: true
   changed_when: false

@@ -4,28 +4,29 @@
 # Home Assistant uses the dedicated localhost-only listener on 127.0.0.1:1884.
 - name: Converge Mosquitto authenticated user credentials from SOPS
   block:
-    - name: Require SOPS_AGE_KEY_FILE for Mosquitto credential convergence
-      ansible.builtin.assert:
-        that:
-          - mosquitto_sops_age_keyfile | length > 0
-        fail_msg: Mosquitto credential convergence requires SOPS_AGE_KEY_FILE.
-      no_log: true
+    - name: Load production SOPS authority for Mosquitto users
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ mosquitto_controller_root }}"
+        sops_authority_names: [production]
+        sops_authority_age_keyfile: "{{ mosquitto_sops_age_keyfile }}"
+        sops_authority_production_file: "{{ mosquitto_production_sops_file }}"
 
-    - name: Decrypt production SOPS on the controller for Mosquitto users
+    - name: Record Mosquitto loaded authorities for scoped cleanup
       ansible.builtin.set_fact:
-        mosquitto_production_secrets: >-
-          {{ lookup('community.sops.sops', mosquitto_production_sops_file,
-             input_type='yaml', output_type='yaml', age_keyfile=mosquitto_sops_age_keyfile) | from_yaml }}
+        mosquitto_loaded_authorities: "{{ sops_authority_loaded_now }}"
         cacheable: false
       no_log: true
 
     - name: Build desired Mosquitto authenticated user map
       ansible.builtin.set_fact:
         mosquitto_desired_users: >-
-          {{ {mosquitto_production_secrets.FRIGATE_MQTT_USER: mosquitto_production_secrets.FRIGATE_MQTT_PASSWORD}
+          {{ {sops_authority_data.production.FRIGATE_MQTT_USER: sops_authority_data.production.FRIGATE_MQTT_PASSWORD}
              | combine(
-                 {mosquitto_production_secrets.MOSQUITTO_IOT_USER: mosquitto_production_secrets.MOSQUITTO_IOT_PASSWORD}
-                 if (mosquitto_production_secrets.MOSQUITTO_IOT_USER is defined and mosquitto_production_secrets.MOSQUITTO_IOT_PASSWORD is defined)
+                 {sops_authority_data.production.MOSQUITTO_IOT_USER: sops_authority_data.production.MOSQUITTO_IOT_PASSWORD}
+                 if (sops_authority_data.production.MOSQUITTO_IOT_USER is defined and sops_authority_data.production.MOSQUITTO_IOT_PASSWORD is defined)
                  else {}
                ) }}
         cacheable: false
@@ -91,9 +92,15 @@
         - not ansible_check_mode
         - mosquitto_passwd_written.changed | default(false)
   always:
+    - name: Clear decrypted SOPS authorities loaded for Mosquitto
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ mosquitto_loaded_authorities | default([]) }}"
+
     - name: Clear nonpersistent Mosquitto credential facts
       ansible.builtin.set_fact:
-        mosquitto_production_secrets: {}
         mosquitto_desired_users: {}
         mosquitto_passwd_current: {}
         mosquitto_passwd_rendered: {}

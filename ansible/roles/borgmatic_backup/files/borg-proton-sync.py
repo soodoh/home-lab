@@ -39,22 +39,44 @@ def _remote_target(remote_root: str, subdir: str) -> str:
     return f"{remote_root.rstrip('/')}/{subdir.lstrip('/')}"
 
 
+def _host_helper_path() -> Path:
+    here = Path(__file__).resolve().parent
+    for candidate in ("borgmatic-host", "borgmatic-host.py"):
+        path = here / candidate
+        if path.is_file():
+            return path
+    raise SyncError("host_backup_helper_missing")
+
+
 def _require_verified_local_repo(
     source_repo: Path,
     last_success_path: Path,
     max_local_age_hours: float,
 ) -> None:
-    config_file = source_repo / "config"
-    if not config_file.is_file() or config_file.stat().st_size == 0:
-        raise SyncError("local_borg_repo_unmounted_or_uninitialized")
-    if not last_success_path.is_file():
-        raise SyncError("local_borgmatic_success_missing")
-    try:
-        age_hours = (time.time() - last_success_path.stat().st_mtime) / 3600.0
-    except OSError as error:
-        raise SyncError("local_borgmatic_success_invalid") from error
-    if age_hours < -0.5 or age_hours > max_local_age_hours:
-        raise SyncError("local_borgmatic_success_stale")
+    helper = _host_helper_path()
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(helper),
+            "check-local-stamp",
+            "--source-repo",
+            str(source_repo),
+            "--last-success-path",
+            str(last_success_path),
+            "--max-local-age-hours",
+            str(max_local_age_hours),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        reason = "local_borgmatic_stamp_check_failed"
+        for token in res.stderr.split():
+            if token.startswith("reason="):
+                reason = token.split("=", 1)[1]
+                break
+        raise SyncError(reason)
 
 
 def _rclone_env(rclone_config: Path) -> dict[str, str]:

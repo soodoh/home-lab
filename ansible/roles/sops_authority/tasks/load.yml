@@ -1,0 +1,107 @@
+---
+# Unified Selected application source loader. Supports two adapters at one seam:
+# native community.sops decryption in production and a synthetic JSON inputs
+# directory in isolated controller tests.
+- name: Load requested SOPS credential authorities
+  no_log: true
+  vars:
+    sops_authority_registry:
+      production:
+        path: "{{ sops_authority_production_file }}"
+        format: yaml
+      authentik:
+        path: "{{ sops_authority_authentik_file }}"
+        format: json
+      download_clients:
+        path: "{{ sops_authority_download_clients_file }}"
+        format: yaml
+      cli_proxy:
+        path: "{{ sops_authority_cli_proxy_file }}"
+        format: yaml
+    sops_authority_existing: "{{ sops_authority_data | default({}) }}"
+    sops_authority_requested: "{{ sops_authority_names | default([]) }}"
+    sops_authority_missing: >-
+      {{ sops_authority_requested
+         | reject('in', sops_authority_existing | dict2items
+                        | selectattr('value', 'mapping')
+                        | selectattr('value', 'truthy')
+                        | map(attribute='key') | list)
+         | list }}
+    sops_authority_use_fixtures: "{{ (sops_authority_inputs_dir | default('') | length) > 0 }}"
+  block:
+    - name: Validate requested SOPS authority names
+      ansible.builtin.assert:
+        that:
+          - sops_authority_requested | length > 0
+          - (sops_authority_requested | difference(sops_authority_registry.keys() | list)) | length == 0
+        fail_msg: "sops_authority=refused reason=unknown_authority"
+
+    - name: Record authorities loaded by this invocation
+      ansible.builtin.set_fact:
+        sops_authority_loaded_now: "{{ sops_authority_missing }}"
+        sops_authority_data: "{{ sops_authority_existing }}"
+        cacheable: false
+
+    - name: Load synthetic authority fixtures for isolated testing
+      ansible.builtin.set_fact:
+        sops_authority_data: >-
+          {{ sops_authority_data | combine({
+               item: (lookup('ansible.builtin.file', sops_authority_inputs_dir ~ '/' ~ item ~ '.json') | from_json)
+             }) }}
+        cacheable: false
+      loop: "{{ sops_authority_missing }}"
+      when:
+        - sops_authority_missing | length > 0
+        - sops_authority_use_fixtures | bool
+
+    - name: Require a controller age key file for native SOPS decryption
+      ansible.builtin.assert:
+        that:
+          - sops_authority_age_keyfile | default('') | length > 0
+        fail_msg: "sops_authority=refused reason=missing_age_key_file"
+      when:
+        - sops_authority_missing | length > 0
+        - not (sops_authority_use_fixtures | bool)
+
+    - name: Decrypt missing SOPS authorities natively via community.sops
+      ansible.builtin.set_fact:
+        sops_authority_data: >-
+          {{ sops_authority_data | combine({
+               item: (
+                 (lookup('community.sops.sops', sops_authority_registry[item].path,
+                         input_type=sops_authority_registry[item].format,
+                         output_type=sops_authority_registry[item].format,
+                         sops_binary=sops_authority_sops_binary,
+                         age_keyfile=sops_authority_age_keyfile) | from_json)
+                 if sops_authority_registry[item].format == 'json'
+                 else
+                 (lookup('community.sops.sops', sops_authority_registry[item].path,
+                         input_type=sops_authority_registry[item].format,
+                         output_type=sops_authority_registry[item].format,
+                         sops_binary=sops_authority_sops_binary,
+                         age_keyfile=sops_authority_age_keyfile) | from_yaml)
+               )
+             }) }}
+        cacheable: false
+      loop: "{{ sops_authority_missing }}"
+      when:
+        - sops_authority_missing | length > 0
+        - not (sops_authority_use_fixtures | bool)
+
+    - name: Validate Authentik OIDC authority schema
+      ansible.builtin.assert:
+        that:
+          - sops_authority_data.authentik.schemaVersion == 2
+          - sops_authority_data.authentik.oauthProviders is mapping
+        fail_msg: "sops_authority=refused reason=invalid_authentik_schema"
+      when: "'authentik' in sops_authority_requested"
+
+    - name: Validate download-client authority schema
+      ansible.builtin.assert:
+        that:
+          - sops_authority_data.download_clients.qbittorrent_username is string
+          - sops_authority_data.download_clients.qbittorrent_username | length > 0
+          - sops_authority_data.download_clients.qbittorrent_password is string
+          - sops_authority_data.download_clients.qbittorrent_password | length >= 32
+        fail_msg: "sops_authority=refused reason=invalid_download_clients_schema"
+      when: "'download_clients' in sops_authority_requested"

@@ -1,0 +1,21 @@
+---
+- name: Ensure host lock directory exists with root-only permissions
+  ansible.builtin.file:
+    path: "{{ host_primitives_lock_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: Ensure shared host flock file exists with root-only 0600 permissions
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ host_primitives_lock_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+    follow: false
+  become: true
+  when: not ansible_check_mode

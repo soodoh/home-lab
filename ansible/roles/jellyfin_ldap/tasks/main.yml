@@ -8,15 +8,15 @@
   become: false
   no_log: true
   vars:
-    download_client_jellyfin_ldap_url: "{{ download_client_jellyfin_url }}/Plugins/{{ download_client_jellyfin_ldap_plugin_id }}/Configuration"
-    download_client_jellyfin_ldap_managed:
+    jellyfin_ldap_config_url: "{{ jellyfin_ldap_url }}/Plugins/{{ jellyfin_ldap_plugin_id }}/Configuration"
+    jellyfin_ldap_managed:
       LdapServer: authentik-ldap
       LdapPort: 6636
       UseSsl: true
       UseStartTls: false
       SkipSslVerify: false
       LdapBindUser: cn=jellyfin-ldap-bind,ou=users,dc=jellyfin,dc=ldap,dc=diloreto,dc=com
-      LdapBindPassword: "{{ download_client_production_secrets.JELLYFIN_LDAP_BIND_PASSWORD }}"
+      LdapBindPassword: "{{ sops_authority_data.production.JELLYFIN_LDAP_BIND_PASSWORD }}"
       LdapBaseDn: dc=jellyfin,dc=ldap,dc=diloreto,dc=com
       LdapSearchFilter: (memberOf=cn=Jellyfin,ou=groups,dc=jellyfin,dc=ldap,dc=diloreto,dc=com)
       LdapRootCaPath: /etc/ssl/certs/authentik-ldap.pem
@@ -28,42 +28,55 @@
       EnableAllFolders: true
       PasswordResetUrl: https://auth.diloreto.com
   block:
+    - name: Load production SOPS authority for Jellyfin LDAP convergence
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ jellyfin_ldap_controller_root }}"
+        sops_authority_names: [production]
+
+    - name: Record Jellyfin LDAP loaded authorities for scoped cleanup
+      ansible.builtin.set_fact:
+        jellyfin_ldap_loaded_authorities: "{{ sops_authority_loaded_now }}"
+        cacheable: false
+
     - name: Require Jellyfin API key and LDAP bind password in production SOPS
       ansible.builtin.assert:
         that:
-          - download_client_production_secrets.JELLYFIN_API_KEY | default('') | length >= 16
-          - download_client_production_secrets.JELLYFIN_LDAP_BIND_PASSWORD | default('') | length >= 16
+          - sops_authority_data.production.JELLYFIN_API_KEY | default('') | length >= 16
+          - sops_authority_data.production.JELLYFIN_LDAP_BIND_PASSWORD | default('') | length >= 16
         fail_msg: Jellyfin LDAP convergence requires JELLYFIN_API_KEY and JELLYFIN_LDAP_BIND_PASSWORD in production SOPS.
 
     - name: Read live Jellyfin LDAP-Auth plugin configuration
       ansible.builtin.uri:
-        url: "{{ download_client_jellyfin_ldap_url }}"
+        url: "{{ jellyfin_ldap_config_url }}"
         method: GET
         headers:
-          Authorization: 'MediaBrowser Token="{{ download_client_production_secrets.JELLYFIN_API_KEY }}"'
+          Authorization: 'MediaBrowser Token="{{ sops_authority_data.production.JELLYFIN_API_KEY }}"'
           Accept: application/json
         status_code: 200
         follow_redirects: none
         use_netrc: false
         use_proxy: false
         return_content: true
-      register: download_client_jellyfin_ldap_current
+      register: jellyfin_ldap_current
       check_mode: false
       changed_when: false
 
     - name: Compute selective merge preserving LdapUsers and unrelated plugin fields
       ansible.builtin.set_fact:
-        download_client_jellyfin_ldap_merged: "{{ download_client_jellyfin_ldap_current.json | combine(download_client_jellyfin_ldap_managed) }}"
+        jellyfin_ldap_merged: "{{ jellyfin_ldap_current.json | combine(jellyfin_ldap_managed) }}"
         cacheable: false
 
     - name: Update Jellyfin LDAP-Auth plugin configuration only when managed fields differ
       ansible.builtin.uri:
-        url: "{{ download_client_jellyfin_ldap_url }}"
+        url: "{{ jellyfin_ldap_config_url }}"
         method: POST
         headers:
-          Authorization: 'MediaBrowser Token="{{ download_client_production_secrets.JELLYFIN_API_KEY }}"'
+          Authorization: 'MediaBrowser Token="{{ sops_authority_data.production.JELLYFIN_API_KEY }}"'
         body_format: json
-        body: "{{ download_client_jellyfin_ldap_merged }}"
+        body: "{{ jellyfin_ldap_merged }}"
         status_code: [200, 204]
         follow_redirects: none
         use_netrc: false
@@ -72,10 +85,17 @@
       changed_when: true
       when:
         - not ansible_check_mode
-        - download_client_jellyfin_ldap_current.json != download_client_jellyfin_ldap_merged
+        - jellyfin_ldap_current.json != jellyfin_ldap_merged
   always:
+    - name: Clear decrypted SOPS authorities loaded for Jellyfin LDAP
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ jellyfin_ldap_loaded_authorities | default([]) }}"
+
     - name: Clear nonpersistent Jellyfin LDAP configuration facts
       ansible.builtin.set_fact:
-        download_client_jellyfin_ldap_current: {}
-        download_client_jellyfin_ldap_merged: {}
+        jellyfin_ldap_current: {}
+        jellyfin_ldap_merged: {}
         cacheable: false

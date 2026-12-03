@@ -1,0 +1,75 @@
+---
+# Converge native qBittorrent WebUI credentials and optional BookOrbit category
+# over the private Gluetun Arr bridge.
+- name: Converge native qBittorrent credentials and categories
+  block:
+    - name: Load download-client SOPS authority for qBittorrent
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ qbittorrent_controller_root }}"
+        sops_authority_names: [download_clients]
+
+    - name: Record qBittorrent loaded authorities for scoped cleanup
+      ansible.builtin.set_fact:
+        qbittorrent_loaded_authorities: "{{ sops_authority_loaded_now }}"
+        cacheable: false
+      no_log: true
+
+    - name: Probe Gluetun Arr bridge and current qBittorrent WebUI hash
+      ansible.builtin.include_tasks: probe-host.yml
+      vars:
+        qbittorrent_probe_arr_ip: true
+        qbittorrent_probe_password: true
+        qbittorrent_require_in_sync: false
+        qbittorrent_username: "{{ sops_authority_data.download_clients.qbittorrent_username }}"
+        qbittorrent_password: "{{ sops_authority_data.download_clients.qbittorrent_password }}"
+
+    - name: Require qBittorrent WebUI preferences reachable through the existing private bridge
+      ansible.builtin.uri:
+        url: "http://{{ qbittorrent_arr_ip }}:8081/api/v2/app/preferences"
+        method: GET
+        status_code: 200
+        return_content: false
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Set both qBittorrent WebUI credentials only when the stored hash differs
+      ansible.builtin.uri:
+        url: "http://{{ qbittorrent_arr_ip }}:8081/api/v2/app/setPreferences"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          json: >-
+            {{ {'web_ui_username': sops_authority_data.download_clients.qbittorrent_username,
+                'web_ui_password': sops_authority_data.download_clients.qbittorrent_password} | to_json }}
+        status_code: 200
+      when:
+        - not ansible_check_mode
+        - qbittorrent_password_match.stdout == 'out_of_sync'
+      no_log: true
+
+    - name: Verify persisted qBittorrent username and password hash after update
+      ansible.builtin.include_tasks: probe-host.yml
+      vars:
+        qbittorrent_probe_arr_ip: false
+        qbittorrent_probe_password: true
+        qbittorrent_require_in_sync: true
+        qbittorrent_username: "{{ sops_authority_data.download_clients.qbittorrent_username }}"
+        qbittorrent_password: "{{ sops_authority_data.download_clients.qbittorrent_password }}"
+      when:
+        - not ansible_check_mode
+        - qbittorrent_password_match.stdout == 'out_of_sync'
+
+    - name: Ensure BookOrbit download-client category on qBittorrent
+      ansible.builtin.include_tasks: categories.yml
+      when: qbittorrent_ensure_bookorbit_category | default(false) | bool
+  always:
+    - name: Clear decrypted SOPS authorities loaded for qBittorrent
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ qbittorrent_loaded_authorities | default([]) }}"

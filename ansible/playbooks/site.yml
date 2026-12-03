@@ -58,53 +58,10 @@
           vars:
             private_ingress_node: "{{ private_ingress_node_status.stdout | from_json }}"
 
-        - name: Protect Home Assistant secrets from other host users
-          ansible.builtin.file:
-            path: /srv/home-lab-state/hass-data/secrets.yaml
-            state: file
-            owner: root
-            group: root
-            mode: "0600"
-            follow: false
-          become: true
-
-        - name: Converge the Home Assistant OIDC secret from Authentik's encrypted source
-          when: not ansible_check_mode
-          no_log: true
-          block:
-            - name: Decrypt Authentik OIDC secrets once for Home Assistant
-              ansible.builtin.set_fact:
-                hass_oidc_secrets: >-
-                  {{ lookup('community.sops.sops', playbook_dir ~ '/../../infrastructure/tofu/authentik/client-secrets.sops.json',
-                     input_type='json', output_type='json',
-                     age_keyfile=lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE'),
-                     sops_binary='sops') | from_json }}
-                cacheable: false
-
-            - name: Require a single-line Home Assistant OIDC secret
-              ansible.builtin.assert:
-                that:
-                  - hass_oidc_secrets.schemaVersion == 2
-                  - hass_oidc_secrets.oauthProviders['21'].client_secret is match('^[A-Za-z0-9_-]{48,}$')
-                fail_msg: The encrypted OIDC secret must be safe for the existing Home Assistant YAML entry.
-
-            - name: Converge the Home Assistant OIDC secret from Authentik's encrypted source
-              ansible.builtin.lineinfile:
-                path: /srv/home-lab-state/hass-data/secrets.yaml
-                regexp: '^hass_oidc_client_secret:'
-                line: "hass_oidc_client_secret: {{ hass_oidc_secrets.oauthProviders['21'].client_secret }}"
-                state: present
-                create: false
-                owner: root
-                group: root
-                mode: "0600"
-              become: true
-              diff: false
-          always:
-            - name: Clear decrypted Home Assistant OIDC secret fact
-              ansible.builtin.set_fact:
-                hass_oidc_secrets: {}
-                cacheable: false
+        - name: Converge Home Assistant OIDC secret from Authentik SOPS
+          ansible.builtin.import_role:
+            name: hass_oidc
+          tags: [hass-oidc, compose]
 
         - name: Converge Borgmatic packages, config, helpers, and systemd timers
           ansible.builtin.import_role:

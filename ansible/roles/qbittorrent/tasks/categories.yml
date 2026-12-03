@@ -1,0 +1,54 @@
+---
+# Host-side qBittorrent category management for BookOrbit.
+# Keeps all Gluetun 172.21.x.x bridge access inside the qbittorrent role.
+- name: Ensure dedicated qBittorrent BookOrbit category without repointing existing queues
+  vars:
+    qbittorrent_api_url: "http://{{ qbittorrent_arr_ip }}:8081/api/v2"
+  module_defaults:
+    ansible.builtin.uri:
+      follow_redirects: none
+      use_netrc: false
+      use_proxy: false
+      return_content: true
+  become: true
+  no_log: true
+  block:
+    - name: Read qBittorrent categories
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_api_url }}/torrents/categories"
+      register: qbittorrent_categories
+      check_mode: false
+      changed_when: false
+
+    - name: Require explicit category path and refuse to repoint an existing queue
+      ansible.builtin.assert:
+        that:
+          - qbittorrent_categories.json is mapping
+          - >-
+            qbittorrent_current_bookorbit_category is none or
+            qbittorrent_current_bookorbit_category.savePath | regex_replace('/+$', '') == qbittorrent_bookorbit_path
+      vars:
+        qbittorrent_current_bookorbit_category: "{{ qbittorrent_categories.json.get('bookorbit') }}"
+
+    - name: Create the missing qBittorrent BookOrbit category with an explicit save path
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_api_url }}/torrents/createCategory"
+        method: POST
+        status_code: [200, 204]
+        headers:
+          Referer: "http://{{ qbittorrent_arr_ip }}:8081/"
+        body_format: form-urlencoded
+        body:
+          category: bookorbit
+          savePath: "{{ qbittorrent_bookorbit_path }}"
+      changed_when: true
+      when: "'bookorbit' not in qbittorrent_categories.json and not ansible_check_mode"
+
+    - name: Verify the qBittorrent BookOrbit category was persisted with the expected path
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_api_url }}/torrents/categories"
+      register: qbittorrent_category_readback
+      failed_when: >-
+        (qbittorrent_category_readback.json.bookorbit.savePath | default('') | regex_replace('/+$', '')) != qbittorrent_bookorbit_path
+      changed_when: false
+      when: not ansible_check_mode

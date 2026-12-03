@@ -1,6 +1,6 @@
 ---
-# Pure controller-side HTTP API role for BookOrbit convergence.
-# Host-side qBittorrent category setup lives in download_client/tasks/categories.yml.
+# Pure controller-side HTTP role for BookOrbit convergence.
+# Host-side qBittorrent category setup lives in qbittorrent/tasks/categories.yml.
 - name: Converge BookOrbit connections and Authentik OIDC credentials
   block:
     - name: Preflight the BookOrbit API before convergence
@@ -18,7 +18,6 @@
       ansible.builtin.set_fact:
         bookorbit_production: {}
         bookorbit_download_clients: {}
-        bookorbit_authentik_oidc_secrets: {}
         bookorbit_oidc_client_secret: ""
         cacheable: false
       no_log: true

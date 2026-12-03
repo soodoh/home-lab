@@ -1,0 +1,4 @@
+---
+- name: Refuse an implicit host primitives role action
+  ansible.builtin.fail:
+    msg: Import host_primitives with tasks_from=host-lock or tasks_from=komodo-ingress.

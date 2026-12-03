@@ -5,97 +5,27 @@
       - borgmatic_backup_observe_admission in ['strict', 'routine']
     fail_msg: Select strict or routine Borgmatic backup admission.
 
-- name: Query latest archive per Borgmatic repository natively
-  ansible.builtin.command:
-    argv:
-      - "{{ borgmatic_backup_bin }}"
-      - --config
-      - "{{ borgmatic_backup_config_path }}"
-      - list
-      - --last
-      - "1"
-      - --json
-  environment:
-    BORG_BASE_DIR: "{{ borgmatic_backup_cache_dir | default('/var/cache/borgmatic') }}"
-    LC_ALL: C
-    TZ: UTC
-  register: borgmatic_backup_list_command
+- name: Observe live Borgmatic repository and Proton mirror freshness
+  ansible.builtin.script:
+    cmd: >-
+      borgmatic-host.py observe
+      --admission {{ borgmatic_backup_observe_admission | quote }}
+      --borgmatic-bin {{ borgmatic_backup_bin | quote }}
+      --config {{ borgmatic_backup_config_path | quote }}
+      --borg-base-dir {{ borgmatic_backup_cache_dir | default('/var/cache/borgmatic') | quote }}
+      --games-repo {{ borgmatic_backup_games_repository_path | quote }}
+      --nfs-repo {{ borgmatic_backup_nfs_repository_path | quote }}
+      --proton-last-sync-path {{ borgmatic_backup_proton_last_sync_path | quote }}
+      --strict-max-age-hours {{ borgmatic_backup_observe_strict_max_age_hours }}
+      --routine-max-age-hours {{ borgmatic_backup_observe_routine_max_age_hours }}
+      --proton-max-age-hours {{ borgmatic_backup_observe_proton_max_age_hours }}
+      {{ '--require-proton' if (borgmatic_backup_observe_require_proton | bool) else '--no-require-proton' }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: borgmatic_backup_observe_result
   changed_when: false
   check_mode: false
   become: true
 
-- name: Inspect Proton mirror last-sync stamp
-  ansible.builtin.stat:
-    path: "{{ borgmatic_backup_proton_last_sync_path }}"
-    follow: false
-    get_checksum: false
-  register: borgmatic_backup_proton_stat
-  check_mode: false
-  become: true
-
-- name: Parse latest repository archives
-  ansible.builtin.set_fact:
-    borgmatic_backup_repos_by_path: >-
-      {{ dict((borgmatic_backup_list_command.stdout | from_json)
-         | map(attribute='repository.location')
-         | zip((borgmatic_backup_list_command.stdout | from_json) | map(attribute='archives'))) }}
-    cacheable: false
-
-- name: Compute repository and Proton mirror ages in hours
-  ansible.builtin.set_fact:
-    borgmatic_backup_games_age_hours: >-
-      {{ (((now(utc=true) -
-            (((borgmatic_backup_games_archives[-1].time | default(borgmatic_backup_games_archives[-1].start, true))
-              | string | regex_replace('([.+].*|Z)$', ''))
-             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
-         if (borgmatic_backup_games_archives | length > 0) else none }}
-    borgmatic_backup_nfs_age_hours: >-
-      {{ (((now(utc=true) -
-            (((borgmatic_backup_nfs_archives[-1].time | default(borgmatic_backup_nfs_archives[-1].start, true))
-              | string | regex_replace('([.+].*|Z)$', ''))
-             | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds()) / 3600.0) | round(2)
-         if (borgmatic_backup_nfs_archives | length > 0) else none }}
-    borgmatic_backup_proton_age_hours: >-
-      {{ ((now(utc=true).timestamp() - borgmatic_backup_proton_stat.stat.mtime) / 3600.0) | round(2)
-         if (borgmatic_backup_proton_stat.stat.isreg | default(false))
-         else none }}
-    cacheable: false
-  vars:
-    borgmatic_backup_games_archives: "{{ borgmatic_backup_repos_by_path.get(borgmatic_backup_games_repository_path, []) }}"
-    borgmatic_backup_nfs_archives: "{{ borgmatic_backup_repos_by_path.get(borgmatic_backup_nfs_repository_path, []) }}"
-
 - name: Summarize live Borgmatic backup state
   ansible.builtin.debug:
-    msg:
-      admission: "{{ borgmatic_backup_observe_admission }}"
-      games_age_hours: "{{ borgmatic_backup_games_age_hours }}"
-      nfs_age_hours: "{{ borgmatic_backup_nfs_age_hours }}"
-      proton_age_hours: "{{ borgmatic_backup_proton_age_hours }}"
-      proton_required: "{{ borgmatic_backup_observe_require_proton | bool }}"
-
-- name: Require fresh games and NFS Borgmatic repositories
-  ansible.builtin.assert:
-    that:
-      - borgmatic_backup_games_age_hours is not none
-      - -0.5 <= (borgmatic_backup_games_age_hours | float) <= (borgmatic_backup_games_max_age | float)
-      - borgmatic_backup_nfs_age_hours is not none
-      - -0.5 <= (borgmatic_backup_nfs_age_hours | float) <= (borgmatic_backup_observe_routine_max_age_hours | float)
-    fail_msg: >-
-      Borgmatic repository freshness failed
-      (games={{ borgmatic_backup_games_age_hours }}h max={{ borgmatic_backup_games_max_age }}h,
-      nfs={{ borgmatic_backup_nfs_age_hours }}h max={{ borgmatic_backup_observe_routine_max_age_hours }}h).
-  vars:
-    borgmatic_backup_games_max_age: >-
-      {{ borgmatic_backup_observe_strict_max_age_hours
-         if borgmatic_backup_observe_admission == 'strict'
-         else borgmatic_backup_observe_routine_max_age_hours }}
-
-- name: Require fresh Proton mirror sync when required
-  ansible.builtin.assert:
-    that:
-      - borgmatic_backup_proton_age_hours is not none
-      - -0.5 <= (borgmatic_backup_proton_age_hours | float) <= (borgmatic_backup_observe_proton_max_age_hours | float)
-    fail_msg: >-
-      Proton mirror sync freshness failed
-      (age={{ borgmatic_backup_proton_age_hours }}h max={{ borgmatic_backup_observe_proton_max_age_hours }}h).
-  when: borgmatic_backup_observe_require_proton | bool
+    msg: "{{ borgmatic_backup_observe_result.stdout | from_json }}"

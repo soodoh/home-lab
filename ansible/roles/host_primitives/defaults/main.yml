@@ -1,0 +1,4 @@
+---
+host_primitives_lock_path: /var/lib/home-lab/host.lock
+host_primitives_komodo_ingress_name: komodo-ingress
+host_primitives_komodo_ingress_subnet: 172.26.25.0/29

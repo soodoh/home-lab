@@ -1,21 +1,16 @@
 ---
 - name: Create and record a fresh Borgmatic backup under the shared host lock
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/bash
-      - -ec
-      - >-
-        test -f "$1" && test ! -L "$1" && exec 9<"$1" && /usr/bin/flock --exclusive --timeout 300 9 &&
-        "$5" --config "$2" --verbosity 1 create --stats &&
-        /usr/bin/chmod -R g+rX,o= "$3" && /usr/bin/install -m 0644 /dev/null "$4"
-      - --
-      - "{{ borgmatic_backup_host_lock_path }}"
-      - "{{ borgmatic_backup_config_path }}"
-      - "{{ borgmatic_backup_games_repository_path }}"
-      - "{{ borgmatic_backup_last_success_path }}"
-      - "{{ borgmatic_backup_bin }}"
-  environment:
-    BORG_BASE_DIR: /var/cache/borgmatic
-    BORGMATIC_STATE_DIR: "{{ borgmatic_backup_state_dir }}"
+  ansible.builtin.script:
+    cmd: >-
+      borgmatic-host.py capture
+      --mode create
+      --lock-path {{ borgmatic_backup_host_lock_path | quote }}
+      --borgmatic-bin {{ borgmatic_backup_bin | quote }}
+      --config {{ borgmatic_backup_config_path | quote }}
+      --games-repo {{ borgmatic_backup_games_repository_path | quote }}
+      --last-success-path {{ borgmatic_backup_last_success_path | quote }}
+      --borg-base-dir {{ borgmatic_backup_cache_dir | default('/var/cache/borgmatic') | quote }}
+      --state-dir {{ borgmatic_backup_state_dir | quote }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
   become: true
   changed_when: true

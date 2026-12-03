@@ -275,6 +275,9 @@ jobs:
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 
+      - name: Test Jellyfin LDAP and Prowlarr sync convergence
+        run: python scripts/test-media-convergence.py
+
       - name: Test Komodo API stack deployment playbook
         run: python scripts/test-komodo-deploy.py
 

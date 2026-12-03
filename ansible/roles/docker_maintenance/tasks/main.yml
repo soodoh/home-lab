@@ -1,24 +1,10 @@
 ---
-- name: Ensure host lock directory exists with root-only permissions
-  ansible.builtin.file:
-    path: "{{ docker_maintenance_host_lock_path | dirname }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-  become: true
-
-- name: Ensure host flock file exists with root-only 0600 permissions
-  ansible.builtin.copy:
-    content: ""
-    dest: "{{ docker_maintenance_host_lock_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-    force: false
-    follow: false
-  become: true
-  when: not ansible_check_mode
+- name: Ensure shared host flock file exists for image prune serialization
+  ansible.builtin.include_role:
+    name: host_primitives
+    tasks_from: host-lock
+  vars:
+    host_primitives_lock_path: "{{ docker_maintenance_host_lock_path }}"
 
 - name: Install native Docker image-prune service
   ansible.builtin.copy:

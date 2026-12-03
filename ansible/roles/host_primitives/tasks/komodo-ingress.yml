@@ -1,0 +1,10 @@
+---
+- name: Ensure shared komodo-ingress internal Docker network exists
+  community.docker.docker_network:
+    name: "{{ host_primitives_komodo_ingress_name }}"
+    driver: bridge
+    internal: true
+    ipam_config:
+      - subnet: "{{ host_primitives_komodo_ingress_subnet }}"
+    state: present
+  become: true

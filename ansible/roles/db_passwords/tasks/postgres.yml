@@ -14,7 +14,7 @@
       - _
       - "{{ db_passwords_pg_target.user }}"
       - "{{ db_passwords_pg_target.database }}"
-    stdin: "{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_pg_target.sops_key] }}"
     stdin_add_newline: false
   become: true
   register: db_passwords_pg_probe
@@ -39,7 +39,7 @@
       - "{{ db_passwords_pg_target.database }}"
     stdin: >-
       ALTER ROLE "{{ db_passwords_pg_target.user }}" WITH PASSWORD
-      '{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] | replace("'", "''") }}';
+      '{{ sops_authority_data.production[db_passwords_pg_target.sops_key] | replace("'", "''") }}';
   become: true
   changed_when: true
   when:
@@ -60,7 +60,7 @@
       - _
       - "{{ db_passwords_pg_target.user }}"
       - "{{ db_passwords_pg_target.database }}"
-    stdin: "{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] }}"
+    stdin: "{{ sops_authority_data.production[db_passwords_pg_target.sops_key] }}"
     stdin_add_newline: false
   become: true
   changed_when: false
