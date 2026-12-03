@@ -6,6 +6,7 @@ resource "seerr_radarr_server" "default" {
   port                   = 7878
   api_key                = var.radarr_api_key
   use_ssl                = false
+  base_url               = ""
   quality_profile_id     = 7
   quality_profile_name   = "SQP-1 (1080p)"
   active_directory       = "/data/movies/1080p"
@@ -24,6 +25,7 @@ resource "seerr_sonarr_server" "default" {
   port                   = 8989
   api_key                = var.sonarr_api_key
   use_ssl                = false
+  base_url               = ""
   quality_profile_id     = 1
   quality_profile_name   = "WEB-1080p"
   active_directory       = "/data/tv_shows/1080p"
