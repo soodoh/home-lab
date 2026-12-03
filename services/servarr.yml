@@ -478,4 +478,4 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: "172.26.25.0/29"
+        - subnet: "172.26.27.0/29"
