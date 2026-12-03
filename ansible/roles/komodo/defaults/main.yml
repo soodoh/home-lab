@@ -18,3 +18,14 @@ komodo_update_calendar: "*-*-* 06:30:00"
 komodo_update_randomized_delay: 10m
 komodo_update_repo_url: https://github.com/soodoh/home-lab.git
 komodo_update_branch: main
+
+komodo_api_url: https://komodo.ts.diloreto.com
+komodo_api_key: "{{ lookup('ansible.builtin.env', 'KOMODO_API_KEY') }}"
+komodo_api_secret: "{{ lookup('ansible.builtin.env', 'KOMODO_API_SECRET') }}"
+komodo_api_validate_certs: true
+komodo_stack_name: home-lab
+komodo_sync_name: home-lab-sync
+komodo_deploy_services: []
+komodo_deploy_run_sync: false
+komodo_deploy_poll_retries: 90
+komodo_deploy_poll_delay: 5
