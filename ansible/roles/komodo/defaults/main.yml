@@ -9,3 +9,12 @@ komodo_host_lock_path: /var/lib/home-lab/host.lock
 komodo_authentik_sops_file: "{{ komodo_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 komodo_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
 komodo_sops_binary: sops
+
+komodo_update_enabled: true
+komodo_update_helper_path: /usr/local/libexec/home-lab-komodo-update
+komodo_update_service: home-lab-komodo-update.service
+komodo_update_timer: home-lab-komodo-update.timer
+komodo_update_calendar: "*-*-* 06:30:00"
+komodo_update_randomized_delay: 10m
+komodo_update_repo_url: https://github.com/soodoh/home-lab.git
+komodo_update_branch: main

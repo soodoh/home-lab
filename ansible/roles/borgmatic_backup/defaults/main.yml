@@ -1,5 +1,6 @@
 ---
 borgmatic_backup_enabled: true
+# renovate: datasource=pypi depName=borgmatic
 borgmatic_backup_version: "2.2.1"
 borgmatic_backup_venv_dir: /opt/borgmatic
 borgmatic_backup_bin: "{{ borgmatic_backup_venv_dir }}/bin/borgmatic"
