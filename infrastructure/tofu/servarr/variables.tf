@@ -12,6 +12,14 @@ variable "prowlarr_api_key" {
   type      = string
   sensitive = true
 }
+variable "seerr_api_key" {
+  type      = string
+  sensitive = true
+}
+variable "jellyfin_api_key" {
+  type      = string
+  sensitive = true
+}
 # Download-client resource attributes can enter remote state even if marked
 # sensitive. Use only the values from secrets/download-clients.sops.yaml.
 variable "qbittorrent_username" {
