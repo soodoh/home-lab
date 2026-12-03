@@ -197,7 +197,8 @@
         "aqua:jqlang/jq",
         "aqua:koalaman/shellcheck",
         "aqua:open-policy-agent/conftest",
-        "aqua:opentofu/opentofu"
+        "aqua:opentofu/opentofu",
+        "github:moghtech/komodo"
       ],
       "matchUpdateTypes": ["minor", "patch", "digest", "lockFileMaintenance"],
       "groupName": "development and CI tooling",
