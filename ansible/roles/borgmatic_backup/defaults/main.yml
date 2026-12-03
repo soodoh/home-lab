@@ -53,8 +53,9 @@ borgmatic_backup_proton_sync_timeout: 12h
 borgmatic_backup_proton_max_delete: 500
 borgmatic_backup_proton_max_local_age_hours: 48
 
-# Pinned MongoDB 8.0 image used locally (--pull=never) for online Omada mongodump.
-borgmatic_backup_omada_mongodump_image: "mongo:8.0.19@sha256:827a738d5c6e5ae5508a19d4b90ff95b3cf8244d40fe76f3f9a35a10213288e5"
+# Resolve the pinned MongoDB tools image from the running komodo-mongo container
+# so Borgmatic stays in sync with Renovate updates and is never pruned.
+borgmatic_backup_omada_mongodump_source_container: komodo-mongo
 
 borgmatic_backup_observe_admission: strict
 borgmatic_backup_observe_strict_max_age_hours: 24

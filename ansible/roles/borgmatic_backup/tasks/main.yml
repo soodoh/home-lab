@@ -76,12 +76,6 @@
     - rclone_binary_sha256 is defined
     - not ansible_check_mode
 
-- name: Ensure pinned MongoDB image is present locally for offline Omada mongodump
-  community.docker.docker_image:
-    name: "{{ borgmatic_backup_omada_mongodump_image }}"
-    source: pull
-    state: present
-
 - name: Create protected Borg passphrase, state, and libexec directories
   ansible.builtin.file:
     path: "{{ item.path }}"

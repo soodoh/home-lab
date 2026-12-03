@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -287,6 +288,16 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(mongo_dbs[0]["label"], "omada")
         self.assertEqual(mongo_dbs[0]["port"], 27217)
         self.assertIn("container:omada", mongo_dbs[0]["mongodump_command"])
+        dump_tokens = shlex.split(mongo_dbs[0]["mongodump_command"])
+        restore_tokens = shlex.split(mongo_dbs[0]["mongorestore_command"])
+        self.assertEqual(dump_tokens[:2], ["/bin/sh", "-ec"])
+        self.assertEqual(dump_tokens[-1], "--")
+        self.assertIn("komodo-mongo", dump_tokens[2])
+        self.assertIn("--pull=never", dump_tokens[2])
+        self.assertEqual(restore_tokens[:2], ["/bin/sh", "-ec"])
+        self.assertEqual(restore_tokens[-1], "--")
+        self.assertIn("komodo-mongo", restore_tokens[2])
+        self.assertIn("-i --pull=never", restore_tokens[2])
         self.assertEqual([c.get("when") for c in cfg["commands"]], [["create"], ["create"]])
         self.assertEqual(cfg["commands"][0]["before"], "configuration")
         self.assertEqual(cfg["commands"][1]["after"], "configuration")

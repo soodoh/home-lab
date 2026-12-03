@@ -214,15 +214,17 @@ mongodb_databases:
     port: 27217
     options: --quiet
     mongodump_command: >-
-      /usr/bin/docker run --rm --pull=never --network container:omada
+      /bin/sh -ec 'img=$(/usr/bin/docker inspect -f "{{ '{{' }}.Config.Image{{ '}}' }}" {{ borgmatic_backup_omada_mongodump_source_container }});
+      test -n "$img";
+      exec /usr/bin/docker run --rm --pull=never --network container:omada
       --read-only --cap-drop ALL --security-opt no-new-privileges:true
-      --user 65534:65534 --entrypoint mongodump
-      {{ borgmatic_backup_omada_mongodump_image }}
+      --user 65534:65534 --entrypoint mongodump "$img" "$@"' --
     mongorestore_command: >-
-      /usr/bin/docker run --rm -i --pull=never --network container:omada
+      /bin/sh -ec 'img=$(/usr/bin/docker inspect -f "{{ '{{' }}.Config.Image{{ '}}' }}" {{ borgmatic_backup_omada_mongodump_source_container }});
+      test -n "$img";
+      exec /usr/bin/docker run --rm -i --pull=never --network container:omada
       --read-only --cap-drop ALL --security-opt no-new-privileges:true
-      --user 65534:65534 --entrypoint mongorestore
-      {{ borgmatic_backup_omada_mongodump_image }}
+      --user 65534:65534 --entrypoint mongorestore "$img" "$@"' --
 
 keep_daily: {{ borgmatic_backup_retention.keep_daily }}
 keep_weekly: {{ borgmatic_backup_retention.keep_weekly }}
