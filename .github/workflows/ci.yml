@@ -274,6 +274,9 @@ jobs:
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 
+      - name: Test Komodo API stack deployment playbook
+        run: python scripts/test-komodo-deploy.py
+
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
     if: ${{ always() }}

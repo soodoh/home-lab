@@ -1,0 +1,26 @@
+---
+# Trigger a Komodo DeployStack (and optional RunSync) via Komodo Core's native
+# HTTP API using a scoped Service User API key, then observe Docker Compose health.
+#
+# Examples:
+#   ansible-playbook ansible/playbooks/deploy-komodo-stack.yml --check
+#   ansible-playbook ansible/playbooks/deploy-komodo-stack.yml
+#   ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_services=traefik
+#   ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_run_sync=true
+- name: Deploy Home Lab Compose stack through Komodo Core API
+  hosts: docker-host
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Trigger and wait for Komodo DeployStack
+      ansible.builtin.import_role:
+        name: komodo
+        tasks_from: deploy-stack
+
+    - name: Observe converged Compose state on Docker host
+      ansible.builtin.import_role:
+        name: compose_native
+        tasks_from: observe
+      when:
+        - not ansible_check_mode
+        - komodo_deploy_verify_compose | default(true) | bool

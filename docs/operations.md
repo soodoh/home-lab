@@ -690,12 +690,34 @@ and the Borgmatic systemd units define recurring capture, pruning, integrity
 checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
 stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
 SOPS credentials, provision runtime paths, and prune retired credential files
-before deploying in Komodo:
+before triggering a Komodo deploy:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check
 ansible-playbook ansible/playbooks/site.yml --tags compose
 ```
+
+To trigger and verify a Komodo deploy from the controller instead of clicking
+Deploy in the Komodo UI, create a scoped **Service User** in Komodo
+(**Settings → Users → New Service User**, non-admin) with **Execute** permission
+only on the `home-lab` stack (and optionally **Execute** on `home-lab-sync` if
+using `komodo_deploy_run_sync=true`). Store its generated API key and secret as
+`KOMODO_API_KEY` and `KOMODO_API_SECRET` in your protected local `.env` (never
+commit or log them), push the reviewed changes to `main`, and run:
+
+```sh
+ansible-playbook ansible/playbooks/deploy-komodo-stack.yml --check
+ansible-playbook ansible/playbooks/deploy-komodo-stack.yml
+# Optional targeted service deploy or pre-deploy Resource Sync:
+ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_services=traefik
+ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_run_sync=true
+```
+
+`deploy-komodo-stack.yml` calls Komodo Core's native HTTP API over Tailscale
+HTTPS (`https://komodo.ts.diloreto.com`) without following redirects, polls
+`GetUpdate` until terminal completion, fails closed if `success` is not `true`,
+and then observes live Compose health on `docker-host`. Test this behavior with
+`python3 scripts/test-komodo-deploy.py`.
 
 After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
