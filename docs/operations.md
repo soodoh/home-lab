@@ -433,16 +433,15 @@ out of logs and change records.
 
 ### BookOrbit native requests
 
-The acquisition proxy listens only on the private BookOrbit bridge and forwards
-selected Prowlarr, qBittorrent and SABnzbd API routes into Gluetun. It has no host
-port, external ingress, Docker socket or credentials of its own. The two
-`/acquisition` mounts are read-only, dedicated completed-download roots. Clients
-use category `bookorbit`, disable hardlinks and keep originals. Categories and
-read-only mounts are not an authorization boundary for the upstream client APIs.
+BookOrbit connects to Prowlarr and qBittorrent over the private BookOrbit bridge
+into Gluetun. The `/acquisition/qbittorrent` mount is a read-only, dedicated
+completed-download root. qBittorrent uses category `bookorbit`, disables
+hardlinks and keeps originals. Categories and read-only mounts are not an
+authorization boundary for the upstream client APIs.
 
-A data-class Compose deployment creates the two category directories on the
-observed NFS mount and converges qBittorrent's native WebUI policy **before** the
-proxy starts. Only IPv4 loopback (Gluetun namespace hooks) and the Arr bridge's
+A data-class Compose deployment ensures the category directory on the observed
+NFS mount and converges qBittorrent's native WebUI policy **before** acquisition
+is enabled. Only IPv4 loopback (Gluetun namespace hooks) and the Arr bridge's
 host gateway (Ansible maintenance) bypass native auth. The Authentik-protected
 qBittorrent UI now also needs its native login. Existing queue entries are not
 changed. qBittorrent is configured to use category paths for new manual-mode
@@ -451,7 +450,7 @@ for new downloads, since this is a client-wide preference, not an automatic
 Torrent Management mode change.
 
 Ansible reads `PROWLARR_API_KEY` from `secrets/production.sops.yaml` and the
-qBittorrent login and SABnzbd key from `secrets/download-clients.sops.yaml`.
+qBittorrent login from `secrets/download-clients.sops.yaml`.
 BookOrbit encrypts the credentials it stores using the stable
 `BOOKORBIT_REQUEST_ENCRYPTION_KEY` mounted via its native `_FILE` reader. No
 acquisition credentials enter Compose interpolation or new OpenTofu resources.
@@ -468,9 +467,9 @@ Keep the token present once active; to replace it, issue a second
 key in the UI, converge and verify from the reviewed SOPS revision, then revoke
 the old one. BookOrbit API keys cannot mint their own successors.
 
-On a reviewed manual Compose convergence, Ansible creates the native categories
-if absent, refuses to repoint existing mismatched categories, and updates the
-three managed BookOrbit connection records in place. It explicitly resubmits
+On a reviewed manual Compose convergence, Ansible creates the native qBittorrent
+category if absent, refuses to repoint an existing mismatched category, and updates
+the two managed BookOrbit connection records in place. It explicitly resubmits
 SOPS credential values because BookOrbit's API masks stored secrets. A successful
 update alone is not proof: the role runs the native connection tests and explicitly
 syncs the Prowlarr catalog. The automatic image-only lane does not write BookOrbit
@@ -479,14 +478,13 @@ provider key rotation: changing it requires resubmitting **all** encrypted reque
 credentials, including any app-owned records, after the restart.
 
 New Prowlarr sources are disabled until reviewed in BookOrbit. Keep automatic grabs
-off and SABnzbd disabled until independently qualified. For activation, use an
-approved or synthetic title to verify a Prowlarr search, qBittorrent download into
-its dedicated category, import into the intended permitted library, and continued
-seeding from the original. Confirm unauthenticated qBittorrent API access from the
-acquisition bridge fails, unrelated Gluetun and management routes are unreachable,
-and both operator access and other application downloads still work. Qualify SABnzbd
-with an approved test before enabling it. No native test submits a download during
-Ansible convergence.
+off until independently qualified. For activation, use an approved or synthetic
+title to verify a Prowlarr search, qBittorrent download into its dedicated
+category, import into the intended permitted library, and continued seeding from
+the original. Confirm unauthenticated qBittorrent API access from the acquisition
+bridge fails, unrelated Gluetun and management routes are unreachable, and both
+operator access and other application downloads still work. No native test submits
+a download during Ansible convergence.
 
 ### Omada SMTP and recipients
 
@@ -509,8 +507,8 @@ On an explicitly approved credential change, run
 `ansible-playbook ansible/playbooks/converge-download-clients.yml -e download_client_apply_confirmed=true`
 after fresh host/backup observation (or select individual seams via
 `--tags download-clients`, `--tags bookorbit`, `--tags prowlarr-sync`, or
-`--tags jellyfin-ldap`). It updates native qBittorrent/SABnzbd credentials,
-SABnzbd's tailnet `host_whitelist`, and BookOrbit's download-client categories,
+`--tags jellyfin-ldap`). It updates native qBittorrent credentials and
+BookOrbit's qBittorrent category,
 converges BookOrbit's connections and Authentik OIDC client secret via its
 admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
 supports native `_FILE` OIDC configuration), triggers Prowlarr
@@ -851,7 +849,7 @@ All services except Nextcloud remain online during capture:
   host `mariadb-client` and Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
   an online `mongodump --archive` for Omada via the pinned `mongo` image resolved
   from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
-  Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
+  Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, Frigate, Karaoke Eternal,
   and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.
 - **Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`)** runs its native daily

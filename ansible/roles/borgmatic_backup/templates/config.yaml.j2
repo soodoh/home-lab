@@ -23,7 +23,6 @@ source_directories:
   - /srv/home-lab-state/sonarr-data
   - /srv/home-lab-state/radarr-data
   - /srv/home-lab-state/qbittorrent-data
-  - /srv/home-lab-state/sabnzbd-data
   - /srv/home-lab-state/gluetun-data
   - /srv/home-lab-state/mousehole-data
   - /srv/home-lab-state/recyclarr-data/settings.yml
@@ -92,7 +91,6 @@ exclude_patterns:
   - /srv/home-lab-state/radarr-data/radarr.db*
   - /srv/home-lab-state/prowlarr-data/prowlarr.db*
   - /srv/home-lab-state/seerr-data/db/db.sqlite3*
-  - /srv/home-lab-state/sabnzbd-data/admin/history1.db*
   - /srv/home-lab-state/frigate-data/frigate.db*
   - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
   # Application caches, logs, and transient files
@@ -196,8 +194,6 @@ sqlite_databases:
     path: /srv/home-lab-state/prowlarr-data/prowlarr.db
   - name: seerr
     path: /srv/home-lab-state/seerr-data/db/db.sqlite3
-  - name: sabnzbd_history
-    path: /srv/home-lab-state/sabnzbd-data/admin/history1.db
   - name: frigate
     path: /srv/home-lab-state/frigate-data/frigate.db
   - name: karaoke_eternal

@@ -61,12 +61,6 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ${MEDIA_PATH}/downloads/sabnzbd/complete/bookorbit
-        target: /acquisition/sabnzbd
-        read_only: true
-        bind:
-          create_host_path: false
     # Keep the application isolated on dedicated internal bridges and ICC-off egress.
     networks:
       - egress

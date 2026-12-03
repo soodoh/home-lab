@@ -405,24 +405,6 @@ services:
       - ${VUETORRENT_PATH}:/vuetorrent
       - ${MEDIA_PATH}/downloads:/data/downloads
 
-  sabnzbd:
-    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:cc7abeeafa20dfba0637d30c60bc70b79656e427c60681cb411fd7b211a39435
-    container_name: sabnzbd
-    restart: unless-stopped
-    logging: *default-logging
-    network_mode: service:gluetun
-    depends_on:
-      gluetun:
-        condition: service_healthy
-        restart: true
-    environment:
-      TZ: $TZ
-      PUID: 1000
-      PGID: 1000
-    volumes:
-      - /srv/home-lab-state/sabnzbd-data:/config
-      - ${MEDIA_PATH}:/data
-
 secrets:
   wireguard_private_key:
     file: /etc/docker-compose/credentials/wireguard-private-key

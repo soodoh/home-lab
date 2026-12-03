@@ -112,7 +112,7 @@ class Convergence(unittest.TestCase):
             },
         }
         server.writes = []
-        server.current = {name: name * 8 for name in ('prowlarr', 'qbittorrent', 'sabnzbd')}
+        server.current = {name: name * 8 for name in ('prowlarr', 'qbittorrent')}
         server.oidc_secret = 'oidc-fixture-secret-' + 'a' * 20
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -139,7 +139,6 @@ class Convergence(unittest.TestCase):
             'bookorbit_download_clients': {
                 'qbittorrent_username': 'fixture',
                 'qbittorrent_password': self.server.current['qbittorrent'],
-                'sabnzbd_api_key': self.server.current['sabnzbd'],
             },
         }))
         result = subprocess.run(
@@ -157,13 +156,12 @@ class Convergence(unittest.TestCase):
         self.assertEqual(self.server.oidc_providers['authentik']['clientSecret'], self.server.oidc_secret)
         self.assertEqual(self.server.oidc_providers['authentik']['scopes'], 'openid profile email')
         clients = self.server.records['download-clients']
+        self.assertEqual(set(clients), {1})
         self.assertTrue(clients[1]['enabled'])
-        self.assertFalse(clients[2]['enabled'])
-        for row, medium in zip(clients.values(), ('qbittorrent', 'sabnzbd'), strict=True):
-            self.assertEqual(row['category'], 'bookorbit')
-            self.assertFalse(row['useHardlinks'])
-            self.assertFalse(row['removeCompletedDownloads'])
-            self.assertEqual(row['pathMappings'][0]['localPath'], f'/acquisition/{medium}')
+        self.assertEqual(clients[1]['category'], 'bookorbit')
+        self.assertFalse(clients[1]['useHardlinks'])
+        self.assertFalse(clients[1]['removeCompletedDownloads'])
+        self.assertEqual(clients[1]['pathMappings'][0]['localPath'], '/acquisition/qbittorrent')
         self.server.current = {name: 'rotated-' + secret for name, secret in self.server.current.items()}
         self.server.oidc_secret = 'rotated-oidc-secret-' + 'z' * 20
         self.server.writes.clear()
@@ -172,15 +170,13 @@ class Convergence(unittest.TestCase):
         self.assertFalse(managers[43]['syncNewIndexers'])
         self.assertEqual(managers[43]['credential'], self.server.current['prowlarr'])
         self.assertEqual(managers[42], {'id': 42, 'name': 'Unrelated'})
-        self.assertEqual(set(clients), {1, 2})
+        self.assertEqual(set(clients), {1})
         self.assertEqual(clients[1]['password'], self.server.current['qbittorrent'])
-        self.assertEqual(clients[2]['password'], self.server.current['sabnzbd'])
         self.assertEqual(self.server.oidc_providers['authentik']['clientSecret'], self.server.oidc_secret)
         privileged = [write for write in self.server.writes if len(write[2]) <= 1]
         self.assertEqual(privileged, [
             ('PUT', 'request-indexer-managers', ['43']),
             ('PUT', 'download-clients', ['1']),
-            ('PUT', 'download-clients', ['2']),
             ('PUT', 'oidc-providers', ['authentik']),
         ])
 

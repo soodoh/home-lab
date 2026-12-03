@@ -30,10 +30,6 @@ variable "qbittorrent_password" {
   type      = string
   sensitive = true
 }
-variable "sabnzbd_api_key" {
-  type      = string
-  sensitive = true
-}
 
 # Non-public application paths and indexer credentials are in
 # secrets/servarr.sops.yaml, supplied only during a private run.
