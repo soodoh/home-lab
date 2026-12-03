@@ -132,6 +132,11 @@
             tasks_from: provision
           tags: [compose]
 
+        - name: Converge Mosquitto authenticated user passwd file from SOPS
+          ansible.builtin.import_role:
+            name: mosquitto
+          tags: [mosquitto, compose]
+
         - name: Sync BookOrbit connection credentials when targeted via tag
           ansible.builtin.import_role:
             name: bookorbit

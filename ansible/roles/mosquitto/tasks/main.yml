@@ -1,0 +1,102 @@
+---
+# Converge Mosquitto's authenticated listener passwd file from SOPS using
+# Mosquitto 2.x $7$ PBKDF2-HMAC-SHA512 hashes, without passing passwords in argv.
+# Home Assistant uses the dedicated localhost-only listener on 127.0.0.1:1884.
+- name: Converge Mosquitto authenticated user credentials from SOPS
+  block:
+    - name: Require SOPS_AGE_KEY_FILE for Mosquitto credential convergence
+      ansible.builtin.assert:
+        that:
+          - mosquitto_sops_age_keyfile | length > 0
+        fail_msg: Mosquitto credential convergence requires SOPS_AGE_KEY_FILE.
+      no_log: true
+
+    - name: Decrypt production SOPS on the controller for Mosquitto users
+      ansible.builtin.set_fact:
+        mosquitto_production_secrets: >-
+          {{ lookup('community.sops.sops', mosquitto_production_sops_file,
+             input_type='yaml', output_type='yaml', age_keyfile=mosquitto_sops_age_keyfile) | from_yaml }}
+        cacheable: false
+      no_log: true
+
+    - name: Build desired Mosquitto authenticated user map
+      ansible.builtin.set_fact:
+        mosquitto_desired_users: >-
+          {{ {mosquitto_production_secrets.FRIGATE_MQTT_USER: mosquitto_production_secrets.FRIGATE_MQTT_PASSWORD}
+             | combine(
+                 {mosquitto_production_secrets.MOSQUITTO_IOT_USER: mosquitto_production_secrets.MOSQUITTO_IOT_PASSWORD}
+                 if (mosquitto_production_secrets.MOSQUITTO_IOT_USER is defined and mosquitto_production_secrets.MOSQUITTO_IOT_PASSWORD is defined)
+                 else {}
+               ) }}
+        cacheable: false
+      no_log: true
+
+    - name: Check existing Mosquitto passwd file
+      ansible.builtin.stat:
+        path: "{{ mosquitto_passwd_path }}"
+      become: true
+      register: mosquitto_passwd_stat
+
+    - name: Read existing Mosquitto passwd file without exposing hashes
+      ansible.builtin.slurp:
+        src: "{{ mosquitto_passwd_path }}"
+      become: true
+      register: mosquitto_passwd_current
+      when: mosquitto_passwd_stat.stat.exists
+      check_mode: false
+      no_log: true
+
+    - name: Compute idempotent Mosquitto passwd file content on the controller
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ mosquitto_controller_root }}/scripts/render-mosquitto-passwd.py"
+        stdin: >-
+          {{ {
+               'current': (mosquitto_passwd_current.content | b64decode) if mosquitto_passwd_stat.stat.exists else '',
+               'users': mosquitto_desired_users
+             } | to_json }}
+      delegate_to: localhost
+      become: false
+      register: mosquitto_passwd_rendered
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Parse rendered Mosquitto passwd result
+      ansible.builtin.set_fact:
+        mosquitto_passwd_plan: "{{ mosquitto_passwd_rendered.stdout | from_json }}"
+        cacheable: false
+      no_log: true
+
+    - name: Install Mosquitto passwd file atomically when credentials or permissions differ
+      ansible.builtin.copy:
+        content: "{{ mosquitto_passwd_plan.content }}"
+        dest: "{{ mosquitto_passwd_path }}"
+        owner: "{{ mosquitto_uid }}"
+        group: "{{ mosquitto_gid }}"
+        mode: "0600"
+      become: true
+      register: mosquitto_passwd_written
+      when: mosquitto_passwd_plan.changed or not mosquitto_passwd_stat.stat.exists or mosquitto_passwd_stat.stat.mode != '0600'
+      diff: false
+      no_log: true
+
+    - name: Reload Mosquitto password file live via SIGHUP when updated
+      ansible.builtin.command:
+        argv: [/usr/bin/docker, kill, --signal=HUP, "{{ mosquitto_container_name }}"]
+      become: true
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - mosquitto_passwd_written.changed | default(false)
+  always:
+    - name: Clear nonpersistent Mosquitto credential facts
+      ansible.builtin.set_fact:
+        mosquitto_production_secrets: {}
+        mosquitto_desired_users: {}
+        mosquitto_passwd_current: {}
+        mosquitto_passwd_rendered: {}
+        mosquitto_passwd_plan: {}
+        cacheable: false
+      no_log: true

@@ -1,0 +1,87 @@
+---
+# Converge live PostgreSQL and MariaDB passwords against secrets/production.sops.yaml,
+# then re-render Compose credential files and recreate only affected DB/app services.
+- name: Converge live database passwords and affected Compose consumers
+  block:
+    - name: Require SOPS_AGE_KEY_FILE for database password convergence
+      ansible.builtin.assert:
+        that:
+          - db_passwords_sops_age_keyfile | length > 0
+        fail_msg: Live database password convergence requires SOPS_AGE_KEY_FILE.
+      no_log: true
+
+    - name: Decrypt production SOPS once on the controller for database passwords
+      ansible.builtin.set_fact:
+        db_passwords_production_secrets: >-
+          {{ lookup('community.sops.sops', db_passwords_production_sops_file,
+             input_type='yaml', output_type='yaml', age_keyfile=db_passwords_sops_age_keyfile) | from_yaml }}
+        db_passwords_recreate_services: []
+        cacheable: false
+      no_log: true
+
+    - name: Require non-empty single-line desired database passwords in SOPS
+      ansible.builtin.assert:
+        that:
+          - db_passwords_production_secrets[item] is string
+          - db_passwords_production_secrets[item] | length >= 16
+          - "'\\n' not in db_passwords_production_secrets[item]"
+          - "'\\r' not in db_passwords_production_secrets[item]"
+        fail_msg: "Database password {{ item }} is missing or invalid in production SOPS."
+      loop:
+        - AUTHENTIK_DB_PASSWORD
+        - BOOKORBIT_DB_PASSWORD
+        - NEXTCLOUD_DB_PASSWORD
+        - NEXTCLOUD_DB_ROOT_PASSWORD
+      no_log: true
+
+    - name: Converge PostgreSQL role passwords
+      ansible.builtin.include_tasks: postgres.yml
+      loop: "{{ db_passwords_postgres_targets }}"
+      loop_control:
+        loop_var: db_passwords_pg_target
+        label: "{{ db_passwords_pg_target.name }}"
+
+    - name: Converge MariaDB user and root passwords
+      ansible.builtin.include_tasks: mariadb.yml
+
+    - name: Report database password convergence plan
+      ansible.builtin.debug:
+        msg:
+          services_requiring_recreate: "{{ db_passwords_recreate_services | unique }}"
+      changed_when: ansible_check_mode and (db_passwords_recreate_services | length > 0)
+
+    - name: Re-render Compose credential files and recreate affected database/app containers
+      when:
+        - not ansible_check_mode
+        - db_passwords_recreate_services | length > 0
+      block:
+        - name: Render updated Compose credential files from SOPS
+          ansible.builtin.include_role:
+            name: compose_native
+            tasks_from: credentials
+
+        - name: Recreate affected database and application containers with updated secret inodes
+          community.docker.docker_compose_v2:
+            project_src: "{{ compose_native_observed_dir }}"
+            project_name: "{{ compose_native_project_name }}"
+            files: "{{ compose_native_files }}"
+            env_files: ["{{ compose_native_runtime_env_path }}"]
+            services: "{{ db_passwords_recreate_services | unique }}"
+            dependencies: false
+            state: present
+            pull: never
+            build: never
+            recreate: always
+            remove_orphans: false
+            wait: true
+            wait_timeout: "{{ compose_native_wait_timeout }}"
+          become: true
+          environment:
+            HOME: "{{ compose_native_home }}"
+  always:
+    - name: Clear nonpersistent database password facts
+      ansible.builtin.set_fact:
+        db_passwords_production_secrets: {}
+        db_passwords_recreate_services: []
+        cacheable: false
+      no_log: true

@@ -1,0 +1,76 @@
+---
+# Idempotent PostgreSQL role password check and rotation via local Unix socket.
+# Desired password is always passed via stdin, never in process argv or logs.
+- name: Probe PostgreSQL TCP authentication with desired SOPS password ({{ db_passwords_pg_target.name }})
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_pg_target.container }}"
+      - sh
+      - -c
+      - 'PGPASSWORD="$(cat)" psql -h 127.0.0.1 -U "$1" -d "$2" -tAc "SELECT 1"'
+      - _
+      - "{{ db_passwords_pg_target.user }}"
+      - "{{ db_passwords_pg_target.database }}"
+    stdin: "{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  register: db_passwords_pg_probe
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Rotate PostgreSQL role password via local Unix socket when out of sync ({{ db_passwords_pg_target.name }})
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_pg_target.container }}"
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -U
+      - "{{ db_passwords_pg_target.user }}"
+      - -d
+      - "{{ db_passwords_pg_target.database }}"
+    stdin: >-
+      ALTER ROLE "{{ db_passwords_pg_target.user }}" WITH PASSWORD
+      '{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] | replace("'", "''") }}';
+  become: true
+  changed_when: true
+  when:
+    - db_passwords_pg_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Verify PostgreSQL TCP authentication after rotation ({{ db_passwords_pg_target.name }})
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - -i
+      - "{{ db_passwords_pg_target.container }}"
+      - sh
+      - -c
+      - 'PGPASSWORD="$(cat)" psql -h 127.0.0.1 -U "$1" -d "$2" -tAc "SELECT 1"'
+      - _
+      - "{{ db_passwords_pg_target.user }}"
+      - "{{ db_passwords_pg_target.database }}"
+    stdin: "{{ db_passwords_production_secrets[db_passwords_pg_target.sops_key] }}"
+    stdin_add_newline: false
+  become: true
+  changed_when: false
+  when:
+    - db_passwords_pg_probe.rc != 0
+    - not ansible_check_mode
+  no_log: true
+
+- name: Record affected PostgreSQL services for Compose recreation ({{ db_passwords_pg_target.name }})
+  ansible.builtin.set_fact:
+    db_passwords_recreate_services: "{{ db_passwords_recreate_services + db_passwords_pg_target.recreate_services }}"
+    cacheable: false
+  when: db_passwords_pg_probe.rc != 0
