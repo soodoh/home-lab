@@ -371,7 +371,7 @@ workspace under `/srv/home-lab-state/hermes-data`.
 `services/data/hermes/03-hermes-secrets` runs during s6 init to inject the
 rendered OIDC client secret (`HERMES_DASHBOARD_OIDC_CLIENT_SECRET`) and
 `cli-proxy-api` API key (`OPENAI_API_KEY`, paired with
-`OPENAI_BASE_URL=http://cli-proxy-api:8317/v1` over the internal `hermes-llm`
+`OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1` over the internal `hermes-llm`
 bridge) into s6's `container_environment`, and ensures `dashboard.trusted_proxies`
 in `/opt/data/config.yaml` trusts `172.26.29.0/29` for `Secure` OAuth cookies.
 Test this hook with `python3 scripts/test-hermes-init.py`.
