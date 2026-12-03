@@ -46,7 +46,7 @@ resource "seerr_sonarr_server" "default" {
 }
 
 resource "seerr_jellyfin_settings" "default" {
-  ip                           = "jellyfin"
+  ip                           = "jellyfin-internal"
   port                         = 8096
   use_ssl                      = false
   url_base                     = ""
