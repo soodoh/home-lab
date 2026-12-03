@@ -1,0 +1,11 @@
+---
+- name: Clear nonpersistent decrypted SOPS authority facts
+  ansible.builtin.set_fact:
+    sops_authority_data: >-
+      {{ ((sops_authority_data | default({})) | dict2items
+          | rejectattr('key', 'in', sops_authority_clear_names) | items2dict)
+         if (sops_authority_clear_names is defined)
+         else {} }}
+    sops_authority_loaded_now: []
+    cacheable: false
+  no_log: true

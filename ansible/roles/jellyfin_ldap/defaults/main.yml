@@ -1,0 +1,4 @@
+---
+jellyfin_ldap_controller_root: "{{ playbook_dir }}/../.."
+jellyfin_ldap_url: https://jellyfin.ts.diloreto.com
+jellyfin_ldap_plugin_id: 958aad66-3784-4d2a-b89a-a7b6fab6e25c

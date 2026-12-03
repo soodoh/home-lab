@@ -1,0 +1,51 @@
+---
+# Push Prowlarr's current API key and indexer configuration to Sonarr/Radarr
+# immediately after a PROWLARR_API_KEY rotation (OpenTofu sees no diff on
+# prowlarr_application_* when only Prowlarr's own key changes).
+- name: Trigger Prowlarr ApplicationIndexerSync via Prowlarr HTTP interface
+  delegate_to: localhost
+  become: false
+  no_log: true
+  block:
+    - name: Load production SOPS authority for Prowlarr sync
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ prowlarr_sync_controller_root }}"
+        sops_authority_names: [production]
+
+    - name: Record Prowlarr sync loaded authorities for scoped cleanup
+      ansible.builtin.set_fact:
+        prowlarr_sync_loaded_authorities: "{{ sops_authority_loaded_now }}"
+        cacheable: false
+
+    - name: Require Prowlarr API key in production SOPS
+      ansible.builtin.assert:
+        that:
+          - sops_authority_data.production.PROWLARR_API_KEY | default('') | length >= 16
+        fail_msg: Prowlarr indexer sync requires PROWLARR_API_KEY in production SOPS.
+
+    - name: Trigger Prowlarr ApplicationIndexerSync to push updated credentials to Arr apps
+      ansible.builtin.uri:
+        url: "{{ prowlarr_sync_url }}/api/v1/command"
+        method: POST
+        headers:
+          X-Api-Key: "{{ sops_authority_data.production.PROWLARR_API_KEY }}"
+        body_format: json
+        body:
+          name: ApplicationIndexerSync
+        status_code: [200, 201]
+        follow_redirects: none
+        use_netrc: false
+        use_proxy: false
+        return_content: false
+      changed_when: true
+      when: not ansible_check_mode
+  always:
+    - name: Clear decrypted SOPS authorities loaded for Prowlarr sync
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ prowlarr_sync_loaded_authorities | default([]) }}"

@@ -1,0 +1,74 @@
+---
+# Execute one Komodo Core async operation (RunSync or DeployStack), unwrap its
+# update ID, poll GetUpdate until Complete, and fail closed unless success=true.
+- name: Execute Komodo Core API operation {{ komodo_execute_operation }}
+  ansible.builtin.uri:
+    url: "{{ komodo_api_base_url }}/execute/{{ komodo_execute_operation }}"
+    method: POST
+    headers:
+      X-Api-Key: "{{ komodo_api_key }}"
+      X-Api-Secret: "{{ komodo_api_secret }}"
+    body_format: json
+    body: "{{ komodo_execute_body }}"
+    status_code: [200]
+    follow_redirects: none
+    validate_certs: "{{ komodo_api_validate_certs | bool }}"
+    timeout: 30
+  register: komodo_execute_trigger
+  changed_when: true
+  no_log: true
+
+- name: Extract Komodo update ID for {{ komodo_execute_operation }}
+  ansible.builtin.set_fact:
+    komodo_execute_update_id: >-
+      {{ komodo_execute_trigger.json._id['$oid']
+         if komodo_execute_trigger.json._id is mapping
+         else komodo_execute_trigger.json._id }}
+    cacheable: false
+  no_log: true
+
+- name: Wait for Komodo update to reach Complete for {{ komodo_execute_operation }}
+  ansible.builtin.uri:
+    url: "{{ komodo_api_base_url }}/read/GetUpdate"
+    method: POST
+    headers:
+      X-Api-Key: "{{ komodo_api_key }}"
+      X-Api-Secret: "{{ komodo_api_secret }}"
+    body_format: json
+    body:
+      id: "{{ komodo_execute_update_id }}"
+    status_code: [200]
+    follow_redirects: none
+    validate_certs: "{{ komodo_api_validate_certs | bool }}"
+    timeout: 30
+  register: komodo_execute_poll
+  until: (komodo_execute_poll.json.status | default('')) == 'Complete'
+  retries: "{{ komodo_deploy_poll_retries | int }}"
+  delay: "{{ komodo_deploy_poll_delay | int }}"
+  no_log: true
+
+- name: Summarize Komodo result for {{ komodo_execute_operation }}
+  ansible.builtin.debug:
+    msg:
+      update_id: "{{ komodo_execute_update_id }}"
+      operation: "{{ komodo_execute_poll.json.operation | default(komodo_execute_operation) }}"
+      status: "{{ komodo_execute_poll.json.status | default('unknown') }}"
+      success: "{{ komodo_execute_poll.json.success | default(false) | bool }}"
+      commit_hash: "{{ komodo_execute_poll.json.commit_hash | default('') }}"
+      stages: >-
+        {{ (komodo_execute_poll.json.logs | default([]))
+           | map('dict2items')
+           | map('selectattr', 'key', 'in', ['stage', 'success'])
+           | map('items2dict') | list }}
+  when: komodo_execute_summarize | default(false) | bool
+
+- name: Require Komodo update success for {{ komodo_execute_operation }}
+  ansible.builtin.assert:
+    that:
+      - komodo_execute_poll.json.status == 'Complete'
+      - komodo_execute_poll.json.success | default(false) | bool
+    fail_msg: >-
+      Komodo {{ komodo_execute_operation }} for {{ komodo_execute_target_label }} failed
+      (update={{ komodo_execute_update_id }},
+      failed_stages={{ (komodo_execute_poll.json.logs | default([]))
+        | rejectattr('success', 'equalto', true) | map(attribute='stage') | list }}).

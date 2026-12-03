@@ -1,5 +1,5 @@
 ---
-# Credential and consumer convergence for download clients, BookOrbit, Prowlarr
+# Credential and consumer convergence for qBittorrent, BookOrbit, Prowlarr
 # indexer sync, and Jellyfin LDAP-Auth. Run all seams together or selectively
 # via --tags (download-clients, bookorbit, prowlarr-sync, jellyfin-ldap).
 - name: Converge application download-client credentials and media consumers
@@ -8,27 +8,102 @@
   gather_subset: ["!all", min]
   any_errors_fatal: true
   pre_tasks:
-    - name: Require explicit approval for a live credential change
-      ansible.builtin.assert:
-        that: download_client_apply_confirmed | default(false) | bool
-        fail_msg: Live credential convergence requires download_client_apply_confirmed=true.
-      when: not ansible_check_mode
-      tags: [always]
-
-    - name: Observe Borgmatic backup freshness before changing download clients
+    - name: Enforce mutation admission gate before converging application credentials
       ansible.builtin.import_role:
-        name: borgmatic_backup
-        tasks_from: observe
-      tags: [always]
-
-    - name: Observe active Compose state before converging download clients
-      ansible.builtin.import_role:
-        name: compose_native
-        tasks_from: observe
+        name: mutation_admission
+      vars:
+        mutation_admission_confirmed: "{{ download_client_apply_confirmed | default(false) | bool }}"
+        mutation_admission_flag_name: download_client_apply_confirmed
+        mutation_admission_operation: Live credential convergence
       tags: [always]
 
   tasks:
-    - name: Converge download-client credentials and downstream consumers
-      ansible.builtin.import_role:
-        name: download_client
-        tasks_from: converge
+    - name: Converge download-client providers and downstream media consumers
+      block:
+        - name: Load shared SOPS authorities once for this convergence transaction
+          ansible.builtin.include_role:
+            name: sops_authority
+            tasks_from: load
+            apply:
+              tags: [always]
+          vars:
+            sops_authority_names: [production, download_clients, authentik]
+          tags: [always]
+
+        - name: Require prior active Compose observation before checking BookOrbit activation
+          ansible.builtin.assert:
+            that: compose_native_declared_services.stdout_lines is defined
+            fail_msg: Download-client convergence requires prior Compose service observation inside the owner-bound transaction.
+          tags: [always]
+
+        - name: Refuse to rotate credentials while BookOrbit acquisition is only partially activated
+          ansible.builtin.assert:
+            that: >-
+              ('bookorbit' in compose_native_declared_services.stdout_lines) ==
+              (sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined)
+            fail_msg: Complete BookOrbit acquisition activation with the scoped SOPS key before rotating credentials.
+          tags: [always]
+
+        - name: Preflight the configured BookOrbit consumer before starting a provider rotation
+          ansible.builtin.include_role:
+            name: bookorbit
+            tasks_from: preflight
+            apply:
+              tags: [download-clients, bookorbit]
+          vars:
+            bookorbit_production: "{{ sops_authority_data.production }}"
+            bookorbit_download_clients: "{{ sops_authority_data.download_clients }}"
+          when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+          tags: [download-clients, bookorbit]
+
+        - name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
+          ansible.builtin.include_role:
+            name: bookorbit
+            tasks_from: verify
+            apply:
+              tags: [download-clients]
+          when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+          tags: [download-clients]
+
+        - name: Converge native qBittorrent credentials and BookOrbit category
+          ansible.builtin.include_role:
+            name: qbittorrent
+            apply:
+              tags: [download-clients]
+          vars:
+            qbittorrent_ensure_bookorbit_category: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined }}"
+          tags: [download-clients]
+
+        - name: Sync BookOrbit connections and Authentik OIDC secret from the same SOPS revision
+          ansible.builtin.include_role:
+            name: bookorbit
+            apply:
+              tags: [download-clients, bookorbit]
+          vars:
+            bookorbit_production: "{{ sops_authority_data.production }}"
+            bookorbit_download_clients: "{{ sops_authority_data.download_clients }}"
+          when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+          tags: [download-clients, bookorbit]
+
+        - name: Trigger Prowlarr ApplicationIndexerSync for Sonarr and Radarr
+          ansible.builtin.include_role:
+            name: prowlarr_sync
+            apply:
+              tags: [prowlarr-sync]
+          tags: [prowlarr-sync]
+
+        - name: Selectively converge Jellyfin LDAP-Auth plugin settings preserving LdapUsers
+          ansible.builtin.include_role:
+            name: jellyfin_ldap
+            apply:
+              tags: [jellyfin-ldap]
+          when: sops_authority_data.production.JELLYFIN_LDAP_BIND_PASSWORD is defined
+          tags: [jellyfin-ldap]
+      always:
+        - name: Clear nonpersistent SOPS authorities after convergence
+          ansible.builtin.include_role:
+            name: sops_authority
+            tasks_from: clear
+            apply:
+              tags: [always]
+          tags: [always]

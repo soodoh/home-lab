@@ -13,20 +13,14 @@
     - {path: "{{ komodo_state_dir }}", mode: "0700"}
     - {path: "{{ komodo_state_dir }}/mongo", owner: "999", group: "999", mode: "0700"}
     - {path: "{{ komodo_state_dir }}/backups", mode: "0700"}
-    - {path: "{{ komodo_host_lock_path | dirname }}", mode: "0700"}
   become: true
 
 - name: Ensure shared host flock file exists for deploy/backup serialization
-  ansible.builtin.copy:
-    content: ""
-    dest: "{{ komodo_host_lock_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-    force: false
-    follow: false
-  become: true
-  when: not ansible_check_mode
+  ansible.builtin.include_role:
+    name: host_primitives
+    tasks_from: host-lock
+  vars:
+    host_primitives_lock_path: "{{ komodo_host_lock_path }}"
 
 - name: Provision durable internal Komodo secrets without replacing their contents
   vars:
@@ -64,31 +58,32 @@
   when: not ansible_check_mode
   no_log: true
   block:
-    - name: Require SOPS_AGE_KEY_FILE to render the Komodo OIDC client secret
-      ansible.builtin.assert:
-        that:
-          - komodo_sops_age_keyfile | length > 0
-        fail_msg: Export SOPS_AGE_KEY_FILE before converging Komodo.
+    - name: Load Authentik OIDC authority for Komodo
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ komodo_controller_root }}"
+        sops_authority_names: [authentik]
+        sops_authority_sops_binary: "{{ komodo_sops_binary }}"
+        sops_authority_age_keyfile: "{{ komodo_sops_age_keyfile }}"
+        sops_authority_authentik_file: "{{ komodo_authentik_sops_file }}"
 
-    - name: Decrypt Authentik OIDC secrets once for Komodo
+    - name: Record Komodo loaded authorities for scoped cleanup
       ansible.builtin.set_fact:
-        komodo_oidc_secrets: >-
-          {{ lookup('community.sops.sops', komodo_authentik_sops_file,
-                    input_type='json', output_type='json',
-                    sops_binary=komodo_sops_binary,
-                    age_keyfile=komodo_sops_age_keyfile) | from_json }}
+        komodo_loaded_authorities: "{{ sops_authority_loaded_now }}"
         cacheable: false
 
     - name: Require a configured komodo OIDC client_secret in client-secrets.sops.json
       ansible.builtin.assert:
         that:
-          - "'komodo' in (komodo_oidc_secrets.oauthProviders | default({}))"
-          - komodo_oidc_secrets.oauthProviders.komodo.client_secret | default('') | length >= 32
+          - "'komodo' in (sops_authority_data.authentik.oauthProviders | default({}))"
+          - sops_authority_data.authentik.oauthProviders.komodo.client_secret | default('') | length >= 32
         fail_msg: Add oauthProviders.komodo.client_secret to infrastructure/tofu/authentik/client-secrets.sops.json first.
 
     - name: Install Komodo OIDC client secret file
       ansible.builtin.copy:
-        content: "{{ komodo_oidc_secrets.oauthProviders.komodo.client_secret }}"
+        content: "{{ sops_authority_data.authentik.oauthProviders.komodo.client_secret }}"
         dest: "{{ komodo_secrets_dir }}/oidc-client-secret"
         owner: root
         group: root
@@ -98,10 +93,12 @@
       diff: false
       register: komodo_oidc_secret_copy
   always:
-    - name: Clear decrypted Komodo OIDC secret fact
-      ansible.builtin.set_fact:
-        komodo_oidc_secrets: {}
-        cacheable: false
+    - name: Clear decrypted Authentik OIDC authority loaded for Komodo
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ komodo_loaded_authorities | default([]) }}"
 
 - name: Install Komodo Compose stack and declarative Resource Sync file
   ansible.builtin.copy:
@@ -117,14 +114,9 @@
   register: komodo_stack_files_copy
 
 - name: Ensure komodo-ingress internal bridge exists before starting Komodo
-  community.docker.docker_network:
-    name: komodo-ingress
-    driver: bridge
-    internal: true
-    ipam_config:
-      - subnet: 172.26.25.0/29
-    state: present
-  become: true
+  ansible.builtin.include_role:
+    name: host_primitives
+    tasks_from: komodo-ingress
   when: not ansible_check_mode
 
 - name: Converge the standalone Komodo bootstrap stack

@@ -57,140 +57,30 @@
   delegate_to: localhost
 
 - name: Trigger Komodo Resource Sync before stack deploy when requested
+  ansible.builtin.include_tasks:
+    file: execute-and-wait.yml
+    apply:
+      delegate_to: localhost
+  vars:
+    komodo_execute_operation: RunSync
+    komodo_execute_target_label: "{{ komodo_sync_name }}"
+    komodo_execute_body:
+      sync: "{{ komodo_sync_name }}"
+    komodo_execute_summarize: false
   when:
     - not ansible_check_mode
     - komodo_deploy_run_sync | bool
-  delegate_to: localhost
-  block:
-    - name: Execute RunSync via Komodo Core API
-      ansible.builtin.uri:
-        url: "{{ komodo_api_base_url }}/execute/RunSync"
-        method: POST
-        headers:
-          X-Api-Key: "{{ komodo_api_key }}"
-          X-Api-Secret: "{{ komodo_api_secret }}"
-        body_format: json
-        body:
-          sync: "{{ komodo_sync_name }}"
-        status_code: [200]
-        follow_redirects: none
-        validate_certs: "{{ komodo_api_validate_certs | bool }}"
-        timeout: 30
-      register: komodo_sync_trigger
-      changed_when: true
-      no_log: true
-
-    - name: Extract Komodo Resource Sync update ID
-      ansible.builtin.set_fact:
-        komodo_sync_update_id: >-
-          {{ komodo_sync_trigger.json._id['$oid']
-             if komodo_sync_trigger.json._id is mapping
-             else komodo_sync_trigger.json._id }}
-      no_log: true
-
-    - name: Wait for Komodo Resource Sync update to reach Complete
-      ansible.builtin.uri:
-        url: "{{ komodo_api_base_url }}/read/GetUpdate"
-        method: POST
-        headers:
-          X-Api-Key: "{{ komodo_api_key }}"
-          X-Api-Secret: "{{ komodo_api_secret }}"
-        body_format: json
-        body:
-          id: "{{ komodo_sync_update_id }}"
-        status_code: [200]
-        follow_redirects: none
-        validate_certs: "{{ komodo_api_validate_certs | bool }}"
-        timeout: 30
-      register: komodo_sync_poll
-      until: (komodo_sync_poll.json.status | default('')) == 'Complete'
-      retries: "{{ komodo_deploy_poll_retries | int }}"
-      delay: "{{ komodo_deploy_poll_delay | int }}"
-      no_log: true
-
-    - name: Require Komodo Resource Sync to succeed
-      ansible.builtin.assert:
-        that:
-          - komodo_sync_poll.json.status == 'Complete'
-          - komodo_sync_poll.json.success | default(false) | bool
-        fail_msg: >-
-          Komodo RunSync for {{ komodo_sync_name }} failed
-          (update={{ komodo_sync_update_id }},
-          failed_stages={{ (komodo_sync_poll.json.logs | default([]))
-            | rejectattr('success', 'equalto', true) | map(attribute='stage') | list }}).
 
 - name: Execute DeployStack and wait for completion
+  ansible.builtin.include_tasks:
+    file: execute-and-wait.yml
+    apply:
+      delegate_to: localhost
+  vars:
+    komodo_execute_operation: DeployStack
+    komodo_execute_target_label: "{{ komodo_stack_name }}"
+    komodo_execute_body:
+      stack: "{{ komodo_stack_name }}"
+      services: "{{ komodo_deploy_service_list }}"
+    komodo_execute_summarize: true
   when: not ansible_check_mode
-  delegate_to: localhost
-  block:
-    - name: Trigger DeployStack via Komodo Core API
-      ansible.builtin.uri:
-        url: "{{ komodo_api_base_url }}/execute/DeployStack"
-        method: POST
-        headers:
-          X-Api-Key: "{{ komodo_api_key }}"
-          X-Api-Secret: "{{ komodo_api_secret }}"
-        body_format: json
-        body:
-          stack: "{{ komodo_stack_name }}"
-          services: "{{ komodo_deploy_service_list }}"
-        status_code: [200]
-        follow_redirects: none
-        validate_certs: "{{ komodo_api_validate_certs | bool }}"
-        timeout: 30
-      register: komodo_deploy_trigger
-      changed_when: true
-      no_log: true
-
-    - name: Extract Komodo DeployStack update ID
-      ansible.builtin.set_fact:
-        komodo_deploy_update_id: >-
-          {{ komodo_deploy_trigger.json._id['$oid']
-             if komodo_deploy_trigger.json._id is mapping
-             else komodo_deploy_trigger.json._id }}
-      no_log: true
-
-    - name: Wait for Komodo DeployStack update to reach Complete
-      ansible.builtin.uri:
-        url: "{{ komodo_api_base_url }}/read/GetUpdate"
-        method: POST
-        headers:
-          X-Api-Key: "{{ komodo_api_key }}"
-          X-Api-Secret: "{{ komodo_api_secret }}"
-        body_format: json
-        body:
-          id: "{{ komodo_deploy_update_id }}"
-        status_code: [200]
-        follow_redirects: none
-        validate_certs: "{{ komodo_api_validate_certs | bool }}"
-        timeout: 30
-      register: komodo_deploy_poll
-      until: (komodo_deploy_poll.json.status | default('')) == 'Complete'
-      retries: "{{ komodo_deploy_poll_retries | int }}"
-      delay: "{{ komodo_deploy_poll_delay | int }}"
-      no_log: true
-
-    - name: Summarize Komodo DeployStack result
-      ansible.builtin.debug:
-        msg:
-          update_id: "{{ komodo_deploy_update_id }}"
-          operation: "{{ komodo_deploy_poll.json.operation | default('DeployStack') }}"
-          status: "{{ komodo_deploy_poll.json.status | default('unknown') }}"
-          success: "{{ komodo_deploy_poll.json.success | default(false) | bool }}"
-          commit_hash: "{{ komodo_deploy_poll.json.commit_hash | default('') }}"
-          stages: >-
-            {{ (komodo_deploy_poll.json.logs | default([]))
-               | map('dict2items')
-               | map('selectattr', 'key', 'in', ['stage', 'success'])
-               | map('items2dict') | list }}
-
-    - name: Require Komodo DeployStack to succeed
-      ansible.builtin.assert:
-        that:
-          - komodo_deploy_poll.json.status == 'Complete'
-          - komodo_deploy_poll.json.success | default(false) | bool
-        fail_msg: >-
-          Komodo DeployStack for {{ komodo_stack_name }} failed
-          (update={{ komodo_deploy_update_id }},
-          failed_stages={{ (komodo_deploy_poll.json.logs | default([]))
-            | rejectattr('success', 'equalto', true) | map(attribute='stage') | list }}).

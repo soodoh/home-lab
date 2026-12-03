@@ -1,20 +1,22 @@
 ---
 # Converge live PostgreSQL and MariaDB passwords against secrets/production.sops.yaml,
-# then re-render Compose credential files and recreate only affected DB/app services.
+# then re-render Compose credential files and recreate only affected DB/app services
+# under the shared host lock.
 - name: Converge live database passwords and affected Compose consumers
   block:
-    - name: Require SOPS_AGE_KEY_FILE for database password convergence
-      ansible.builtin.assert:
-        that:
-          - db_passwords_sops_age_keyfile | length > 0
-        fail_msg: Live database password convergence requires SOPS_AGE_KEY_FILE.
-      no_log: true
+    - name: Load production SOPS authority for database passwords
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ db_passwords_controller_root }}"
+        sops_authority_names: [production]
+        sops_authority_age_keyfile: "{{ db_passwords_sops_age_keyfile }}"
+        sops_authority_production_file: "{{ db_passwords_production_sops_file }}"
 
-    - name: Decrypt production SOPS once on the controller for database passwords
+    - name: Record database-password loaded authorities and initialize recreate list
       ansible.builtin.set_fact:
-        db_passwords_production_secrets: >-
-          {{ lookup('community.sops.sops', db_passwords_production_sops_file,
-             input_type='yaml', output_type='yaml', age_keyfile=db_passwords_sops_age_keyfile) | from_yaml }}
+        db_passwords_loaded_authorities: "{{ sops_authority_loaded_now }}"
         db_passwords_recreate_services: []
         cacheable: false
       no_log: true
@@ -22,10 +24,10 @@
     - name: Require non-empty single-line desired database passwords in SOPS
       ansible.builtin.assert:
         that:
-          - db_passwords_production_secrets[item] is string
-          - db_passwords_production_secrets[item] | length >= 16
-          - "'\\n' not in db_passwords_production_secrets[item]"
-          - "'\\r' not in db_passwords_production_secrets[item]"
+          - sops_authority_data.production[item] is string
+          - sops_authority_data.production[item] | length >= 16
+          - "'\\n' not in sops_authority_data.production[item]"
+          - "'\\r' not in sops_authority_data.production[item]"
         fail_msg: "Database password {{ item }} is missing or invalid in production SOPS."
       loop:
         - AUTHENTIK_DB_PASSWORD
@@ -60,28 +62,22 @@
             name: compose_native
             tasks_from: credentials
 
-        - name: Recreate affected database and application containers with updated secret inodes
-          community.docker.docker_compose_v2:
-            project_src: "{{ compose_native_observed_dir }}"
-            project_name: "{{ compose_native_project_name }}"
-            files: "{{ compose_native_files }}"
-            env_files: ["{{ compose_native_runtime_env_path }}"]
-            services: "{{ db_passwords_recreate_services | unique }}"
-            dependencies: false
-            state: present
-            pull: never
-            build: never
-            recreate: always
-            remove_orphans: false
-            wait: true
-            wait_timeout: "{{ compose_native_wait_timeout }}"
-          become: true
-          environment:
-            HOME: "{{ compose_native_home }}"
+        - name: Recreate affected database and application containers under host.lock
+          ansible.builtin.include_role:
+            name: compose_native
+            tasks_from: recreate
+          vars:
+            compose_native_recreate_services: "{{ db_passwords_recreate_services | unique }}"
   always:
+    - name: Clear decrypted SOPS authorities loaded for database passwords
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ db_passwords_loaded_authorities | default([]) }}"
+
     - name: Clear nonpersistent database password facts
       ansible.builtin.set_fact:
-        db_passwords_production_secrets: {}
         db_passwords_recreate_services: []
         cacheable: false
       no_log: true

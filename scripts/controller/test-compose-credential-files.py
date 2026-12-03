@@ -20,7 +20,11 @@ BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 
 def _synthetic_production() -> dict[str, str]:
     values = {key: f"synthetic-{key}@example.invalid" for key in BINDINGS["sops_environment_keys"]}
-    values.update({item["key"]: 'synthetic-$value-"quoted"-\\tail' for item in BINDINGS["files"] if "key" in item})
+    values.update({
+        item["key"]: 'synthetic-$value-"quoted"-\\tail'
+        for item in BINDINGS["files"]
+        if "key" in item and item.get("source", "production") == "production"
+    })
     for prefix in ("WIREGUARD", "WIREGUARD_COMICS"):
         values[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
         values[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
@@ -96,7 +100,7 @@ class NativeFileRendering(unittest.TestCase):
 
             def render(values: dict[str, str], expected_status: int = 0) -> str:
                 (inputs_dir / "production.json").write_text(json.dumps(values))
-                (inputs_dir / "oidc_secrets.json").write_text(json.dumps(oidc_secrets))
+                (inputs_dir / "authentik.json").write_text(json.dumps(oidc_secrets))
                 (inputs_dir / "cli_proxy.json").write_text(json.dumps(cli_proxy))
                 result = _run_play(work, playbook)
                 self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
@@ -108,7 +112,7 @@ class NativeFileRendering(unittest.TestCase):
             for item in credentials["files"]:
                 path = Path(item["path"])
                 self.assertEqual(path.stat().st_mode & 0o777, int(item["mode"], 8))
-                if "key" in item:
+                if "key" in item and item.get("source", "production") == "production":
                     self.assertEqual(path.read_bytes(), production[item["key"]].encode())
 
             self.assertEqual((work / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
@@ -324,6 +328,112 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
             self.assertRegex(res2.stdout, r"changed=0\s")
             self.assertEqual(certificate.read_text(), "synthetic-private-certificate")
+
+    def test_hass_oidc_converges_via_sops_authority_fixture_adapter(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="hass-oidc-test-") as directory:
+            work = Path(directory)
+            uid, gid = str(os.getuid()), str(os.getgid())
+            secrets_yaml = work / "secrets.yaml"
+            secrets_yaml.write_text("other: keep\nhass_oidc_client_secret: old-secret\n", encoding="utf-8")
+            secrets_yaml.chmod(0o600)
+            inputs_dir = work / "inputs"
+            inputs_dir.mkdir(mode=0o700)
+            new_secret = "H" * 52
+            (inputs_dir / "authentik.json").write_text(json.dumps({
+                "schemaVersion": 2,
+                "oauthProviders": {"21": {"client_secret": new_secret}},
+            }), encoding="utf-8")
+            play = [{
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "sops_authority_inputs_dir": str(inputs_dir),
+                    "hass_oidc_secrets_path": str(secrets_yaml),
+                    "hass_oidc_owner": uid,
+                    "hass_oidc_group": gid,
+                },
+                "tasks": [{"ansible.builtin.include_role": {"name": "hass_oidc"}}],
+            }]
+            res = _run_play(work, play)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn(new_secret, res.stdout + res.stderr)
+            self.assertEqual(secrets_yaml.read_text(encoding="utf-8"), f"other: keep\nhass_oidc_client_secret: {new_secret}\n")
+            res2 = _run_play(work, play)
+            self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
+            self.assertRegex(res2.stdout, r"changed=0\s")
+
+    def test_locked_recreate_serializes_via_host_lock(self) -> None:
+        import fcntl
+        import sys
+
+        with tempfile.TemporaryDirectory(prefix="compose-recreate-test-") as directory:
+            work = Path(directory)
+            lock_path = work / "host.lock"
+            lock_path.write_text("", encoding="utf-8")
+            captured = work / "compose-args.json"
+
+            fake_compose = work / "fake-compose"
+            fake_compose.write_text(
+                f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+Path({str(captured)!r}).write_text(json.dumps(sys.argv[1:]))
+""",
+                encoding="utf-8",
+            )
+            fake_compose.chmod(0o755)
+
+            flock_bin = shutil.which("flock")
+            if not flock_bin:
+                fake_flock = work / "fake-flock"
+                fake_flock.write_text(
+                    f"""#!{sys.executable}
+import fcntl, sys
+fd = int(sys.argv[-1])
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(1)
+""",
+                    encoding="utf-8",
+                )
+                fake_flock.chmod(0o755)
+                flock_bin = str(fake_flock)
+
+            play = [{
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_home": str(work),
+                    "compose_native_host_lock_path": str(lock_path),
+                    "compose_native_flock_bin": flock_bin,
+                    "compose_native_flock_timeout": 1,
+                    "compose_native_observed_cli": [str(fake_compose), "--project-name", "docker-compose"],
+                    "compose_native_recreate_services": ["nextcloud-db", "nextcloud", "nextcloud-db"],
+                },
+                "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "recreate"}}],
+            }]
+
+            # Contended lock must fail without running compose
+            with lock_path.open("rb") as holder:
+                fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    blocked = _run_play(work, play)
+                finally:
+                    fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertFalse(captured.exists())
+
+            # Uncontended lock runs force-recreate with deduplicated services
+            ok = _run_play(work, play)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            argv = json.loads(captured.read_text(encoding="utf-8"))
+            self.assertIn("--force-recreate", argv)
+            self.assertEqual(argv[-2:], ["nextcloud-db", "nextcloud"])
 
 
 if __name__ == "__main__":

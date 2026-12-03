@@ -1,0 +1,21 @@
+---
+- name: Require explicit approval for a live host mutation
+  ansible.builtin.assert:
+    that: mutation_admission_confirmed | default(false) | bool
+    fail_msg: "{{ mutation_admission_operation }} requires {{ mutation_admission_flag_name }}=true."
+  when: not ansible_check_mode
+  tags: [always]
+
+- name: Observe Borgmatic backup freshness before live mutation
+  ansible.builtin.import_role:
+    name: borgmatic_backup
+    tasks_from: observe
+  vars:
+    borgmatic_backup_observe_admission: "{{ mutation_admission_backup_class }}"
+  tags: [always]
+
+- name: Observe active Compose state before live mutation
+  ansible.builtin.import_role:
+    name: compose_native
+    tasks_from: observe
+  tags: [always]

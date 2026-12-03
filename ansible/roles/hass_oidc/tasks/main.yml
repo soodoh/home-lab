@@ -1,0 +1,53 @@
+---
+- name: Protect Home Assistant secrets from other host users
+  ansible.builtin.file:
+    path: "{{ hass_oidc_secrets_path }}"
+    state: file
+    owner: "{{ hass_oidc_owner }}"
+    group: "{{ hass_oidc_group }}"
+    mode: "0600"
+    follow: false
+  become: true
+
+- name: Converge the Home Assistant OIDC secret from Authentik's encrypted source
+  when: not ansible_check_mode
+  no_log: true
+  block:
+    - name: Load Authentik OIDC authority for Home Assistant
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ hass_oidc_controller_root }}"
+        sops_authority_names: [authentik]
+
+    - name: Record Home Assistant loaded authorities for scoped cleanup
+      ansible.builtin.set_fact:
+        hass_oidc_loaded_authorities: "{{ sops_authority_loaded_now }}"
+        cacheable: false
+
+    - name: Require a single-line Home Assistant OIDC secret
+      ansible.builtin.assert:
+        that:
+          - sops_authority_data.authentik.oauthProviders[hass_oidc_provider_key].client_secret is match('^[A-Za-z0-9_-]{48,}$')
+        fail_msg: The encrypted OIDC secret must be safe for the existing Home Assistant YAML entry.
+
+    - name: Update the Home Assistant OIDC secret in place
+      ansible.builtin.lineinfile:
+        path: "{{ hass_oidc_secrets_path }}"
+        regexp: '^hass_oidc_client_secret:'
+        line: "hass_oidc_client_secret: {{ sops_authority_data.authentik.oauthProviders[hass_oidc_provider_key].client_secret }}"
+        state: present
+        create: false
+        owner: "{{ hass_oidc_owner }}"
+        group: "{{ hass_oidc_group }}"
+        mode: "0600"
+      become: true
+      diff: false
+  always:
+    - name: Clear decrypted Authentik OIDC authority loaded for Home Assistant
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: clear
+      vars:
+        sops_authority_clear_names: "{{ hass_oidc_loaded_authorities | default([]) }}"

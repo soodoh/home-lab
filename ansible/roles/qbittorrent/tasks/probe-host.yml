@@ -1,35 +1,35 @@
 ---
-# Shared host probes for the Arr bridge address and persisted qBittorrent login.
+# Shared host probes for the Gluetun Arr bridge address and persisted qBittorrent login.
 - name: Observe Gluetun's Arr-interface address for host-side native maintenance
-  when: download_client_probe_arr_ip | default(false) | bool
+  when: qbittorrent_probe_arr_ip | default(false) | bool
   block:
     - name: Inspect Gluetun container networks
       community.docker.docker_container_info:
         name: gluetun
       become: true
-      register: download_client_gluetun
+      register: qbittorrent_gluetun
       no_log: true
 
     - name: Select the observed address on the adopted Arr bridge
       ansible.builtin.set_fact:
-        download_client_arr_ip: >-
-          {{ download_client_gluetun.container.NetworkSettings.Networks['docker-compose_arr_network'].IPAddress | default('') }}
+        qbittorrent_arr_ip: >-
+          {{ qbittorrent_gluetun.container.NetworkSettings.Networks['docker-compose_arr_network'].IPAddress | default('') }}
         cacheable: false
       no_log: true
 
     - name: Require an address on the reviewed Arr bridge
       ansible.builtin.assert:
-        that: download_client_arr_ip is match('^172[.]21[.][0-9]{1,3}[.][0-9]{1,3}$')
+        that: qbittorrent_arr_ip is match('^172[.]21[.][0-9]{1,3}[.][0-9]{1,3}$')
         fail_msg: Gluetun is missing an address on the reviewed Arr bridge.
 
 - name: Verify persisted qBittorrent login against desired credentials
-  when: download_client_probe_qbit_password | default(false) | bool
+  when: qbittorrent_probe_password | default(false) | bool
   block:
     - name: Read the persisted qBittorrent configuration without exposing it
       ansible.builtin.slurp:
         src: /srv/home-lab-state/qbittorrent-data/qBittorrent/qBittorrent.conf
       become: true
-      register: download_client_qbit_config
+      register: qbittorrent_config_raw
       check_mode: false
       no_log: true
 
@@ -37,14 +37,14 @@
       ansible.builtin.command:
         argv:
           - python3
-          - "{{ download_client_implementation_root }}/scripts/check-qbittorrent-password.py"
+          - "{{ qbittorrent_implementation_root }}/scripts/check-qbittorrent-password.py"
         stdin: >-
-          {{ {'config': download_client_qbit_config.content | b64decode,
-              'username': download_client_qbit_username,
-              'password': download_client_qbit_password} | to_json }}
+          {{ {'config': qbittorrent_config_raw.content | b64decode,
+              'username': qbittorrent_username,
+              'password': qbittorrent_password} | to_json }}
       delegate_to: localhost
       become: false
-      register: download_client_qbit_match
+      register: qbittorrent_password_match
       changed_when: false
       check_mode: false
       no_log: true
@@ -52,16 +52,16 @@
     - name: Require a recognized qBittorrent credential verification status
       ansible.builtin.assert:
         that:
-          - download_client_qbit_match.rc == 0
+          - qbittorrent_password_match.rc == 0
           - >-
-            download_client_qbit_match.stdout == 'in_sync'
-            if (download_client_require_qbit_in_sync | default(false) | bool)
-            else download_client_qbit_match.stdout in ['in_sync', 'out_of_sync']
+            qbittorrent_password_match.stdout == 'in_sync'
+            if (qbittorrent_require_in_sync | default(false) | bool)
+            else qbittorrent_password_match.stdout in ['in_sync', 'out_of_sync']
         fail_msg: Persisted qBittorrent login does not satisfy the expected credential check.
       no_log: true
   always:
     - name: Clear raw qBittorrent configuration fact after comparison
       ansible.builtin.set_fact:
-        download_client_qbit_config: {}
+        qbittorrent_config_raw: {}
         cacheable: false
       no_log: true

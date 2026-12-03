@@ -1,0 +1,5 @@
+---
+mutation_admission_confirmed: false
+mutation_admission_flag_name: mutation_confirmed
+mutation_admission_operation: Live mutation
+mutation_admission_backup_class: strict
