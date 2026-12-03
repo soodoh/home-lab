@@ -15,7 +15,7 @@ and retained recovery material.
 
 Use a clean checkout and run `mise install --locked` (using the tracked
 `mise.toml` and dual-platform `mise.lock`) to install the pinned `tofu`,
-`terragrunt`, `conftest`, `sops`, `age`, `jq`, and `shellcheck` binaries
+`terragrunt`, `conftest`, `sops`, `age`, `jq`, `shellcheck`, and `km` binaries
 alongside Ansible, Docker Compose, Python and the pinned JavaScript tooling.
 Establish authenticated Tailscale access and separate
 plan/apply credentials from protected storage. A local mode-0600 gitignored
@@ -722,9 +722,10 @@ ansible-playbook ansible/playbooks/site.yml --tags compose
 
 After pushing reviewed changes to `main`, trigger a Compose deploy through the
 Komodo Web UI (`https://komodo.ts.diloreto.com`), let the scheduled
-`morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use
-Komodo's official `km` CLI for scripted/CLI deploys, then observe live Compose
-health on `docker-host`.
+`morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use the
+pinned `km` CLI (`km deploy stack home-lab`, authenticated via
+`KOMODO_CLI_HOST`, `KOMODO_CLI_KEY`, and `KOMODO_CLI_SECRET`), then observe live
+Compose health on `docker-host`.
 
 After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently

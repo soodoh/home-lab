@@ -10,3 +10,12 @@ locked = true
 "aqua:koalaman/shellcheck" = "0.12.0"
 "aqua:open-policy-agent/conftest" = "0.71.1"
 "aqua:opentofu/opentofu" = "1.13.11"
+
+[tools."github:moghtech/komodo"]
+version = "2.3.4"
+bin = "km"
+format = "raw"
+
+[tools."github:moghtech/komodo".platforms]
+linux-x64 = { asset_pattern = "km-x86_64" }
+macos-arm64 = { asset_pattern = "km-apple" }

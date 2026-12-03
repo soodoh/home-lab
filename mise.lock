@@ -120,3 +120,31 @@ checksum = "sha256:c8ee182ccaef2385133724d5267143aa209908f959abfa90be327348f21d9
 checksum_source = "mise-versions"
 url = "https://github.com/opentofu/opentofu/releases/download/v1.13.11/tofu_1.13.11_darwin_arm64.tar.gz"
 url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/813176181"
+
+[[tools."github:moghtech/komodo"]]
+version = "2.3.4"
+backend = "github:moghtech/komodo"
+specifiers = ["2.3.4"]
+
+[tools."github:moghtech/komodo".options]
+asset_pattern = "km-x86_64"
+
+[tools."github:moghtech/komodo"."platforms.linux-x64"]
+checksum = "sha256:cdf4efb4f0f2f36212b18edd0ad98fead4d04d19e5a3edbfb0de8c4c9d4f6435"
+checksum_source = "mise-versions"
+url = "https://github.com/moghtech/komodo/releases/download/v2.3.4/km-x86_64"
+url_api = "https://api.github.com/repos/moghtech/komodo/releases/assets/670730683"
+
+[[tools."github:moghtech/komodo"]]
+version = "2.3.4"
+backend = "github:moghtech/komodo"
+specifiers = ["2.3.4"]
+
+[tools."github:moghtech/komodo".options]
+asset_pattern = "km-apple"
+
+[tools."github:moghtech/komodo"."platforms.macos-arm64"]
+checksum = "sha256:d14889dc4e3a0a5dbd90e310b1302d31dc1d91379f6d3ed45b9a27b103cfc8fc"
+checksum_source = "mise-versions"
+url = "https://github.com/moghtech/komodo/releases/download/v2.3.4/km-apple"
+url_api = "https://api.github.com/repos/moghtech/komodo/releases/assets/667345848"
