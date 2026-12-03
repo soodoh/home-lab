@@ -118,8 +118,10 @@ services:
       - arr-ingress
       - cli-proxy-ingress
       - comics-ingress
+      - jellyfin-api-ingress
       - komodo-ingress
       - omada-ingress
+      - seerr-api-ingress
     environment:
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/traefik_tailnet_aws_credentials
       AWS_REGION: us-east-1

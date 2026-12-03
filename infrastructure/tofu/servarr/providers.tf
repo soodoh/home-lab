@@ -12,3 +12,13 @@ provider "prowlarr" {
   url     = "https://prowlarr.ts.diloreto.com"
   api_key = var.prowlarr_api_key
 }
+
+provider "seerr" {
+  url     = "https://seerr.ts.diloreto.com"
+  api_key = var.seerr_api_key
+}
+
+provider "jellyfin" {
+  endpoint = "https://jellyfin.ts.diloreto.com"
+  api_key  = var.jellyfin_api_key
+}

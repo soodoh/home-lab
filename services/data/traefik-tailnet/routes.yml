@@ -125,6 +125,24 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    # Provider access for Seerr (/api/v1) and Jellyfin stays tailnet-only;
+    # public family UIs remain on seerr.diloreto.com and watch.diloreto.com.
+    seerr-api:
+      rule: "Host(`seerr.ts.diloreto.com`) && (Path(`/api/v1`) || PathPrefix(`/api/v1/`))"
+      entryPoints: [tailnet]
+      service: seerr-api
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    jellyfin-api:
+      rule: "Host(`jellyfin.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: jellyfin-api
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
 
   serversTransports:
     omada-backend:
@@ -178,3 +196,11 @@ http:
       loadBalancer:
         servers:
           - url: http://gluetun:9696
+    seerr-api:
+      loadBalancer:
+        servers:
+          - url: http://seerr:5055
+    jellyfin-api:
+      loadBalancer:
+        servers:
+          - url: http://jellyfin:8096

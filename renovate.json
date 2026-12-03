@@ -258,6 +258,30 @@
       "groupName": null,
       "groupSlug": null,
       "automerge": false
+    },
+    {
+      "description": "Separate Jellyfin patch/digest updates from minor/major updates so patches stay routine while minors stay paired with the Jellyfin OpenTofu provider",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/jellyfin/jellyfin"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Group Jellyfin minor/major image and ThePhaseless/jellyfin OpenTofu provider updates manually because each provider release targets one Jellyfin minor line",
+      "matchPackageNames": [
+        "ghcr.io/jellyfin/jellyfin",
+        "registry.terraform.io/thephaseless/jellyfin",
+        "thephaseless/jellyfin",
+        "ThePhaseless/jellyfin"
+      ],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Jellyfin and OpenTofu provider",
+      "groupSlug": "jellyfin-and-provider",
+      "automerge": false,
+      "labels": ["compose-manual"],
+      "prBodyNotes": [
+        "Verify that the selected `ThePhaseless/jellyfin` release explicitly supports the target `ghcr.io/jellyfin/jellyfin` minor version before merging."
+      ]
     }
   ],
   "customManagers": [

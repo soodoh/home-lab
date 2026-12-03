@@ -14,6 +14,14 @@ terraform {
       source  = "registry.terraform.io/devopsarr/prowlarr"
       version = "3.2.2"
     }
+    seerr = {
+      source  = "registry.terraform.io/josh-archer/seerr"
+      version = "2.4.6"
+    }
+    jellyfin = {
+      source  = "registry.terraform.io/thephaseless/jellyfin"
+      version = "0.9.0"
+    }
   }
 
   backend "s3" {
