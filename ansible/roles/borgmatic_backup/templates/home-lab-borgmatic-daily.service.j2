@@ -7,7 +7,7 @@ RequiresMountsFor={{ borgmatic_backup_games_mountpoint }} {{ borgmatic_backup_nf
 [Service]
 Type=oneshot
 User=root
-Group={{ borgmatic_backup_proton_group }}
+Group=root
 UMask=0027
 StateDirectory=borgmatic
 StateDirectoryMode=0755
@@ -18,17 +18,28 @@ CacheDirectoryMode=0700
 Environment="BORG_BASE_DIR=/var/cache/borgmatic"
 Environment="BORGMATIC_STATE_DIR={{ borgmatic_backup_state_dir }}"
 # Run create separately so Nextcloud maintenance mode exits before prune/compact/check,
-# while holding host.lock read-only (never creating it under the mirror group) across
-# backup, prune/compact/check, repository permissions, and success-stamp update.
-ExecStart={{ borgmatic_backup_libexec_dir }}/borgmatic-host capture \
-  --mode daily \
-  --lock-path {{ borgmatic_backup_host_lock_path }} \
-  --borgmatic-bin {{ borgmatic_backup_bin }} \
-  --config {{ borgmatic_backup_config_path }} \
-  --games-repo {{ borgmatic_backup_games_repository_path }} \
-  --last-success-path {{ borgmatic_backup_last_success_path }} \
-  --borg-base-dir /var/cache/borgmatic \
-  --state-dir {{ borgmatic_backup_state_dir }}
+# while holding host.lock read-only (never creating it) across backup, maintenance,
+# and atomic last-success.json publication. Games repo files inherit group proton-backup
+# via setgid (2750) + Borgmatic umask 0027 while the NFS repo remains root:root.
+ExecStart=/bin/sh -ec '\
+  lock=$1; flock_bin=$2; timeout=$3; borgmatic_bin=$4; config=$5; last_success=$6; \
+  test -f "$lock" && test ! -L "$lock"; \
+  exec 9<"$lock"; \
+  "$flock_bin" --exclusive --timeout "$timeout" 9; \
+  "$borgmatic_bin" --config "$config" --verbosity 1 create --stats; \
+  "$borgmatic_bin" --config "$config" --verbosity 1 prune compact check; \
+  tmp=$(mktemp "${last_success}.XXXXXX"); \
+  cleanup() { rm -f -- "$tmp"; }; \
+  trap cleanup EXIT; \
+  /usr/bin/python3 -c "import datetime, json, sys; print(json.dumps(dict(completed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(), mode=sys.argv[1]), sort_keys=True))" daily > "$tmp"; \
+  chmod 0644 "$tmp"; \
+  mv -f -- "$tmp" "$last_success"' -- \
+  {{ borgmatic_backup_host_lock_path }} \
+  {{ borgmatic_backup_flock_bin }} \
+  {{ borgmatic_backup_flock_timeout }} \
+  {{ borgmatic_backup_bin }} \
+  {{ borgmatic_backup_config_path }} \
+  {{ borgmatic_backup_last_success_path }}
 TimeoutStartSec=6h
 KillSignal=SIGINT
 NoNewPrivileges=true

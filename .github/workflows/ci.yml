@@ -94,7 +94,6 @@ jobs:
           python scripts/test-qbittorrent-password.py
           python scripts/test-mosquitto-passwd.py
           python scripts/test-gluetun-hooks.py
-          python scripts/test-komodo-update.py
           python scripts/test-prowlarr-mam-keepalive.py
           python scripts/test-hermes-init.py
 
@@ -272,14 +271,25 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
+      - name: Set up pinned SOPS with mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+          MISE_LOCKED_VERIFY_PROVENANCE: "1"
+        with:
+          version: 2026.12.1
+          install_args: "--locked aqua:getsops/sops"
+
+      - name: Install native controller system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 
       - name: Test Jellyfin LDAP and Prowlarr sync convergence
         run: python scripts/test-media-convergence.py
-
-      - name: Test Komodo API stack deployment playbook
-        run: python scripts/test-komodo-deploy.py
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.

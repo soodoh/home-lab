@@ -21,11 +21,6 @@
         sops_authority_controller_root: "{{ hass_oidc_controller_root }}"
         sops_authority_names: [authentik]
 
-    - name: Record Home Assistant loaded authorities for scoped cleanup
-      ansible.builtin.set_fact:
-        hass_oidc_loaded_authorities: "{{ sops_authority_loaded_now }}"
-        cacheable: false
-
     - name: Require a single-line Home Assistant OIDC secret
       ansible.builtin.assert:
         that:
@@ -44,10 +39,3 @@
         mode: "0600"
       become: true
       diff: false
-  always:
-    - name: Clear decrypted Authentik OIDC authority loaded for Home Assistant
-      ansible.builtin.include_role:
-        name: sops_authority
-        tasks_from: clear
-      vars:
-        sops_authority_clear_names: "{{ hass_oidc_loaded_authorities | default([]) }}"

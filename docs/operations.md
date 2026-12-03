@@ -720,27 +720,11 @@ ansible-playbook ansible/playbooks/site.yml --tags compose --check
 ansible-playbook ansible/playbooks/site.yml --tags compose
 ```
 
-To trigger and verify a Komodo deploy from the controller instead of clicking
-Deploy in the Komodo UI, create a scoped **Service User** in Komodo
-(**Settings → Users → New Service User**, non-admin) with **Execute** permission
-only on the `home-lab` stack (and optionally **Execute** on `home-lab-sync` if
-using `komodo_deploy_run_sync=true`). Store its generated API key and secret as
-`KOMODO_API_KEY` and `KOMODO_API_SECRET` in your protected local `.env` (never
-commit or log them), push the reviewed changes to `main`, and run:
-
-```sh
-ansible-playbook ansible/playbooks/deploy-komodo-stack.yml --check
-ansible-playbook ansible/playbooks/deploy-komodo-stack.yml
-# Optional targeted service deploy or pre-deploy Resource Sync:
-ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_services=traefik
-ansible-playbook ansible/playbooks/deploy-komodo-stack.yml -e komodo_deploy_run_sync=true
-```
-
-`deploy-komodo-stack.yml` calls Komodo Core's native HTTP API over Tailscale
-HTTPS (`https://komodo.ts.diloreto.com`) without following redirects, polls
-`GetUpdate` until terminal completion, fails closed if `success` is not `true`,
-and then observes live Compose health on `docker-host`. Test this behavior with
-`python3 scripts/test-komodo-deploy.py`.
+After pushing reviewed changes to `main`, trigger a Compose deploy through the
+Komodo Web UI (`https://komodo.ts.diloreto.com`), let the scheduled
+`morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use
+Komodo's official `km` CLI for scripted/CLI deploys, then observe live Compose
+health on `docker-host`.
 
 After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
@@ -836,16 +820,14 @@ Borgmatic's success stamp and takes `host.lock` for Compose `pull` and `up`; it
 does not reproduce the manual Ansible admission and credential rendering.
 
 Because Komodo cannot recreate its own `komodo-core` and `komodo-periphery`
-containers mid-deploy, `home-lab-komodo-update.timer` runs outside Docker daily
-at 06:30 Pacific (with up to 10 minutes randomized delay) under `host.lock`. It
-fetches `komodo/compose.yml` and `komodo/resources.toml` from `main`, validates
-and pulls before replacing `/srv/komodo/`, and applies only changed files
-without needing SOPS secrets. Run `configure-komodo.yml` manually for bootstrap,
-unit updates, or Komodo OIDC client-secret rotation:
+containers mid-deploy, updates to the standalone Komodo stack
+(`komodo/compose.yml` and `komodo/resources.toml`), bootstrap, and Komodo OIDC
+client-secret rotation are converged manually with `configure-komodo.yml` (or
+`ansible-playbook ansible/playbooks/site.yml --tags komodo`):
 
 ```sh
 ansible-playbook ansible/playbooks/configure-komodo.yml --check
-# Review and separately approve bootstrap; supply the protected SOPS age key:
+# Review and separately approve convergence; supply the protected SOPS age key:
 ansible-playbook ansible/playbooks/configure-komodo.yml
 ```
 
@@ -859,10 +841,12 @@ The complete recovery set is defined by
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and executed by `home-lab-borgmatic-daily.service` (scheduled daily at 05:00)
 against two local Borg repositories: `/mnt/games/borg` (`games`) and
-`/mnt/storage/borg` (`nfs`). `home-lab-borgmatic-proton-sync.service`
+`/mnt/storage/borg` (`nfs`). `home-lab-borg-proton-sync.service`
 (scheduled daily at 06:00, running as unprivileged `proton-backup`) mirrors the
-verified local `games` Borg repository to Proton Drive via `rclone`, and
-`home-lab-borgmatic-proton-check.service` runs monthly remote integrity checks.
+verified local `games` Borg repository to Proton Drive via `rclone` with a
+stall-recovery watchdog, and `home-lab-borg-proton-check.service` runs monthly
+native `rclone check --one-way` remote integrity checks guarded by
+`ExecStartPre` freshness checks.
 
 All services except Nextcloud remain online during capture:
 
@@ -892,10 +876,15 @@ All services except Nextcloud remain online during capture:
   directory, emulator caches/Steam binaries, and backup repository directories
   themselves are excluded. Live emulator saves are best-effort.
 
-`home-lab-borgmatic-daily.service` holds `/var/lib/home-lab/host.lock`
-exclusively (read-only FD, 300s timeout) across `create`, `prune compact check`,
-repository group permissions (`g+rX,o=`), and `last-success.json` publication.
-Fresh Ansible capture takes the same lock through success-stamp publication.
+`home-lab-borgmatic-daily.service` runs as `root:root` and holds
+`/var/lib/home-lab/host.lock` exclusively via native `flock` (verified regular
+non-symlink file opened on a read-only FD, 300s timeout) across separate
+`create --stats` and `prune compact check` runs and atomic `last-success.json`
+publication. Borgmatic's native `umask: 0027` combined with setgid (`2750
+root:proton-backup`) on `/mnt/games/borg/home-lab` keeps the local `games`
+repository group-readable for the Proton mirror while `/mnt/storage/borg/home-lab`
+remains `root:root`. Fresh Ansible capture (`tasks/fresh.yml`) takes the same
+`flock` lock through atomic `last-success.json` publication.
 Retention keeps 7 daily, 5 weekly, and 12 monthly archives, with weekly repository
 checks, biweekly archive checks, and monthly data checks (`check_last: 3`).
 
