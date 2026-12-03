@@ -23,15 +23,6 @@
              'name': 'Home Lab qBittorrent', 'baseUrl': 'http://gluetun:8081', 'enabled': true,
              'username': bookorbit_download_clients.qbittorrent_username, 'password': bookorbit_download_clients.qbittorrent_password,
              'pathMappings': [{'remotePath': bookorbit_qbit_path, 'localPath': '/acquisition/qbittorrent'}]}) }}
-      - collection: download-clients
-        list_key: clients
-        discriminator: adapterType
-        adapter: sabnzbd
-        fields: >-
-          {{ bookorbit_persistence_client_settings | combine({
-             'name': 'Home Lab SABnzbd', 'baseUrl': 'http://gluetun:8080', 'enabled': bookorbit_sab_enabled,
-             'password': bookorbit_download_clients.sabnzbd_api_key,
-             'pathMappings': [{'remotePath': bookorbit_sab_path, 'localPath': '/acquisition/sabnzbd'}]}) }}
   module_defaults:
     ansible.builtin.uri:
       headers:

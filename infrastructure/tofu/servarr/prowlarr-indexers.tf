@@ -46,25 +46,6 @@ resource "prowlarr_indexer" "nyaa" {
   ]
 }
 
-resource "prowlarr_indexer" "nzbgeek" {
-  name            = "NZBgeek"
-  implementation  = "Newznab"
-  config_contract = "NewznabSettings"
-  protocol        = "usenet"
-  app_profile_id  = 1
-  enable          = false
-  priority        = 10
-  redirect        = true
-  tags            = [3, 4, 5]
-  fields = [
-    { name = "baseUrl", text_value = var.indexer_secrets["7"].baseUrl },
-    { name = "apiPath", text_value = "/api" },
-    { name = "apiKey", sensitive_value = var.indexer_secrets["7"].apiKey },
-    { name = "vipExpiration", text_value = "" },
-    { name = "baseSettings.limitsUnit", number_value = 0 },
-  ]
-}
-
 import {
   to = prowlarr_indexer.iptorrents
   id = "5"
@@ -72,8 +53,4 @@ import {
 import {
   to = prowlarr_indexer.nyaa
   id = "3"
-}
-import {
-  to = prowlarr_indexer.nzbgeek
-  id = "7"
 }

@@ -190,7 +190,7 @@ These are not included as additional passwords/API keys in the count:
 - [`cli-proxy-api.yml`](../services/cli-proxy-api.yml) already mounts its protected
   rendered YAML configuration. Its API/management keys are not Compose env vars;
   OAuth refresh/session files remain sensitive application state.
-- Home Assistant OIDC `!secret`, qBittorrent/SABnzbd credentials, DDNS provider
+- Home Assistant OIDC `!secret`, qBittorrent credentials, DDNS provider
   credentials, Mosquitto password files and application database secrets are
   separate owners. This inventory does not imply those systems are secret-free.
 - MyAnonamouse sessions are not stored in SOPS or converged by Compose/OpenTofu.

@@ -2,8 +2,6 @@
 bookorbit_controller_root: "{{ playbook_dir }}/../.."
 bookorbit_api_url: https://books.diloreto.com/api/v1
 bookorbit_qbit_path: /data/downloads/complete/bookorbit
-bookorbit_sab_path: /data/downloads/sabnzbd/complete/bookorbit
-bookorbit_sab_enabled: false
 bookorbit_auto_grab_enabled: false
 bookorbit_authentik_sops_file: "{{ bookorbit_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 bookorbit_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"

@@ -1,4 +1,4 @@
-# Existing Standard profile referenced by the four Prowlarr indexers.
+# Existing Standard profile referenced by the Prowlarr indexers.
 resource "prowlarr_sync_profile" "standard" {
   name                      = "Standard"
   minimum_seeders           = 1

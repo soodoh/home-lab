@@ -48,14 +48,14 @@
       when: download_client_production_secrets.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients]
 
-    - name: Converge native download-client credentials and SABnzbd host whitelist
+    - name: Converge native qBittorrent credentials
       ansible.builtin.include_tasks:
         file: main.yml
         apply:
           tags: [download-clients]
       tags: [download-clients]
 
-    - name: Ensure BookOrbit download-client categories on qBittorrent and SABnzbd
+    - name: Ensure BookOrbit download-client category on qBittorrent
       ansible.builtin.include_tasks:
         file: categories.yml
         apply:

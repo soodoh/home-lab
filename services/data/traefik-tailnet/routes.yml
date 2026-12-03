@@ -83,14 +83,6 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
-    sabnzbd:
-      rule: "Host(`sabnzbd.ts.diloreto.com`)"
-      entryPoints: [tailnet]
-      service: authentik
-      tls:
-        certResolver: tailnet
-        domains:
-          - main: "*.ts.diloreto.com"
     sonarr:
       rule: "Host(`sonarr.ts.diloreto.com`)"
       entryPoints: [tailnet]

@@ -261,7 +261,7 @@ owner explicitly accepts a narrow exception to separate plan/apply provider
 identities for the Servarr root: both operations use that same key, solely from
 a fresh mode-0700 controller session prepared from protected SOPS, with a
 reviewed saved plan and separately approved apply. This does **not** make a
-plan read-only; protect the controller accordingly. The qBittorrent and SABnzbd
+plan read-only; protect the controller accordingly. The qBittorrent
 connection secrets become sensitive OpenTofu resource attributes, so protect
 remote state and private plans in addition to the encrypted SOPS sources.
 Private Arr provider routes should forward only native API paths over tailnet

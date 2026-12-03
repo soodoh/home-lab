@@ -1,6 +1,6 @@
 ---
 # Pure controller-side HTTP API role for BookOrbit convergence.
-# Host-side qBittorrent/SABnzbd category setup lives in download_client/tasks/categories.yml.
+# Host-side qBittorrent category setup lives in download_client/tasks/categories.yml.
 - name: Converge BookOrbit connections and Authentik OIDC credentials
   block:
     - name: Preflight the BookOrbit API before convergence

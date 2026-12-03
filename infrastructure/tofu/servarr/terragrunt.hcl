@@ -21,7 +21,6 @@ inputs = jsondecode(
     jellyfin_api_key     = local.production["JELLYFIN_API_KEY"]
     qbittorrent_username = local.clients["qbittorrent_username"]
     qbittorrent_password = local.clients["qbittorrent_password"]
-    sabnzbd_api_key      = local.clients["sabnzbd_api_key"]
     root_folders         = local.servarr["root_folders"]
     indexer_secrets      = local.servarr["indexers"]
   }) : "{}"

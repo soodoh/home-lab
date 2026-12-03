@@ -22,7 +22,7 @@ deny contains sprintf("traefik-public: forbidden private host in router %s", [na
 	"services/data/traefik/routes.yml" in object.keys(files)
 	routers := object.get(object.get(files["services/data/traefik/routes.yml"], "http", {}), "routers", {})
 	some name, route in routers
-	regex.match(`(omada|proxmox|zwave|ts-control|sonarr-4k|prowlarr|qb|radarr|sabnzbd|sonarr)\.diloreto\.com|ts\.diloreto\.com`, object.get(route, "rule", ""))
+	regex.match(`(omada|proxmox|zwave|ts-control|sonarr-4k|prowlarr|qb|radarr|sonarr)\.diloreto\.com|ts\.diloreto\.com`, object.get(route, "rule", ""))
 }
 
 deny contains "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale IPv4" if {
