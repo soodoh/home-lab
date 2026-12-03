@@ -36,3 +36,8 @@ sonarr:
         assign_scores_to:
           - name: WEB-1080p
             score: 0
+      - trash_ids:
+          - 32b367365729d530ca1c124a0b180c64 # Bad Dual Groups
+        assign_scores_to:
+          - name: Remux-1080p - Anime
+          - name: WEB-1080p
