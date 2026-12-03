@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Behavior tests for the Borgmatic Proton mirror, observer, and templates."""
+"""Behavior tests for the Borgmatic Proton mirror, capture, observer, and templates."""
 
 from __future__ import annotations
 
 import configparser
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,6 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 ROLE = ROOT / "ansible/roles/borgmatic_backup"
 SYNC_SCRIPT = ROLE / "files/borg-proton-sync.py"
-HOST_SCRIPT = ROLE / "files/borgmatic-host.py"
 
 
 class BorgProtonSyncBehaviorTest(unittest.TestCase):
@@ -64,13 +64,19 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             ]
 
             # Missing repo config must refuse
-            res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borg_repo_unmounted_or_uninitialized", res.stderr)
+
+            # Empty repo config must refuse
+            (source_repo / "config").write_text("", encoding="utf-8")
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("local_borg_repo_unmounted_or_uninitialized", res.stderr)
 
             # Repo exists, but local success stamp missing -> refuse
             (source_repo / "config").write_text("[repository]\nid = deadbeef\n", encoding="utf-8")
-            res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("local_borgmatic_success_missing", res.stderr)
 
@@ -78,13 +84,20 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             last_success.touch()
             stale_epoch = time.time() - 72 * 3600
             os.utime(last_success, (stale_epoch, stale_epoch))
-            res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borgmatic_success_stale", res.stderr)
+
+            # Future-skewed local success stamp (>0.5h ahead) -> refuse
+            future_epoch = time.time() + 2 * 3600
+            os.utime(last_success, (future_epoch, future_epoch))
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("local_borgmatic_success_stale", res.stderr)
 
             # Fresh stamp -> runs guarded rclone sync and updates last-sync stamp
             last_success.touch()
-            res = subprocess.run([*base_cmd, "sync"], capture_output=True, text=True, check=False)
+            res = subprocess.run(base_cmd, capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, res.stderr)
             call = json.loads(captured.read_text(encoding="utf-8"))
             self.assertEqual(call["rclone_config"], str(rclone_conf))
@@ -97,14 +110,8 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
             backup_dir_val = call["argv"][call["argv"].index("--backup-dir") + 1]
             self.assertTrue(backup_dir_val.startswith("proton-backup:Backups/home-lab-borg-trash/"))
             self.assertTrue(last_sync.is_file())
+            self.assertEqual(last_sync.stat().st_mode & 0o777, 0o644)
             self.assertLess(abs(time.time() - last_sync.stat().st_mtime), 60)
-
-            # Check subcommand runs rclone check --one-way
-            chk = subprocess.run([*base_cmd, "check"], capture_output=True, text=True, check=False)
-            self.assertEqual(chk.returncode, 0, chk.stderr)
-            check_call = json.loads(captured.read_text(encoding="utf-8"))
-            self.assertEqual(check_call["argv"][0], "check")
-            self.assertIn("--one-way", check_call["argv"])
 
             # Stall watchdog kills a hung rclone process and succeeds on retry
             attempts_file = tmp / "stall-attempts"
@@ -140,7 +147,6 @@ sys.exit(0)
                 "1",
                 "--stall-poll-seconds",
                 "0.2",
-                "sync",
             ]
             stalled = subprocess.run(stall_cmd, capture_output=True, text=True, check=False)
             self.assertEqual(stalled.returncode, 0, stalled.stderr)
@@ -149,7 +155,7 @@ sys.exit(0)
 
 
 class BorgmaticObserveBehaviorTest(unittest.TestCase):
-    def test_observe_strict_routine_and_proton_thresholds(self) -> None:
+    def test_observe_strict_routine_proton_and_clock_skew(self) -> None:
         ansible_playbook = shutil.which("ansible-playbook")
         if not ansible_playbook:
             self.skipTest("ansible-playbook is required to test native observe.yml")
@@ -158,24 +164,46 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             games_repo = str(tmp / "games")
             nfs_repo = str(tmp / "nfs")
             proton_sync = tmp / "last-sync.json"
+            payload_file = tmp / "borgmatic-list.json"
 
-            now = datetime.now(timezone.utc)
-            payload = [
-                {
-                    "repository": {"location": games_repo},
-                    "archives": [{"name": "home-lab-games", "time": (now - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%S.000000")}],
-                },
-                {
-                    "repository": {"location": nfs_repo},
-                    "archives": [{"name": "home-lab-nfs", "time": (now - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S.000000")}],
-                },
-            ]
             fake_borgmatic = tmp / "borgmatic"
-            fake_borgmatic.write_text(f"#!{sys.executable}\nprint({json.dumps(payload)!r})\n", encoding="utf-8")
+            fake_borgmatic.write_text(
+                f"#!{sys.executable}\nfrom pathlib import Path\nprint(Path({str(payload_file)!r}).read_text())\n",
+                encoding="utf-8",
+            )
             fake_borgmatic.chmod(0o755)
-            proton_sync.touch()
-            sync_epoch = time.time() - 5 * 3600
-            os.utime(proton_sync, (sync_epoch, sync_epoch))
+
+            def write_archives(games_delta_hours: float | None, nfs_delta_hours: float | None) -> None:
+                now = datetime.now(timezone.utc)
+                entries = [
+                    {
+                        "repository": {"location": games_repo},
+                        "archives": (
+                            []
+                            if games_delta_hours is None
+                            else [
+                                {
+                                    "name": "home-lab-games",
+                                    "time": (now - timedelta(hours=games_delta_hours)).strftime("%Y-%m-%dT%H:%M:%S.000000"),
+                                }
+                            ]
+                        ),
+                    },
+                    {
+                        "repository": {"location": nfs_repo},
+                        "archives": (
+                            []
+                            if nfs_delta_hours is None
+                            else [
+                                {
+                                    "name": "home-lab-nfs",
+                                    "time": (now - timedelta(hours=nfs_delta_hours)).strftime("%Y-%m-%dT%H:%M:%S.000000"),
+                                }
+                            ]
+                        ),
+                    },
+                ]
+                payload_file.write_text(json.dumps(entries), encoding="utf-8")
 
             def run_observe(admission: str, require_proton: bool = True) -> subprocess.CompletedProcess[str]:
                 play = tmp / "observe.yml"
@@ -221,6 +249,11 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                     timeout=60,
                 )
 
+            write_archives(games_delta_hours=30, nfs_delta_hours=6)
+            proton_sync.touch()
+            sync_epoch = time.time() - 5 * 3600
+            os.utime(proton_sync, (sync_epoch, sync_epoch))
+
             # 30h old games archive fails strict (24h) but passes routine (48h)
             strict = run_observe("strict")
             self.assertNotEqual(strict.returncode, 0)
@@ -228,6 +261,13 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
 
             routine = run_observe("routine")
             self.assertEqual(routine.returncode, 0, routine.stdout + routine.stderr)
+
+            # Future-skewed Proton stamp (>0.5h ahead) fails proton freshness guard
+            future_epoch = time.time() + 2 * 3600
+            os.utime(proton_sync, (future_epoch, future_epoch))
+            skewed_p = run_observe("routine", require_proton=True)
+            self.assertNotEqual(skewed_p.returncode, 0)
+            self.assertIn("Proton mirror sync freshness failed", skewed_p.stdout + skewed_p.stderr)
 
             # Missing Proton stamp fails unless require_proton is false
             proton_sync.unlink()
@@ -238,22 +278,28 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             skip_p = run_observe("routine", require_proton=False)
             self.assertEqual(skip_p.returncode, 0, skip_p.stdout + skip_p.stderr)
 
+            # Future-skewed archive (>0.5h ahead) fails repository freshness guard
+            write_archives(games_delta_hours=-2, nfs_delta_hours=6)
+            skewed_repo = run_observe("routine", require_proton=False)
+            self.assertNotEqual(skewed_repo.returncode, 0)
+            self.assertIn("Borgmatic repository freshness failed", skewed_repo.stdout + skewed_repo.stderr)
 
-class BorgmaticTemplatesTest(unittest.TestCase):
-    def test_host_capture_enforces_lock_permissions_modes_and_json_stamp(self) -> None:
-        import fcntl
+            # Missing archives fail repository freshness guard
+            write_archives(games_delta_hours=None, nfs_delta_hours=6)
+            empty_repo = run_observe("routine", require_proton=False)
+            self.assertNotEqual(empty_repo.returncode, 0)
+            self.assertIn("Borgmatic repository freshness failed", empty_repo.stdout + empty_repo.stderr)
 
+
+class BorgmaticFreshCaptureBehaviorTest(unittest.TestCase):
+    def test_fresh_capture_enforces_lock_and_writes_atomic_stamp(self) -> None:
+        ansible_playbook = shutil.which("ansible-playbook")
+        if not ansible_playbook:
+            self.skipTest("ansible-playbook is required to test native fresh.yml")
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             lock_path = tmp / "synthetic backup" / "host.lock"
             lock_path.parent.mkdir(parents=True)
-            lock_path.write_text("", encoding="utf-8")
-            games_repo = tmp / "games/borg/home-lab"
-            (games_repo / "data").mkdir(parents=True)
-            repo_file = games_repo / "data/chunk"
-            repo_file.write_text("chunk", encoding="utf-8")
-            repo_file.chmod(0o604)
-            (games_repo / "data").chmod(0o705)
             last_success = tmp / "state/last-success.json"
             calls_log = tmp / "borgmatic-calls.jsonl"
 
@@ -269,81 +315,123 @@ with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
             )
             fake_borgmatic.chmod(0o755)
 
-            base_cmd = [
-                sys.executable,
-                str(HOST_SCRIPT),
-                "capture",
-                "--lock-path",
-                str(lock_path),
-                "--lock-timeout",
-                "0.2",
-                "--borgmatic-bin",
-                str(fake_borgmatic),
-                "--config",
-                str(tmp / "config.yaml"),
-                "--games-repo",
-                str(games_repo),
-                "--last-success-path",
-                str(last_success),
-                "--borg-base-dir",
-                str(tmp / "cache"),
-                "--state-dir",
-                str(tmp / "state"),
-            ]
+            # Portable fcntl.flock shim matching /usr/bin/flock --exclusive --timeout N FD
+            fake_flock = tmp / "flock"
+            fake_flock.write_text(
+                f"""#!{sys.executable}
+import argparse, errno, fcntl, sys, time
+parser = argparse.ArgumentParser()
+parser.add_argument("--exclusive", action="store_true")
+parser.add_argument("--timeout", type=float, default=0.0)
+parser.add_argument("fd", type=int)
+args = parser.parse_args()
+deadline = time.monotonic() + max(0.0, args.timeout)
+while True:
+    try:
+        fcntl.flock(args.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sys.exit(0)
+    except OSError as err:
+        if err.errno not in (errno.EACCES, errno.EAGAIN):
+            sys.exit(1)
+        if time.monotonic() >= deadline:
+            sys.exit(1)
+        time.sleep(0.05)
+""",
+                encoding="utf-8",
+            )
+            fake_flock.chmod(0o755)
+
+            def run_fresh(target_lock: Path, timeout: str = "0.2") -> subprocess.CompletedProcess[str]:
+                play = tmp / "fresh.yml"
+                play.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "gather_facts": False,
+                                "vars": {
+                                    "ansible_become": False,
+                                    "ansible_python_interpreter": sys.executable,
+                                    "borgmatic_backup_host_lock_path": str(target_lock),
+                                    "borgmatic_backup_flock_bin": str(fake_flock),
+                                    "borgmatic_backup_flock_timeout": timeout,
+                                    "borgmatic_backup_bin": str(fake_borgmatic),
+                                    "borgmatic_backup_config_path": str(tmp / "config.yaml"),
+                                    "borgmatic_backup_cache_dir": str(tmp / "cache"),
+                                    "borgmatic_backup_state_dir": str(tmp / "state"),
+                                    "borgmatic_backup_last_success_path": str(last_success),
+                                },
+                                "tasks": [
+                                    {
+                                        "ansible.builtin.include_role": {
+                                            "name": "borgmatic_backup",
+                                            "tasks_from": "fresh",
+                                            "apply": {"become": False},
+                                        }
+                                    }
+                                ],
+                            }
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                return subprocess.run(
+                    [ansible_playbook, "-i", "localhost,", "-c", "local", str(play)],
+                    cwd=ROOT,
+                    env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=60,
+                )
+
+            # Missing host lock must fail without creating it
+            missing_res = run_fresh(lock_path)
+            self.assertNotEqual(missing_res.returncode, 0)
+            self.assertFalse(lock_path.exists())
+            self.assertFalse(calls_log.exists())
+
+            lock_path.write_text("", encoding="utf-8")
 
             # Symlinked host lock must be refused
             link_lock = tmp / "link.lock"
             link_lock.symlink_to(lock_path)
-            sym_res = subprocess.run(
-                [sys.executable, str(HOST_SCRIPT), "capture", "--mode", "create", "--lock-path", str(link_lock)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            sym_res = run_fresh(link_lock)
             self.assertNotEqual(sym_res.returncode, 0)
-            self.assertIn("host_lock_unavailable", sym_res.stderr)
+            self.assertFalse(calls_log.exists())
 
             # Contended host lock times out without running borgmatic
             with lock_path.open("rb") as holder:
                 fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 try:
-                    contended = subprocess.run([*base_cmd, "--mode", "create"], capture_output=True, text=True, check=False)
+                    contended = run_fresh(lock_path, timeout="0.2")
                 finally:
                     fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
             self.assertNotEqual(contended.returncode, 0)
-            self.assertIn("host_lock_timeout", contended.stderr)
             self.assertFalse(calls_log.exists())
 
-            # Create mode runs only create, fixes g+rX,o=, writes JSON stamp
-            create_res = subprocess.run([*base_cmd, "--mode", "create"], capture_output=True, text=True, check=False)
-            self.assertEqual(create_res.returncode, 0, create_res.stderr)
+            # Uncontended host lock runs create --stats and writes 0644 JSON stamp
+            ok_res = run_fresh(lock_path)
+            self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
             calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][-2:], ["create", "--stats"])
-            self.assertEqual(repo_file.stat().st_mode & 0o777, 0o640)
-            self.assertEqual((games_repo / "data").stat().st_mode & 0o777, 0o750)
             self.assertEqual(last_success.stat().st_mode & 0o777, 0o644)
             stamp = json.loads(last_success.read_text(encoding="utf-8"))
             self.assertEqual(stamp["mode"], "create")
             self.assertIn("completed_at", stamp)
 
-            # Daily mode runs create followed by prune compact check
-            calls_log.unlink()
-            daily_res = subprocess.run([*base_cmd, "--mode", "daily"], capture_output=True, text=True, check=False)
-            self.assertEqual(daily_res.returncode, 0, daily_res.stderr)
-            daily_calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(daily_calls), 2)
-            self.assertEqual(daily_calls[0][-2:], ["create", "--stats"])
-            self.assertEqual(daily_calls[1][-3:], ["prune", "compact", "check"])
-            self.assertEqual(json.loads(last_success.read_text(encoding="utf-8"))["mode"], "daily")
 
+class BorgmaticTemplatesTest(unittest.TestCase):
     def test_rendered_config_and_systemd_units(self) -> None:
         defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)
         defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
 
         rendered_cfg = env.get_template("config.yaml.j2").render(**defaults)
+        self.assertIn("\numask: 27\n", rendered_cfg)
         cfg = yaml.safe_load(rendered_cfg)
+        self.assertEqual(cfg["umask"], 27)
         self.assertEqual(cfg["keep_daily"], 7)
         self.assertEqual(cfg["keep_weekly"], 5)
         self.assertEqual(cfg["keep_monthly"], 12)
@@ -386,6 +474,7 @@ with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
         self.assertEqual(cfg["encryption_passcommand"], "cat /etc/home-lab/borg/passphrase")
 
+        rendered_units: dict[str, str] = {}
         for unit_name in (
             "home-lab-borgmatic-daily.service",
             "home-lab-borgmatic-daily.timer",
@@ -395,6 +484,7 @@ with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
             "home-lab-borg-proton-check.timer",
         ):
             rendered = env.get_template(f"{unit_name}.j2").render(**defaults)
+            rendered_units[unit_name] = rendered
             parser = configparser.ConfigParser(interpolation=None, strict=False)
             parser.read_string(rendered)
             self.assertIn("Unit", parser)
@@ -404,6 +494,97 @@ with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
             else:
                 self.assertIn("Timer", parser)
                 self.assertIn("Install", parser)
+
+        daily_unit = rendered_units["home-lab-borgmatic-daily.service"]
+        self.assertIn("\nUser=root\n", daily_unit)
+        self.assertIn("\nGroup=root\n", daily_unit)
+        self.assertIn("\nUMask=0027\n", daily_unit)
+        self.assertIn("\nExecStart=/bin/sh -ec '", daily_unit)
+        self.assertIn('test -f "$lock" && test ! -L "$lock"', daily_unit)
+        self.assertIn('exec 9<"$lock"', daily_unit)
+        self.assertIn('"$flock_bin" --exclusive --timeout "$timeout" 9', daily_unit)
+        self.assertIn("/usr/bin/flock", daily_unit)
+        self.assertIn("create --stats", daily_unit)
+        self.assertIn("prune compact check", daily_unit)
+        self.assertIn("chmod 0644", daily_unit)
+        self.assertIn("mv -f", daily_unit)
+        self.assertIn("/var/lib/borgmatic/last-success.json", daily_unit)
+        # Ensure zero backslashes or % specifiers inside the ExecStart single-quoted script
+        # (systemd applies C-unescaping and specifier expansion even inside single quotes).
+        daily_parser = configparser.ConfigParser(interpolation=None, strict=False)
+        daily_parser.read_string(daily_unit)
+        daily_exec = " ".join(
+            line.rstrip("\\").strip()
+            for line in daily_parser["Service"]["ExecStart"].splitlines()
+        )
+        daily_tokens = shlex.split(daily_exec)
+        self.assertEqual(daily_tokens[:2], ["/bin/sh", "-ec"])
+        self.assertNotIn("\\", daily_tokens[2])
+        self.assertNotIn("%", daily_tokens[2])
+
+        sync_unit = rendered_units["home-lab-borg-proton-sync.service"]
+        self.assertIn("ExecStart=/usr/local/libexec/home-lab/borg-proton-sync", sync_unit)
+        self.assertIn("--timeout-seconds 0\nEnvironment=", sync_unit)
+
+        check_unit = rendered_units["home-lab-borg-proton-check.service"]
+        self.assertIn('Environment="RCLONE_CONFIG=/var/lib/proton-backup/rclone.conf"', check_unit)
+        self.assertIn("ExecStart=/usr/local/bin/rclone check", check_unit)
+        self.assertIn("--one-way", check_unit)
+
+        check_parser = configparser.ConfigParser(interpolation=None, strict=False)
+        check_parser.read_string(check_unit)
+        pre_tokens = shlex.split(check_parser["Service"]["ExecStartPre"])
+        self.assertEqual(pre_tokens[:2], ["/usr/bin/python3", "-c"])
+        self.assertEqual(
+            pre_tokens[3:],
+            [
+                "/mnt/games/borg/home-lab/config",
+                "/var/lib/borgmatic/last-success.json",
+                "48",
+            ],
+        )
+
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            cfg_path = tmp / "config"
+            stamp_path = tmp / "last-success.json"
+
+            def run_check_pre(target_stamp: Path) -> int:
+                cmd = [sys.executable, "-c", pre_tokens[2], str(cfg_path), str(target_stamp), pre_tokens[5]]
+                return subprocess.run(cmd, capture_output=True, text=True, check=False).returncode
+
+            # Missing or empty repo config must fail
+            self.assertNotEqual(run_check_pre(stamp_path), 0)
+            cfg_path.write_text("", encoding="utf-8")
+            self.assertNotEqual(run_check_pre(stamp_path), 0)
+
+            cfg_path.write_text("[repository]\nid = deadbeef\n", encoding="utf-8")
+
+            # Missing stamp must fail
+            self.assertNotEqual(run_check_pre(stamp_path), 0)
+
+            # Stale (>48h) and future-skewed (>0.5h ahead) stamps must fail
+            stamp_path.write_text("{}\n", encoding="utf-8")
+            stale_epoch = time.time() - 72 * 3600
+            os.utime(stamp_path, (stale_epoch, stale_epoch))
+            self.assertNotEqual(run_check_pre(stamp_path), 0)
+
+            future_epoch = time.time() + 2 * 3600
+            os.utime(stamp_path, (future_epoch, future_epoch))
+            self.assertNotEqual(run_check_pre(stamp_path), 0)
+
+            # Symlinked stamp must fail even when target is fresh
+            fresh_epoch = time.time() - 3600
+            os.utime(stamp_path, (fresh_epoch, fresh_epoch))
+            link_stamp = tmp / "link-success.json"
+            link_stamp.symlink_to(stamp_path)
+            self.assertNotEqual(run_check_pre(link_stamp), 0)
+
+            # Fresh stamp and small future skew (<0.5h) must pass
+            self.assertEqual(run_check_pre(stamp_path), 0)
+            slight_future = time.time() + 300
+            os.utime(stamp_path, (slight_future, slight_future))
+            self.assertEqual(run_check_pre(stamp_path), 0)
 
 
 if __name__ == "__main__":

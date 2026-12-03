@@ -1,5 +1,0 @@
----
-- name: Reload systemd daemon for Komodo
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  become: true

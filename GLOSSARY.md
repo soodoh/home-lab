@@ -12,7 +12,7 @@ chosen for one deployment.
 
 **Credential authority**:
 One named encrypted secret source (production, Authentik OIDC, download
-clients, or CLI proxy) loaded on demand and cleared when its transaction ends.
+clients, or CLI proxy) decrypted on demand into non-cacheable play facts.
 _Avoid_: secret file, vault, env blob
 
 **Credential manifest**:
@@ -26,8 +26,7 @@ including refreshing the running consumers affected by those replacements.
 
 **Host lock**:
 The single exclusive lock on the Docker host that serializes Compose mutations,
-database-password recreations, Borgmatic captures, Komodo updates, and image
-pruning.
+database-password recreations, Borgmatic captures, and image pruning.
 _Avoid_: deploy lock, mutex file
 
 **Mutation admission**:
@@ -53,8 +52,7 @@ only when its writer is healthy and the changed configuration is verified.
 
 **Host backup capture**:
 One host-locked Borgmatic archive run covering declared application state and
-database dumps, followed by repository permission hardening and local-success
-publication.
+database dumps, followed by local-success publication.
 _Avoid_: backup script, snapshot job
 
 **Backup admission**:

@@ -21,8 +21,7 @@ ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
   --transfers {{ borgmatic_backup_proton_transfers }} \
   --max-delete {{ borgmatic_backup_proton_max_delete }} \
   --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
-  --timeout-seconds 0 \
-  sync
+  --timeout-seconds 0
 Environment="GOMEMLIMIT={{ borgmatic_backup_proton_gomemlimit }}"
 TimeoutStartSec={{ borgmatic_backup_proton_sync_timeout }}
 MemoryHigh={{ borgmatic_backup_proton_memory_high }}

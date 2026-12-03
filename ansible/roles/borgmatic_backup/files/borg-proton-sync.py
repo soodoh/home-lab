@@ -8,10 +8,13 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import time
 from typing import Any
+
+MAX_CLOCK_SKEW_HOURS = 0.5
 
 
 class SyncError(RuntimeError):
@@ -39,44 +42,29 @@ def _remote_target(remote_root: str, subdir: str) -> str:
     return f"{remote_root.rstrip('/')}/{subdir.lstrip('/')}"
 
 
-def _host_helper_path() -> Path:
-    here = Path(__file__).resolve().parent
-    for candidate in ("borgmatic-host", "borgmatic-host.py"):
-        path = here / candidate
-        if path.is_file():
-            return path
-    raise SyncError("host_backup_helper_missing")
-
-
 def _require_verified_local_repo(
     source_repo: Path,
     last_success_path: Path,
     max_local_age_hours: float,
 ) -> None:
-    helper = _host_helper_path()
-    res = subprocess.run(
-        [
-            sys.executable,
-            str(helper),
-            "check-local-stamp",
-            "--source-repo",
-            str(source_repo),
-            "--last-success-path",
-            str(last_success_path),
-            "--max-local-age-hours",
-            str(max_local_age_hours),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        reason = "local_borgmatic_stamp_check_failed"
-        for token in res.stderr.split():
-            if token.startswith("reason="):
-                reason = token.split("=", 1)[1]
-                break
-        raise SyncError(reason)
+    config_file = source_repo / "config"
+    try:
+        cfg_stat = config_file.stat()
+    except OSError:
+        raise SyncError("local_borg_repo_unmounted_or_uninitialized") from None
+    if not stat.S_ISREG(cfg_stat.st_mode) or cfg_stat.st_size == 0:
+        raise SyncError("local_borg_repo_unmounted_or_uninitialized")
+
+    try:
+        stamp_stat = last_success_path.lstat()
+    except OSError:
+        raise SyncError("local_borgmatic_success_missing") from None
+    if not stat.S_ISREG(stamp_stat.st_mode):
+        raise SyncError("local_borgmatic_success_missing")
+
+    age_hours = (time.time() - stamp_stat.st_mtime) / 3600.0
+    if not (-MAX_CLOCK_SKEW_HOURS <= age_hours <= max_local_age_hours):
+        raise SyncError("local_borgmatic_success_stale")
 
 
 def _rclone_env(rclone_config: Path) -> dict[str, str]:
@@ -252,31 +240,6 @@ def run_sync(args: argparse.Namespace) -> None:
     print("borg_proton_sync=ok mode=sync")
 
 
-def run_check(args: argparse.Namespace) -> None:
-    _require_verified_local_repo(
-        args.source_repo,
-        args.last_success_path,
-        args.max_local_age_hours,
-    )
-    env = _rclone_env(args.rclone_config)
-    destination = _remote_target(args.remote_root, args.repo_subdir)
-    argv = [
-        str(args.rclone_bin),
-        "check",
-        str(args.source_repo),
-        destination,
-        "--one-way",
-        "--checkers",
-        "4",
-        "--retries",
-        "5",
-        "--low-level-retries",
-        "10",
-    ]
-    _run_rclone(argv, env, timeout=args.timeout_seconds, stall_timeout=0)
-    print("borg_proton_sync=ok mode=check")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rclone-bin", type=Path, default=Path("/usr/local/bin/rclone"))
@@ -296,15 +259,9 @@ def main() -> None:
     parser.add_argument("--stall-poll-seconds", type=float, default=15.0)
     parser.add_argument("--max-stalls", type=int, default=20)
 
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    sync_parser = subparsers.add_parser("sync")
-    sync_parser.set_defaults(func=run_sync)
-    check_parser = subparsers.add_parser("check")
-    check_parser.set_defaults(func=run_check)
-
     args = parser.parse_args()
     try:
-        args.func(args)
+        run_sync(args)
     except SyncError as error:
         print(f"borg_proton_sync=failed reason={error}", file=sys.stderr)
         raise SystemExit(1) from None
