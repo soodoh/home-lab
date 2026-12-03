@@ -129,11 +129,11 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 
 | Label | Scope | Merge policy |
 | --- | --- | --- |
-| `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs |
+| `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs (Jellyfin patches/digests included) |
 | `tooling-routine` | Admitted controller, runtime, development and CI source pins above | Grouped, automatic |
-| `compose-manual` | Image majors, qBittorrent minors, unadmitted floating/prerelease images and Wolf tag/repository changes | Ungrouped, manual |
+| `compose-manual` | Image majors, qBittorrent minors, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Jellyfin + provider grouped; others ungrouped) |
 | `tooling-manual` | Tooling majors and otherwise unadmitted non-image dependencies | Ungrouped, manual |
-| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic; majors ungrouped/manual |
+| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `ThePhaseless/jellyfin` minors paired with Jellyfin); majors ungrouped/manual |
 
 Unadmitted updates and major releases remain separate manual PRs. Non-major is
 not a compatibility guarantee, particularly for Python/Ansible and pre-1.0
@@ -502,26 +502,34 @@ until its AWS state-key/IAM grants have independent owner approval. Reobserve
 hosts, Compose, backups and provider APIs, privately inspect the **whole**
 saved plan, and reject unreviewed imports, replacements or deletion.
 
-On an explicitly approved credential change, plan the Arr resources **before**
-rotating qBittorrent/SABnzbd. Then run
+On an explicitly approved credential change, run
 `ansible-playbook ansible/playbooks/converge-download-clients.yml -e download_client_apply_confirmed=true`
-after fresh host/backup observation. It changes only credentials that differ,
-verifies persistence/authentication and syncs configured BookOrbit
-from those same authorities. BookOrbit’s scoped key is checked before provider changes.
-Immediately apply the reviewed saved Arr plan using the separate apply
-confirmation, then test every Sonarr, Radarr and Prowlarr download
-client and require a fresh no-op plan. These cross-application changes are **not
+after fresh host/backup observation (or select individual seams via
+`--tags download-clients`, `--tags bookorbit`, `--tags prowlarr-sync`, or
+`--tags jellyfin-ldap`). It updates native qBittorrent/SABnzbd credentials,
+SABnzbd's tailnet `host_whitelist`, and BookOrbit's download-client categories,
+converges BookOrbit's connections and Authentik OIDC client secret via its
+admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
+supports native `_FILE` OIDC configuration), triggers Prowlarr
+`ApplicationIndexerSync` for Sonarr/Radarr, and selectively merges Jellyfin's
+`LDAP-Auth` plugin settings while preserving runtime `LdapUsers` mappings.
+BookOrbit’s scoped key is checked before provider changes.
+Then run Terragrunt `plan` and `apply` against `infrastructure/tofu/servarr`
+(covering Sonarr, Radarr, Prowlarr, Seerr, and Jellyfin's `Seerr` API key) and
+require a fresh no-op plan. These cross-application changes are **not
 atomic**: do not call a partial rotation complete or automatically restore an
 old credential when an apply fails. Preserve private evidence
 until live ownership and connectivity are resolved. An Arr application's
 **own** API key has a different order: `production.sops.yaml` is its single
 desired source for Compose and provider inputs. On an approved key rotation,
-converge Compose first so the application accepts the new key and configured
-BookOrbit consumes it, then prepare a
-**new** private provider session and saved plan using that same SOPS revision;
-a saved plan made with the old provider key is not reusable. Prowlarr's
-application integration may briefly have the old key until its OpenTofu update.
-Verify all other consumers and do not claim a partial rotation complete.
+converge Compose first so the application accepts the new key (and Recyclarr,
+Unpackerr, and `prowlarr-mam-keepalive` receive updated secret files), run
+`converge-download-clients.yml` (`--tags bookorbit,prowlarr-sync`) so BookOrbit
+and Prowlarr's synced Sonarr/Radarr indexers receive the new key immediately,
+and then prepare a **new** private provider session and saved plan against
+`infrastructure/tofu/servarr` using that same SOPS revision; a saved plan made
+with the old provider key is not reusable. Verify all other consumers and do
+not claim a partial rotation complete.
 The Prowlarr indexers remain the sole writer of downstream synchronized
 indexers; Recyclarr remains the sole writer of its profiles and custom formats. Media catalogs are not
 OpenTofu-owned. Arr host settings are not provider-owned: Compose owns runtime
@@ -529,6 +537,34 @@ ports/API-key injection, while native login settings remain in backed-up app
 databases; the provider host resource overlaps those owners and cannot read
 back the existing password. Disabled metadata providers remain application
 defaults, not managed resources.
+
+### Mosquitto credentials and live database password rotation
+
+Mosquitto (`services/data/mosquitto/mosquitto.conf`) uses
+`per_listener_settings true` with two listeners: port `1883` (`allow_anonymous false`,
+`/mosquitto/data/passwd`) for Frigate and LAN IoT devices, and port `1884`
+published strictly on host loopback (`127.0.0.1:1884`) with `allow_anonymous true`
+for host-networked Home Assistant. `site.yml --tags mosquitto` (also included in
+`--tags compose`) renders `/srv/home-lab-state/mosquitto-data/data/passwd`
+idempotently from `FRIGATE_MQTT_USER`/`FRIGATE_MQTT_PASSWORD` (and optional
+`MOSQUITTO_IOT_USER`/`MOSQUITTO_IOT_PASSWORD`) in `secrets/production.sops.yaml`
+and reloads Mosquitto via `SIGHUP`.
+
+PostgreSQL (`authentik-postgres`, `bookorbit-db`) and MariaDB (`nextcloud-db`)
+ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
+its DB password into `config.php` at bootstrap. After rotating a database
+password in `secrets/production.sops.yaml`, run the approval-gated playbook
+(never routine `site.yml` alone):
+
+```sh
+ansible-playbook ansible/playbooks/rotate-db-passwords.yml --check
+ansible-playbook ansible/playbooks/rotate-db-passwords.yml -e db_password_rotation_confirmed=true
+```
+
+It rotates out-of-sync in-database roles via local Unix-socket / mounted-root
+auth over stdin (and updates Nextcloud `config.php` atomically via PHP before
+verifying `occ status`), then re-renders Compose credential files and recreates
+only the affected database and application containers.
 
 ### VPN transport and torrent connectability
 
@@ -780,8 +816,8 @@ All services except Nextcloud remain online during capture:
   BookOrbit, Uchiyomi, and Uchiyomi-X; `mariadb_databases` streams the Nextcloud
   MariaDB dump directly over the local bridge (`container: nextcloud-db`) via
   host `mariadb-client` and Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
-  an online `mongodump --archive` for Omada via a pinned local `mongo` tools
-  container; and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
+  an online `mongodump --archive` for Omada via the pinned `mongo` image resolved
+  from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, SABnzbd, Frigate, Karaoke Eternal,
   and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.
