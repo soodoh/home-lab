@@ -16,7 +16,7 @@ terraform {
     }
     seerr = {
       source  = "registry.terraform.io/josh-archer/seerr"
-      version = "2.4.6"
+      version = "2.4.10"
     }
     jellyfin = {
       source  = "registry.terraform.io/thephaseless/jellyfin"
