@@ -1,0 +1,92 @@
+---
+# Converge BookOrbit's Authentik OIDC client secret from the single Authentik
+# SOPS authority (infrastructure/tofu/authentik/client-secrets.sops.json) via
+# BookOrbit's app-settings admin API.
+#
+# BookOrbit currently does not support OIDC configuration via environment
+# variables or mounted _FILE secrets. This task can be removed and migrated to
+# a native Compose secret _FILE mount if upstream issue #802 is implemented and
+# released: https://github.com/bookorbit/bookorbit/issues/802
+- name: Converge BookOrbit Authentik OIDC provider credentials
+  delegate_to: localhost
+  become: false
+  no_log: true
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        X-Api-Key: "{{ bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY }}"
+      follow_redirects: none
+      use_netrc: false
+      use_proxy: false
+      return_content: true
+      body_format: json
+  block:
+    - name: Load BookOrbit OIDC client secret from Authentik SOPS when not caller-supplied
+      when: bookorbit_oidc_client_secret is not defined or bookorbit_oidc_client_secret | length == 0
+      block:
+        - name: Require SOPS_AGE_KEY_FILE to read Authentik OIDC client secrets
+          ansible.builtin.assert:
+            that:
+              - bookorbit_sops_age_keyfile | length > 0
+            fail_msg: BookOrbit OIDC convergence requires SOPS_AGE_KEY_FILE or bookorbit_oidc_client_secret.
+
+        - name: Decrypt Authentik OIDC client secrets on the controller
+          ansible.builtin.set_fact:
+            bookorbit_authentik_oidc_secrets: >-
+              {{ lookup('community.sops.sops', bookorbit_authentik_sops_file,
+                 input_type='json', output_type='json', age_keyfile=bookorbit_sops_age_keyfile) | from_json }}
+            cacheable: false
+
+        - name: Select the managed BookOrbit OIDC client secret
+          ansible.builtin.set_fact:
+            bookorbit_oidc_client_secret: "{{ bookorbit_authentik_oidc_secrets.oauthProviders.bookorbit.client_secret | default('') }}"
+            cacheable: false
+
+    - name: Require a valid BookOrbit OIDC client secret
+      ansible.builtin.assert:
+        that:
+          - bookorbit_oidc_client_secret is string
+          - bookorbit_oidc_client_secret | length >= 32
+        fail_msg: BookOrbit OIDC client_secret is missing or invalid in Authentik SOPS.
+
+    - name: Read the existing managed BookOrbit OIDC provider record
+      ansible.builtin.uri:
+        url: "{{ bookorbit_api_url }}/app-settings/oidc/providers/{{ bookorbit_oidc_slug }}"
+      register: bookorbit_oidc_existing
+      changed_when: false
+      check_mode: false
+
+    - name: Verify the existing OIDC provider slug matches before updating credentials
+      ansible.builtin.assert:
+        that:
+          - bookorbit_oidc_existing.json.slug == bookorbit_oidc_slug
+
+    - name: Update the managed BookOrbit OIDC provider coordinates and client secret
+      ansible.builtin.uri:
+        url: "{{ bookorbit_api_url }}/app-settings/oidc/providers/{{ bookorbit_oidc_slug }}"
+        method: PUT
+        status_code: [200]
+        body:
+          enabled: true
+          issuerUri: "{{ bookorbit_oidc_issuer_uri }}"
+          clientId: "{{ bookorbit_oidc_client_id }}"
+          clientSecret: "{{ bookorbit_oidc_client_secret }}"
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Verify BookOrbit OIDC issuer discovery connectivity
+      ansible.builtin.uri:
+        url: "{{ bookorbit_api_url }}/app-settings/oidc/providers/{{ bookorbit_oidc_slug }}/test"
+        method: POST
+        status_code: [200]
+      register: bookorbit_oidc_test
+      failed_when: bookorbit_oidc_test.status != 200 or not (bookorbit_oidc_test.json.success | default(true))
+      changed_when: false
+      when: not ansible_check_mode
+  always:
+    - name: Clear nonpersistent BookOrbit OIDC credential facts
+      ansible.builtin.set_fact:
+        bookorbit_authentik_oidc_secrets: {}
+        bookorbit_oidc_client_secret: ""
+        bookorbit_oidc_existing: {}
+        cacheable: false

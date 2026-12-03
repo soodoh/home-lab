@@ -32,6 +32,22 @@ class BookOrbitApi(http.server.BaseHTTPRequestHandler):
             return self.reply(200, {'authenticationMethod': 'api_key', 'isSuperuser': False, 'permissions': ['manage_app_settings']})
         if parts == ['admin', 'download-clients', 'validate']:
             return self.reply(403 if self.server.read_only else 400)
+        if parts[:3] == ['app-settings', 'oidc', 'providers'] and len(parts) >= 4:
+            slug = parts[3]
+            if slug not in self.server.oidc_providers:
+                return self.reply(404)
+            provider = self.server.oidc_providers[slug]
+            if method == 'GET' and len(parts) == 4:
+                return self.reply(200, {**provider, 'clientSecret': '***'})
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or '{}')
+            if method != 'GET':
+                self.server.writes.append((method, 'oidc-providers', parts[3:]))
+            if method == 'PUT' and len(parts) == 4:
+                provider.update(body)
+                return self.reply(200, {**provider, 'clientSecret': '***'})
+            if method == 'POST' and parts[4:] == ['test']:
+                return self.reply(200, {'success': True})
+            return self.reply(404)
         if parts[0] != 'admin':
             return self.reply(404)
         _, collection, *suffix = parts
@@ -83,8 +99,21 @@ class Convergence(unittest.TestCase):
         server.read_only = False
         server.records = {'request-indexer-managers': {42: {'name': 'Unrelated', 'id': 42}}, 'download-clients': {}}
         server.automation = {'autoGrabEnabled': True, 'unrelated': 'keep'}
+        server.oidc_providers = {
+            'authentik': {
+                'id': 1,
+                'slug': 'authentik',
+                'displayName': 'Authentik',
+                'enabled': True,
+                'issuerUri': 'https://auth.diloreto.com/application/o/bookorbit/',
+                'clientId': 'bookorbit',
+                'clientSecret': 'initial-secret-value-000000000000',
+                'scopes': 'openid profile email',
+            },
+        }
         server.writes = []
         server.current = {name: name * 8 for name in ('prowlarr', 'qbittorrent', 'sabnzbd')}
+        server.oidc_secret = 'oidc-fixture-secret-' + 'a' * 20
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.shutdown)
@@ -95,16 +124,13 @@ class Convergence(unittest.TestCase):
   tasks:
     - ansible.builtin.include_role:
         name: bookorbit
-        tasks_from: preflight
-    - ansible.builtin.include_role:
-        name: bookorbit
-        tasks_from: connections
 ''')
 
     def run_playbook(self, *args, succeeds=True):
         variables = self.work / 'vars.json'
         variables.write_text(json.dumps({
             'bookorbit_api_url': f'http://127.0.0.1:{self.server.server_port}/api/v1',
+            'bookorbit_oidc_client_secret': self.server.oidc_secret,
             'bookorbit_production': {
                 'BOOKORBIT_CONVERGENCE_API_KEY': 'bok_fixture',
                 'BOOKORBIT_REQUEST_ENCRYPTION_KEY': 'b' * 64,
@@ -121,13 +147,15 @@ class Convergence(unittest.TestCase):
             cwd=ROOT, text=True, capture_output=True, check=False, timeout=90,
             env=dict(os.environ, ANSIBLE_CONFIG=str(ROOT / 'ansible/ansible.cfg'), ANSIBLE_LOCAL_TEMP=str(self.work / 'ansible')),
         )
-        for secret in ('bok_fixture', *self.server.current.values()):
+        for secret in ('bok_fixture', self.server.oidc_secret, *self.server.current.values()):
             self.assertNotIn(secret, result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, succeeds, result.stdout + result.stderr)
 
     def test_rotation_updates_only_managed_rows_and_keeps_ids(self):
         self.run_playbook()
         self.assertEqual(self.server.automation, {'autoGrabEnabled': False, 'unrelated': 'keep'})
+        self.assertEqual(self.server.oidc_providers['authentik']['clientSecret'], self.server.oidc_secret)
+        self.assertEqual(self.server.oidc_providers['authentik']['scopes'], 'openid profile email')
         clients = self.server.records['download-clients']
         self.assertTrue(clients[1]['enabled'])
         self.assertFalse(clients[2]['enabled'])
@@ -137,6 +165,7 @@ class Convergence(unittest.TestCase):
             self.assertFalse(row['removeCompletedDownloads'])
             self.assertEqual(row['pathMappings'][0]['localPath'], f'/acquisition/{medium}')
         self.server.current = {name: 'rotated-' + secret for name, secret in self.server.current.items()}
+        self.server.oidc_secret = 'rotated-oidc-secret-' + 'z' * 20
         self.server.writes.clear()
         self.run_playbook()
         managers = self.server.records['request-indexer-managers']
@@ -146,11 +175,13 @@ class Convergence(unittest.TestCase):
         self.assertEqual(set(clients), {1, 2})
         self.assertEqual(clients[1]['password'], self.server.current['qbittorrent'])
         self.assertEqual(clients[2]['password'], self.server.current['sabnzbd'])
+        self.assertEqual(self.server.oidc_providers['authentik']['clientSecret'], self.server.oidc_secret)
         privileged = [write for write in self.server.writes if len(write[2]) <= 1]
         self.assertEqual(privileged, [
             ('PUT', 'request-indexer-managers', ['43']),
             ('PUT', 'download-clients', ['1']),
             ('PUT', 'download-clients', ['2']),
+            ('PUT', 'oidc-providers', ['authentik']),
         ])
 
     def test_preview_does_not_modify_app_and_read_only_token_refuses_early(self):

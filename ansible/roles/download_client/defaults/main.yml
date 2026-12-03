@@ -4,3 +4,9 @@ download_client_implementation_root: "{{ playbook_dir }}/../.."
 download_client_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
 download_client_production_sops_file: "{{ download_client_controller_root }}/secrets/production.sops.yaml"
 download_client_sops_file: "{{ download_client_controller_root }}/secrets/download-clients.sops.yaml"
+download_client_sab_host_whitelist: "gluetun, sabnzbd.ts.diloreto.com"
+download_client_bookorbit_qbit_path: /data/downloads/complete/bookorbit
+download_client_bookorbit_sab_path: /data/downloads/sabnzbd/complete/bookorbit
+download_client_prowlarr_url: https://prowlarr.ts.diloreto.com
+download_client_jellyfin_url: https://jellyfin.ts.diloreto.com
+download_client_jellyfin_ldap_plugin_id: 958aad66-3784-4d2a-b89a-a7b6fab6e25c
