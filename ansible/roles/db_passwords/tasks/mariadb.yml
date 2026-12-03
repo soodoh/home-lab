@@ -33,9 +33,13 @@
       - -u
       - www-data
       - nextcloud
-      - sh
-      - -c
-      - 'desired="$(cat)"; current="$(php /var/www/html/occ config:system:get dbpassword)"; [ "$current" = "$desired" ]'
+      - php
+      - -r
+      - >-
+        $CONFIG = [];
+        include "/var/www/html/config/config.php";
+        $desired = stream_get_contents(STDIN);
+        exit((isset($CONFIG["dbpassword"]) && hash_equals((string)$CONFIG["dbpassword"], $desired)) ? 0 : 1);
     stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
@@ -87,7 +91,7 @@
     - not ansible_check_mode
   no_log: true
 
-- name: Update Nextcloud config.php dbpassword via native occ when out of sync
+- name: Update Nextcloud config.php dbpassword atomically via PHP when out of sync
   ansible.builtin.command:
     argv:
       - /usr/bin/docker
@@ -96,9 +100,19 @@
       - -u
       - www-data
       - nextcloud
-      - sh
-      - -c
-      - 'php /var/www/html/occ config:system:set dbpassword --value="$(cat)"'
+      - php
+      - -r
+      - >-
+        $f = "/var/www/html/config/config.php";
+        $CONFIG = [];
+        include $f;
+        if (!is_array($CONFIG) || empty($CONFIG)) { exit(2); }
+        $CONFIG["dbpassword"] = stream_get_contents(STDIN);
+        $tmp = $f . ".tmp." . getmypid();
+        $out = "<?php\n\$CONFIG = " . var_export($CONFIG, true) . ";\n";
+        if (file_put_contents($tmp, $out, LOCK_EX) === false) { exit(3); }
+        chmod($tmp, 0640);
+        if (!rename($tmp, $f)) { @unlink($tmp); exit(4); }
     stdin: "{{ db_passwords_production_secrets[db_passwords_mariadb_target.app_sops_key] }}"
     stdin_add_newline: false
   become: true
