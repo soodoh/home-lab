@@ -1,8 +1,3 @@
-variable "omada_enable_management" {
-  type    = bool
-  default = false
-}
-
 variable "omada_domain" {
   type = object({
     controller_version = string

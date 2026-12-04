@@ -206,9 +206,8 @@ terragrunt plan --working-dir "$root" -- -input=false
 terragrunt apply --working-dir "$root" -- -input=false
 ```
 
-For Omada, set `TF_VAR_omada_enable_management=true` (the provider binds the
-reviewed `omada_domain.endpoint` from `domain.auto.tfvars.json` directly) when
-managing resources with Terragrunt.
+For Omada, the provider binds the reviewed `omada_domain.endpoint` from
+`domain.auto.tfvars.json` directly when managing resources with Terragrunt.
 `desired.json` and `domain.auto.tfvars.json` define managed
 resources directly and OpenTofu state detects drift. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
@@ -368,13 +367,13 @@ Access is gated solely by the Git-owned `Hermes Users` Authentik group (`paul`
 and `sarabeth`). Because Hermes is single-operator, admitted users share one
 workspace under `/srv/home-lab-state/hermes-data`.
 
-`services/data/hermes/03-hermes-secrets` runs during s6 init to inject the
-rendered OIDC client secret (`HERMES_DASHBOARD_OIDC_CLIENT_SECRET`) and
-`cli-proxy-api` API key (`OPENAI_API_KEY`, paired with
-`OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1` over the internal `hermes-llm`
-bridge) into s6's `container_environment`, and ensures `dashboard.trusted_proxies`
-in `/opt/data/config.yaml` trusts `172.26.29.0/29` for `Secure` OAuth cookies.
-Test this hook with `python3 scripts/test-hermes-init.py`.
+`HERMES_DASHBOARD_OIDC_CLIENT_SECRET` (from Authentik SOPS) and
+`CLI_PROXY_API_KEY` (from `secrets/cli-proxy-api.sops.yaml`, mapped to
+`OPENAI_API_KEY` alongside `OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1`
+over the internal `hermes-llm` bridge) are rendered into `/etc/docker-compose/production.env`
+by `compose_native`. Ensure `dashboard.trusted_proxies` in
+`/srv/home-lab-state/hermes-data/config.yaml` includes `172.26.29.0/29` for
+`Secure` OAuth cookies when initializing a fresh workspace.
 
 To connect Hermex 2.0+ on iOS, enter `https://hermes.diloreto.com` as the server
 URL and complete **Sign In with Browser** through Authentik; Hermex completes
@@ -880,12 +879,12 @@ All services except Nextcloud remain online during capture:
 `home-lab-borgmatic-daily.service` runs as `root:root` and holds
 `/var/lib/home-lab/host.lock` exclusively via native `flock` (verified regular
 non-symlink file opened on a read-only FD, 300s timeout) across separate
-`create --stats` and `prune compact check` runs and atomic `last-success.json`
-publication. Borgmatic's native `umask: 0027` combined with setgid (`2750
+`create --stats` and `prune compact check` runs and `last-success.json`
+stamp update. Borgmatic's native `umask: 0027` combined with setgid (`2750
 root:proton-backup`) on `/mnt/games/borg/home-lab` keeps the local `games`
 repository group-readable for the Proton mirror while `/mnt/storage/borg/home-lab`
 remains `root:root`. Fresh Ansible capture (`tasks/fresh.yml`) takes the same
-`flock` lock through atomic `last-success.json` publication.
+`flock` lock through `last-success.json` stamp update.
 Retention keeps 7 daily, 5 weekly, and 12 monthly archives, with weekly repository
 checks, biweekly archive checks, and monthly data checks (`check_last: 3`).
 

@@ -1,18 +1,18 @@
 locals {
-  groups                = var.authentik_enable_management ? local.desired.groups : {}
+  groups                = local.desired.groups
   existing_groups       = { for key, group in local.groups : key => group if group.pk != null }
-  identification_stages = var.authentik_enable_management ? local.desired.identificationStages : {}
-  webauthn_stages       = var.authentik_enable_management ? local.desired.webauthnStages : {}
-  invitation_stages     = var.authentik_enable_management ? local.desired.invitationStages : {}
-  prompt_fields         = var.authentik_enable_management ? local.desired.promptFields : {}
-  prompt_stages         = var.authentik_enable_management ? local.desired.promptStages : {}
-  user_write_stages     = var.authentik_enable_management ? local.desired.userWriteStages : {}
-  user_login_stages     = var.authentik_enable_management ? local.desired.userLoginStages : {}
-  password_policies     = var.authentik_enable_management ? local.desired.passwordPolicies : {}
-  brands                = var.authentik_enable_management ? local.desired.brands : {}
-  system_settings       = var.authentik_enable_management ? local.desired.systemSettings : {}
-  signing_certificates  = var.authentik_enable_management ? local.desired.signingCertificates : {}
-  signing_keys = var.authentik_enable_management && var.authentik_signing_keys != null ? var.authentik_signing_keys : {
+  identification_stages = local.desired.identificationStages
+  webauthn_stages       = local.desired.webauthnStages
+  invitation_stages     = local.desired.invitationStages
+  prompt_fields         = local.desired.promptFields
+  prompt_stages         = local.desired.promptStages
+  user_write_stages     = local.desired.userWriteStages
+  user_login_stages     = local.desired.userLoginStages
+  password_policies     = local.desired.passwordPolicies
+  brands                = local.desired.brands
+  system_settings       = local.desired.systemSettings
+  signing_certificates  = local.desired.signingCertificates
+  signing_keys = var.authentik_signing_keys != null ? var.authentik_signing_keys : {
     schemaVersion = 0
     certificates  = {}
   }
@@ -27,12 +27,12 @@ locals {
       brand.flow_authentication_slug, brand.flow_invalidation_slug, brand.flow_user_settings_slug
     ]])
   ))
-  managed_stage_ids = !var.authentik_enable_management ? {} : merge(
+  managed_stage_ids = merge(
     {
       "passwordless-webauthn"                 = authentik_stage_authenticator_validate.custom["passwordless-webauthn"].id
       "default-authentication-identification" = authentik_stage_identification.managed["default-authentication-identification"].id
-      "default-authentication-password"       = data.authentik_stage.default_authentication_password[0].id
-      "default-authentication-login"          = data.authentik_stage.default_authentication_login[0].id
+      "default-authentication-password"       = data.authentik_stage.default_authentication_password.id
+      "default-authentication-login"          = data.authentik_stage.default_authentication_login.id
     },
     { for key, stage in authentik_stage_invitation.managed : key => stage.id },
     { for key, stage in authentik_stage_prompt.managed : key => stage.id },
@@ -64,7 +64,7 @@ check "authentication_ownership" {
 
 check "signing_key_custody" {
   assert {
-    condition = !var.authentik_enable_management || (
+    condition = (
       try(local.signing_keys.schemaVersion, null) == 1 &&
       try(toset(keys(local.signing_keys.certificates)), toset([])) == toset(keys(local.signing_certificates)) &&
       alltrue([for certificate in values(try(local.signing_keys.certificates, {})) :

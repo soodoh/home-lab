@@ -1,5 +1,4 @@
 ---
 qbittorrent_controller_root: "{{ playbook_dir }}/../.."
-qbittorrent_implementation_root: "{{ playbook_dir }}/../.."
 qbittorrent_bookorbit_path: /data/downloads/complete/bookorbit
 qbittorrent_ensure_bookorbit_category: false

@@ -1,15 +1,15 @@
 ---
-- name: Require the adopted Wolf firewall policy
+- name: Validate the Wolf firewall policy schema from services/data/wolf/security.json
   ansible.builtin.assert:
     that:
       - wolf_security_rule_path == '/etc/home-lab/wolf/firewall.nft'
       - wolf_security_service == 'home-lab-wolf-firewall.service'
-      - wolf_security_policy.lan_interface == 'ens18'
-      - wolf_security_policy.lan_ipv4_subnets == ['192.168.0.0/24']
-      - wolf_security_policy.tailscale_interface == 'tailscale0'
-      - wolf_security_policy.tcp_ports == [47984, 47989, 48010]
-      - wolf_security_policy.udp_ports == [47999, 48100, 48200]
-    fail_msg: Wolf firewall requires the reviewed LAN and protocol-port policy.
+      - wolf_security_policy.lan_interface is string and wolf_security_policy.lan_interface | length > 0
+      - wolf_security_policy.tailscale_interface is string and wolf_security_policy.tailscale_interface | length > 0
+      - wolf_security_policy.lan_ipv4_subnets is sequence and wolf_security_policy.lan_ipv4_subnets | length > 0
+      - wolf_security_policy.tcp_ports is sequence and wolf_security_policy.tcp_ports | length > 0
+      - wolf_security_policy.udp_ports is sequence and wolf_security_policy.udp_ports | length > 0
+    fail_msg: Wolf firewall requires a valid LAN interface, Tailscale interface, IPv4 subnets, and protocol-port lists.
 
 - name: Require independent console confirmation before live convergence
   ansible.builtin.assert:
