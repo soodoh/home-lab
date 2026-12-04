@@ -11,6 +11,23 @@ services:
     restart: unless-stopped
     stop_grace_period: 40s
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    mem_limit: 4g
+    pids_limit: 256
     network_mode: service:gluetun-comics
     depends_on:
       gluetun-comics:
@@ -69,6 +86,13 @@ services:
     container_name: uchiyomi-x-engine
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     network_mode: service:gluetun-comics
     depends_on:
       gluetun-comics:
@@ -77,6 +101,7 @@ services:
       uchiyomi-x-solver:
         condition: service_healthy
     mem_limit: 2g
+    pids_limit: 512
     environment:
       TZ: $TZ
       BIND_IP: 127.0.0.1
@@ -121,6 +146,10 @@ services:
         restart: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    pids_limit: 512
     environment:
       TZ: $TZ
       HOST: 127.0.0.1

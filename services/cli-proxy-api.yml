@@ -10,6 +10,16 @@ services:
     container_name: cli-proxy-api
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /CLIProxyAPI/static
+    mem_limit: 1g
+    pids_limit: 128
     ports:
       - 127.0.0.1:8317:8317
     volumes:
