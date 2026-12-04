@@ -106,6 +106,7 @@ services:
       - hass-ingress
       - admin-apps-ingress
       - arr-ingress
+      - iptv-ingress
       - authentik-egress
 
   authentik-worker:

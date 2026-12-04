@@ -18,6 +18,7 @@ source_directories:
   - /mnt/storage/media/nextcloud/data
   - /srv/home-lab-state/jellyfin-data/config/config
   - /srv/home-lab-state/jellyfin-data/config/plugins
+  - /srv/home-lab-state/dispatcharr-data
   - /srv/home-lab-state/seerr-data
   - /srv/home-lab-state/prowlarr-data
   - /srv/home-lab-state/sonarr-data
@@ -80,6 +81,7 @@ exclude_patterns:
   - /srv/home-lab-state/mindwtr-data/.locks
   - /srv/home-lab-state/uchiyomi/data/pg
   - /srv/home-lab-state/uchiyomi-x/data/pg
+  - /srv/home-lab-state/dispatcharr-data/db
   - /srv/home-lab-state/uchiyomi-engine/database.mv.db*
   - /srv/home-lab-state/uchiyomi-engine/cache
   - /srv/home-lab-state/uchiyomi-x/engine/database.mv.db*
@@ -101,6 +103,8 @@ exclude_patterns:
   # Application caches, logs, and transient files
   - /srv/home-lab-state/hermes-data/cache
   - /srv/home-lab-state/hermes-data/logs
+  - /srv/home-lab-state/dispatcharr-data/cache
+  - /srv/home-lab-state/dispatcharr-data/logs
   - /srv/home-lab-state/hass-data/.cache
   - /srv/home-lab-state/hass-data/backups
   - /srv/home-lab-state/hass-data/backup
@@ -175,6 +179,16 @@ postgresql_databases:
     pg_restore_command: /usr/bin/docker exec -i --user node uchiyomi-x pg_restore
     psql_command: /usr/bin/docker exec -i --user node uchiyomi-x psql
     restore_hostname: /run/postgresql
+  - name: dispatcharr
+    hostname: dispatcharr
+    username: dispatch
+    format: custom
+    compression: 0
+    options: -h /var/run/postgresql
+    pg_dump_command: /usr/bin/docker exec --user dispatch dispatcharr pg_dump
+    pg_restore_command: /usr/bin/docker exec -i --user dispatch dispatcharr pg_restore
+    psql_command: /usr/bin/docker exec -i --user dispatch dispatcharr psql
+    restore_hostname: /var/run/postgresql
 
 mariadb_databases:
   - name: nextcloud
