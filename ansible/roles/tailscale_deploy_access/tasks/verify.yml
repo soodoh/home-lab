@@ -5,7 +5,7 @@
       - /usr/sbin/sshd
       - -T
       - -C
-      - user=ansible-deploy,host={{ inventory_hostname }},addr=127.0.0.1,laddr=127.0.0.1,lport=22
+      - user={{ tailscale_deploy_access_user }},host={{ inventory_hostname }},addr=127.0.0.1,laddr=127.0.0.1,lport=22
   register: tailscale_deploy_access_effective
   changed_when: false
   check_mode: false

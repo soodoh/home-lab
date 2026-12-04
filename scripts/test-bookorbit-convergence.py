@@ -3,13 +3,12 @@
 
 import http.server
 import json
-import os
-import shutil
-import subprocess
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+
+from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -129,46 +128,19 @@ class Convergence(unittest.TestCase):
     - ansible.builtin.include_role:
         name: bookorbit
 ''')
-        age_keygen = shutil.which('age-keygen')
-        self.sops_bin = shutil.which('sops')
-        if not age_keygen or not self.sops_bin:
-            raise RuntimeError('BookOrbit convergence tests require age-keygen and sops on PATH')
-        self.age_key = self.work / 'age.key'
-        subprocess.run([age_keygen, '-o', str(self.age_key)], check=True, capture_output=True)
-        self.age_key.chmod(0o600)
-        self.age_recipient = subprocess.run(
-            [age_keygen, '-y', str(self.age_key)],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-
-    def _encrypt_sops(self, name, payload, fmt):
-        plain = self.work / f'plain-{name}.json'
-        enc = self.work / f'{name}.sops.{fmt}'
-        plain.write_text(json.dumps(payload), encoding='utf-8')
-        try:
-            subprocess.run(
-                [self.sops_bin, '--encrypt', '--age', self.age_recipient, '--input-type', 'json', '--output-type', fmt, '--output', str(enc), str(plain)],
-                cwd=self.work,
-                check=True,
-                capture_output=True,
-            )
-        finally:
-            plain.unlink(missing_ok=True)
-        return enc
+        self.age_key, self.age_recipient, self.sops_bin = make_age_key(self.work)
 
     def run_playbook(self, *args, succeeds=True):
-        prod_sops = self._encrypt_sops('production', {
+        prod_sops = encrypt_sops(self.work, self.sops_bin, self.age_recipient, 'production', {
             'BOOKORBIT_CONVERGENCE_API_KEY': 'bok_fixture',
             'BOOKORBIT_REQUEST_ENCRYPTION_KEY': 'b' * 64,
             'PROWLARR_API_KEY': self.server.current['prowlarr'],
         }, 'yaml')
-        dc_sops = self._encrypt_sops('download-clients', {
+        dc_sops = encrypt_sops(self.work, self.sops_bin, self.age_recipient, 'download-clients', {
             'qbittorrent_username': 'fixture',
             'qbittorrent_password': self.server.current['qbittorrent'],
         }, 'yaml')
-        oidc_sops = self._encrypt_sops('client-secrets', {
+        oidc_sops = encrypt_sops(self.work, self.sops_bin, self.age_recipient, 'client-secrets', {
             'schemaVersion': 2,
             'oauthProviders': {
                 'bookorbit': {'client_secret': self.server.oidc_secret},
@@ -183,11 +155,7 @@ class Convergence(unittest.TestCase):
             'sops_authority_age_keyfile': str(self.age_key),
             'sops_authority_sops_binary': self.sops_bin,
         }))
-        result = subprocess.run(
-            ['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(self.play), '-e', f'@{variables}', *args],
-            cwd=ROOT, text=True, capture_output=True, check=False, timeout=90,
-            env=dict(os.environ, ANSIBLE_CONFIG=str(ROOT / 'ansible/ansible.cfg'), ANSIBLE_LOCAL_TEMP=str(self.work / 'ansible')),
-        )
+        result = run_local_playbook(ROOT, self.work, self.play, extra_args=['-e', f'@{variables}', *args])
         for secret in ('bok_fixture', self.server.oidc_secret, *self.server.current.values()):
             self.assertNotIn(secret, result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, succeeds, result.stdout + result.stderr)
