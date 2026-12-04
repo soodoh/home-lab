@@ -17,7 +17,6 @@ compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_required_healthy_containers:
   - gluetun
   - gluetun-comics
-  - dispatcharr
   - mousehole
   - seerr
   - bookorbit

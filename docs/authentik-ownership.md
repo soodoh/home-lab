@@ -30,7 +30,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
-| App Operators | operators (redacted-member-3 only) | DDNS Updater, Dispatcharr, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, Sonarr, Vaultwarden, Z-Wave |
+| App Operators | operators (redacted-member-3 only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, Sonarr, Vaultwarden, Z-Wave |
 
 BookOrbit has its own confidential authorization-code client and supplied RSA
 signer. Its only access binding is `Books Users`; it does not inherit the
