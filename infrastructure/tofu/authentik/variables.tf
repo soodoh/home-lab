@@ -1,9 +1,3 @@
-variable "authentik_enable_management" {
-  type        = bool
-  description = "Enable import-first management after the complete live inventory, SOPS client secrets, least-privilege credentials, and every import are ready."
-  default     = false
-}
-
 variable "authentik_client_secrets" {
   type        = any
   description = "Decrypted Authentik OAuth/LDAP client secrets passed in memory by Terragrunt sops_decrypt_file."

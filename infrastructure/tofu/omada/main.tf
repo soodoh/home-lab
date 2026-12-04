@@ -1,21 +1,17 @@
 locals {
   desired           = jsondecode(file("${path.module}/desired.json"))
   site_name         = var.omada_domain.site_name
-  wireless_networks = var.omada_enable_management ? local.desired.wireless_networks : {}
-  reservations      = var.omada_enable_management ? local.desired.reservations : {}
-  port_forwards     = var.omada_enable_management ? local.desired.port_forwards : {}
+  wireless_networks = local.desired.wireless_networks
+  reservations      = local.desired.reservations
+  port_forwards     = local.desired.port_forwards
 }
 
 provider "omada" {
-  url             = var.omada_enable_management ? var.omada_domain.endpoint : "https://omada.invalid"
-  username        = var.omada_enable_management ? null : "disabled"
-  password        = var.omada_enable_management ? null : "disabled"
+  url             = var.omada_domain.endpoint
   skip_tls_verify = false
 }
 
 resource "omada_network" "lan" {
-  count = var.omada_enable_management ? 1 : 0
-
   site              = local.site_name
   name              = local.desired.network.name
   vlan_id           = local.desired.network.vlan_id
@@ -36,7 +32,7 @@ resource "omada_dhcp_reservation" "reservation" {
   for_each = local.reservations
 
   site       = local.site_name
-  network_id = omada_network.lan[0].id
+  network_id = omada_network.lan.id
   mac        = upper(replace(each.key, ":", "-"))
   ip         = each.value.ip
   name       = each.value.name

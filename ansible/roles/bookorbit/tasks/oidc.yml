@@ -14,36 +14,28 @@
   module_defaults:
     ansible.builtin.uri:
       headers:
-        X-Api-Key: "{{ bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY }}"
+        X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
       follow_redirects: none
       use_netrc: false
       use_proxy: false
       return_content: true
       body_format: json
   block:
-    - name: Load BookOrbit OIDC client secret from Authentik SOPS when not caller-supplied
-      when: bookorbit_oidc_client_secret is not defined or bookorbit_oidc_client_secret | length == 0
-      block:
-        - name: Load Authentik OIDC authority via sops_authority
-          ansible.builtin.include_role:
-            name: sops_authority
-            tasks_from: load
-          vars:
-            sops_authority_controller_root: "{{ bookorbit_controller_root }}"
-            sops_authority_names: [authentik]
-            sops_authority_age_keyfile: "{{ bookorbit_sops_age_keyfile }}"
-            sops_authority_authentik_file: "{{ bookorbit_authentik_sops_file }}"
-
-        - name: Select the managed BookOrbit OIDC client secret
-          ansible.builtin.set_fact:
-            bookorbit_oidc_client_secret: "{{ sops_authority_data.authentik.oauthProviders.bookorbit.client_secret | default('') }}"
-            cacheable: false
+    - name: Load Authentik OIDC authority via sops_authority
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_controller_root: "{{ bookorbit_controller_root }}"
+        sops_authority_names: [authentik]
+        sops_authority_age_keyfile: "{{ bookorbit_sops_age_keyfile }}"
+        sops_authority_authentik_file: "{{ bookorbit_authentik_sops_file }}"
 
     - name: Require a valid BookOrbit OIDC client secret
       ansible.builtin.assert:
         that:
-          - bookorbit_oidc_client_secret is string
-          - bookorbit_oidc_client_secret | length >= 32
+          - sops_authority_data.authentik.oauthProviders.bookorbit.client_secret is string
+          - sops_authority_data.authentik.oauthProviders.bookorbit.client_secret | length >= 32
         fail_msg: BookOrbit OIDC client_secret is missing or invalid in Authentik SOPS.
 
     - name: Read the existing managed BookOrbit OIDC provider record
@@ -67,7 +59,7 @@
           enabled: true
           issuerUri: "{{ bookorbit_oidc_issuer_uri }}"
           clientId: "{{ bookorbit_oidc_client_id }}"
-          clientSecret: "{{ bookorbit_oidc_client_secret }}"
+          clientSecret: "{{ sops_authority_data.authentik.oauthProviders.bookorbit.client_secret }}"
       changed_when: true
       when: not ansible_check_mode
 

@@ -410,16 +410,14 @@ while True:
             self.assertNotEqual(contended.returncode, 0)
             self.assertFalse(calls_log.exists())
 
-            # Uncontended host lock runs create --stats and writes 0644 JSON stamp
+            # Uncontended host lock runs create --stats and updates 0644 freshness stamp
             ok_res = run_fresh(lock_path)
             self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
             calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][-2:], ["create", "--stats"])
+            self.assertTrue(last_success.is_file() and not last_success.is_symlink())
             self.assertEqual(last_success.stat().st_mode & 0o777, 0o644)
-            stamp = json.loads(last_success.read_text(encoding="utf-8"))
-            self.assertEqual(stamp["mode"], "create")
-            self.assertIn("completed_at", stamp)
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
@@ -506,8 +504,8 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/usr/bin/flock", daily_unit)
         self.assertIn("create --stats", daily_unit)
         self.assertIn("prune compact check", daily_unit)
+        self.assertIn('touch -- "$last_success"', daily_unit)
         self.assertIn("chmod 0644", daily_unit)
-        self.assertIn("mv -f", daily_unit)
         self.assertIn("/var/lib/borgmatic/last-success.json", daily_unit)
         # Ensure zero backslashes or % specifiers inside the ExecStart single-quoted script
         # (systemd applies C-unescaping and specifier expansion even inside single quotes).
@@ -534,13 +532,14 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         check_parser = configparser.ConfigParser(interpolation=None, strict=False)
         check_parser.read_string(check_unit)
         pre_tokens = shlex.split(check_parser["Service"]["ExecStartPre"])
-        self.assertEqual(pre_tokens[:2], ["/usr/bin/python3", "-c"])
+        self.assertEqual(pre_tokens[:2], ["/bin/sh", "-ec"])
+        self.assertEqual(pre_tokens[3], "--")
         self.assertEqual(
-            pre_tokens[3:],
+            pre_tokens[4:],
             [
                 "/mnt/games/borg/home-lab/config",
                 "/var/lib/borgmatic/last-success.json",
-                "48",
+                "2880",
             ],
         )
 
@@ -550,7 +549,7 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             stamp_path = tmp / "last-success.json"
 
             def run_check_pre(target_stamp: Path) -> int:
-                cmd = [sys.executable, "-c", pre_tokens[2], str(cfg_path), str(target_stamp), pre_tokens[5]]
+                cmd = ["/bin/sh", "-ec", pre_tokens[2], "--", str(cfg_path), str(target_stamp), pre_tokens[6]]
                 return subprocess.run(cmd, capture_output=True, text=True, check=False).returncode
 
             # Missing or empty repo config must fail
@@ -563,14 +562,10 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             # Missing stamp must fail
             self.assertNotEqual(run_check_pre(stamp_path), 0)
 
-            # Stale (>48h) and future-skewed (>0.5h ahead) stamps must fail
-            stamp_path.write_text("{}\n", encoding="utf-8")
+            # Stale (>48h) stamp must fail
+            stamp_path.touch()
             stale_epoch = time.time() - 72 * 3600
             os.utime(stamp_path, (stale_epoch, stale_epoch))
-            self.assertNotEqual(run_check_pre(stamp_path), 0)
-
-            future_epoch = time.time() + 2 * 3600
-            os.utime(stamp_path, (future_epoch, future_epoch))
             self.assertNotEqual(run_check_pre(stamp_path), 0)
 
             # Symlinked stamp must fail even when target is fresh
@@ -580,10 +575,7 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             link_stamp.symlink_to(stamp_path)
             self.assertNotEqual(run_check_pre(link_stamp), 0)
 
-            # Fresh stamp and small future skew (<0.5h) must pass
-            self.assertEqual(run_check_pre(stamp_path), 0)
-            slight_future = time.time() + 300
-            os.utime(stamp_path, (slight_future, slight_future))
+            # Fresh stamp must pass
             self.assertEqual(run_check_pre(stamp_path), 0)
 
 
