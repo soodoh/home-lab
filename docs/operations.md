@@ -845,8 +845,8 @@ against two local Borg repositories: `/mnt/games/borg` (`games`) and
 (scheduled daily at 06:00, running as unprivileged `proton-backup`) mirrors the
 verified local `games` Borg repository to Proton Drive via `rclone` with a
 stall-recovery watchdog, and `home-lab-borg-proton-check.service` runs monthly
-native `rclone check --one-way` remote integrity checks guarded by
-`ExecStartPre` freshness checks.
+`borg-proton-sync --mode check` (`rclone check --one-way`) remote integrity
+checks through the same local-repository and clock-skew freshness guard.
 
 All services except Nextcloud remain online during capture:
 
