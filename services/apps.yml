@@ -39,6 +39,11 @@ services:
       - ${MEDIA_PATH}/tv_shows:/tv_shows
       - ${MEDIA_PATH}/movies:/movies
       - ${MEDIA_PATH}/anime:/anime
+      - type: bind
+        source: ${MEDIA_PATH}/recordings
+        target: /recordings
+        bind:
+          create_host_path: false
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128
     environment:
@@ -52,6 +57,7 @@ services:
       media-public-ingress: {}
       jellyfin-auth: {}
       jellyfin-api-ingress: {}
+      jellyfin-iptv: {}
       seerr-jellyfin:
         # Distinct alias so Docker DNS resolves exclusively to this ICC-on bridge
         # rather than the shared ICC-off egress bridge.

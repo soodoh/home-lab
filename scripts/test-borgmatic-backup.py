@@ -435,10 +435,16 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(cfg["keep_monthly"], 12)
         self.assertEqual([r["label"] for r in cfg["repositories"]], ["games", "nfs"])
         pg_dbs = cfg["postgresql_databases"]
-        self.assertEqual(len(pg_dbs), 4)
+        self.assertEqual(len(pg_dbs), 5)
         self.assertEqual(
             [(db.get("hostname", "localhost"), db["name"]) for db in pg_dbs],
-            [("localhost", "authentik"), ("localhost", "bookorbit"), ("uchiyomi", "yomi"), ("uchiyomi-x", "yomi")],
+            [
+                ("localhost", "authentik"),
+                ("localhost", "bookorbit"),
+                ("uchiyomi", "yomi"),
+                ("uchiyomi-x", "yomi"),
+                ("dispatcharr", "dispatcharr"),
+            ],
         )
         self.assertTrue(all(db["format"] == "custom" and db["compression"] == 0 for db in pg_dbs))
         mariadb_dbs = cfg["mariadb_databases"]
@@ -470,6 +476,7 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off", cfg["commands"][1]["run"])
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
+        self.assertIn("/srv/home-lab-state/dispatcharr-data/db", cfg["exclude_patterns"])
         self.assertEqual(cfg["encryption_passcommand"], "cat /etc/home-lab/borg/passphrase")
 
         rendered_units: dict[str, str] = {}

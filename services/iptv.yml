@@ -1,0 +1,69 @@
+---
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  dispatcharr:
+    image: ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195
+    container_name: dispatcharr
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    mem_limit: 2g
+    pids_limit: 512
+    environment:
+      TZ: $TZ
+      PUID: "1000"
+      PGID: "1000"
+      DISPATCHARR_ENV: aio
+      REDIS_HOST: localhost
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      DISPATCHARR_LOG_LEVEL: info
+      # Trust forwarded headers only from Authentik on the dedicated iptv-ingress bridge.
+      DISPATCHARR_TRUSTED_PROXIES: 172.26.32.0/29
+    volumes:
+      - type: bind
+        source: /srv/home-lab-state/dispatcharr-data
+        target: /data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:9191/api/core/version/]
+      start_period: 90s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      egress: {}
+      iptv-ingress: {}
+      jellyfin-iptv:
+        # Distinct alias so Docker DNS resolves exclusively to this ICC-on bridge
+        # rather than the shared ICC-off egress bridge.
+        aliases:
+          - dispatcharr-internal
+
+networks:
+  jellyfin-iptv:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.31.0/29"
+  iptv-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.32.0/29"
