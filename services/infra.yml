@@ -11,6 +11,18 @@ services:
     container_name: omada
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 6g
+    pids_limit: 1536
     # Bridge mode requires DHCP option 138 to advertise the host LAN address to
     # devices. Keep device-management ports on the LAN, never the public WAN.
     networks:
@@ -43,6 +55,15 @@ services:
     container_name: ddns-updater
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    pids_limit: 128
     volumes:
       - /srv/home-lab-state/ddns-updater-data:/updater/data
     environment:
@@ -59,6 +80,18 @@ services:
     container_name: tailscale-control-proxy
     restart: always
     logging: *default-logging
+    user: "65534:65534"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      HOME: /tmp
     command: ["-C", "/etc/gost/tailscale-control.yml"]
     # Resolve MagicDNS through the host's Tailscale resolver, with the observed
     # host public resolver for controlplane.tailscale.com and other public names.
@@ -80,6 +113,17 @@ services:
     container_name: traefik
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 256
     ports:
       # Omada forwards public 80/443 to these host LAN ports, including UDP for HTTP/3.
       - ${INTERNAL_HOST_IP:?Set INTERNAL_HOST_IP in .env}:18080:80/tcp
@@ -109,6 +153,17 @@ services:
     container_name: traefik-tailnet
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 256
     # Publish only on the reviewed Tailscale IP; internal bridges reach private
     # backends and traefik-tailnet-egress reaches Proxmox LAN and Route53 ACME.
     ports:

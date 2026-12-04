@@ -158,3 +158,77 @@ deny contains sprintf("credentials: declared credential file %s is not reference
 	some path in declared_credential_paths
 	not (path in compose_referenced_credential_paths)
 }
+
+# Container runtime hardening contracts across all Compose services (including standalone Komodo).
+no_new_privileges_exempt_services := {"wolf"}
+
+cap_drop_exempt_services := {"wolf", "komodo-periphery"}
+
+host_network_allowed_services := {"homeassistant", "wolf"}
+
+deny contains sprintf("compose_hardening: %s (%s) must not run privileged", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	object.get(svc, "privileged", false) == true
+}
+
+deny contains sprintf("compose_hardening: %s (%s) must enable no-new-privileges:true", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	not (name in no_new_privileges_exempt_services)
+	not has_no_new_privileges(svc)
+}
+
+has_no_new_privileges(svc) if {
+	some opt in object.get(svc, "security_opt", [])
+	opt == "no-new-privileges:true"
+}
+
+deny contains sprintf("compose_hardening: %s (%s) must drop ALL capabilities", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	not (name in cap_drop_exempt_services)
+	not drops_all_caps(svc)
+}
+
+drops_all_caps(svc) if {
+	some cap in object.get(svc, "cap_drop", [])
+	upper(cap) == "ALL"
+}
+
+deny contains sprintf("compose_hardening: %s (%s) must declare mem_limit", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	not has_valid_mem_limit(svc)
+}
+
+has_valid_mem_limit(svc) if {
+	lim := object.get(svc, "mem_limit", null)
+	is_string(lim)
+	count(trim_space(lim)) > 0
+}
+
+has_valid_mem_limit(svc) if {
+	lim := object.get(svc, "mem_limit", null)
+	is_number(lim)
+	lim > 0
+}
+
+deny contains sprintf("compose_hardening: %s (%s) must declare positive pids_limit", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	not has_valid_pids_limit(svc)
+}
+
+has_valid_pids_limit(svc) if {
+	lim := object.get(svc, "pids_limit", null)
+	is_number(lim)
+	lim > 0
+}
+
+deny contains sprintf("compose_hardening: %s (%s) must not use host networking", [name, path]) if {
+	some path in all_pinned_compose_paths
+	some name, svc in object.get(files[path], "services", {})
+	not (name in host_network_allowed_services)
+	object.get(svc, "network_mode", "") == "host"
+}

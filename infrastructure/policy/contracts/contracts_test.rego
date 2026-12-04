@@ -4,15 +4,23 @@ import data.main
 
 sample_sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+hardened_app_base := {
+	"image": sprintf("example/app:1.2.3@sha256:%s", [sample_sha]),
+	"security_opt": ["no-new-privileges:true"],
+	"cap_drop": ["ALL"],
+	"mem_limit": "256m",
+	"pids_limit": 128,
+}
+
 test_compose_image_pins_enforces_tag_and_digest if {
 	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
-	ok_svc := {"path": "services/sample.yml", "contents": {"services": {"app": {"image": sprintf("example/app:1.2.3@sha256:%s", [sample_sha])}}}}
+	ok_svc := {"path": "services/sample.yml", "contents": {"services": {"app": hardened_app_base}}}
 	count(main.deny) == 0 with input as [compose_root, ok_svc]
 
-	unpinned := {"path": "services/sample.yml", "contents": {"services": {"app": {"image": "example/app:1.2.3"}}}}
+	unpinned := {"path": "services/sample.yml", "contents": {"services": {"app": object.union(hardened_app_base, {"image": "example/app:1.2.3"})}}}
 	count(main.deny) > 0 with input as [compose_root, unpinned]
 
-	digest_only := {"path": "services/sample.yml", "contents": {"services": {"app": {"image": sprintf("example/app@sha256:%s", [sample_sha])}}}}
+	digest_only := {"path": "services/sample.yml", "contents": {"services": {"app": object.union(hardened_app_base, {"image": sprintf("example/app@sha256:%s", [sample_sha])})}}}
 	count(main.deny) > 0 with input as [compose_root, digest_only]
 }
 
@@ -138,10 +146,9 @@ test_credentials_bidirectional_compose_manifest_invariant if {
 	sample := {
 		"path": "services/sample.yml",
 		"contents": {
-			"services": {"app": {
-				"image": sprintf("example/app:1.2.3@sha256:%s", [sample_sha]),
+			"services": {"app": object.union(hardened_app_base, {
 				"volumes": [{"type": "bind", "source": "/etc/docker-compose/credentials/bind-cfg", "target": "/cfg"}],
-			}},
+			})},
 			"secrets": {"s1": {"file": "/etc/docker-compose/credentials/secret-a"}},
 		},
 	}
@@ -163,5 +170,35 @@ test_credentials_bidirectional_compose_manifest_invariant if {
 	}
 	"credentials: Compose mounts undeclared credential file /etc/docker-compose/credentials/secret-a" in main.deny with input as [compose_root, sample, drifted_creds]
 	"credentials: declared credential file /etc/docker-compose/credentials/orphan-b is not referenced by Compose" in main.deny with input as [compose_root, sample, drifted_creds]
+}
+
+test_compose_hardening_invariants if {
+	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
+	unhardened := {
+		"path": "services/sample.yml",
+		"contents": {"services": {"app": {
+			"image": sprintf("example/app:1.2.3@sha256:%s", [sample_sha]),
+			"privileged": true,
+			"network_mode": "host",
+		}}},
+	}
+	denials := main.deny with input as [compose_root, unhardened]
+	"compose_hardening: app (services/sample.yml) must not run privileged" in denials
+	"compose_hardening: app (services/sample.yml) must enable no-new-privileges:true" in denials
+	"compose_hardening: app (services/sample.yml) must drop ALL capabilities" in denials
+	"compose_hardening: app (services/sample.yml) must declare mem_limit" in denials
+	"compose_hardening: app (services/sample.yml) must declare positive pids_limit" in denials
+	"compose_hardening: app (services/sample.yml) must not use host networking" in denials
+
+	exempt_wolf := {
+		"path": "services/sample.yml",
+		"contents": {"services": {"wolf": {
+			"image": sprintf("example/wolf:1.0.0@sha256:%s", [sample_sha]),
+			"network_mode": "host",
+			"mem_limit": "4g",
+			"pids_limit": 512,
+		}}},
+	}
+	count(main.deny) == 0 with input as [compose_root, exempt_wolf]
 }
 

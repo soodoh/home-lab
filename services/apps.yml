@@ -10,6 +10,17 @@ services:
     container_name: jellyfin
     restart: unless-stopped
     logging: *default-logging
+    user: "1000:1000"
+    # Match host /dev/dri/renderD128 group (render) for VAAPI hardware transcoding.
+    group_add:
+      - "991"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Must exceed the 16 GiB /cache/transcodes tmpfs plus Jellyfin RSS (cgroups v2 counts tmpfs).
+    mem_limit: 20g
+    pids_limit: 512
     ports:
       - ${INTERNAL_HOST_IP:?Set INTERNAL_HOST_IP in .env}:8096:8096
     volumes:
@@ -34,8 +45,7 @@ services:
       - /dev/dri/renderD128:/dev/dri/renderD128
     environment:
       TZ: $TZ
-      PUID: 1000
-      PGID: 1000
+      HOME: /cache
       LIBVA_DRIVER_NAME: radeonsi
       JELLYFIN_SERVERS: $INTERNAL_HOST_IP
       JELLYFIN_PublishedServerUrl: $JELLYFIN_PublishedServerUrl
@@ -55,11 +65,21 @@ services:
     container_name: karaoke-eternal
     restart: unless-stopped
     logging: *default-logging
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 128
     environment:
       TZ: $TZ
     volumes:
       - /srv/home-lab-state/karaoke-eternal-data:/config
-      - ${MEDIA_PATH}/karaoke:/mnt/karaoke
+      - ${MEDIA_PATH}/karaoke:/mnt/karaoke:ro
     networks:
       - egress
       - media-public-ingress
@@ -69,6 +89,17 @@ services:
     container_name: vaultwarden
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 256
     environment:
       TZ: $TZ
       SMTP_HOST: $VAULTWARDEN_SMTP_HOST
@@ -108,6 +139,22 @@ services:
     logging: *default-logging
     # The image reads the protected file as root, then drops the server to bun.
     user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/mindwtr-cloud
+    mem_limit: 1g
+    pids_limit: 256
     secrets:
       - mindwtr_cloud_tokens
     environment:
@@ -135,6 +182,18 @@ services:
     container_name: mindwtr-app
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    mem_limit: 256m
+    pids_limit: 128
     depends_on:
       mindwtr-cloud:
         condition: service_healthy
