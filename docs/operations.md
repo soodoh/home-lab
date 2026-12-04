@@ -131,11 +131,11 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 
 | Label | Scope | Merge policy |
 | --- | --- | --- |
-| `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs (Jellyfin patches/digests included) |
+| `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs (Authentik and Jellyfin patches/digests included) |
 | `tooling-routine` | Admitted controller, runtime, development and CI source pins above | Grouped, automatic |
-| `compose-manual` | Image majors, qBittorrent minors, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Jellyfin + provider grouped; others ungrouped) |
+| `compose-manual` | Image majors, qBittorrent minors, Authentik minors/majors paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Authentik + provider and Jellyfin + provider each grouped; others ungrouped) |
 | `tooling-manual` | Tooling majors and otherwise unadmitted non-image dependencies | Ungrouped, manual |
-| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `ThePhaseless/jellyfin` minors paired with Jellyfin); majors ungrouped/manual |
+| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `goauthentik/authentik` and `ThePhaseless/jellyfin` minors paired with their images); majors ungrouped/manual |
 
 Unadmitted updates and major releases remain separate manual PRs. Non-major is
 not a compatibility guarantee, particularly for Python/Ansible and pre-1.0
