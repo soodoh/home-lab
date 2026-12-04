@@ -119,7 +119,8 @@ services:
     volumes:
       - komodo-keys:/config/keys
       - /var/run/docker.sock:/var/run/docker.sock
-      - /proc:/proc:ro
+      # Keep /proc writable so runc can apply the AppArmor exec profile at container init.
+      - /proc:/proc
       # Host and container paths must match so Docker resolves relative bind mounts identically.
       - /etc/komodo:/etc/komodo
       # Read-only access to Ansible-rendered Compose env and secret files.
