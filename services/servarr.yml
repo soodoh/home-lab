@@ -11,6 +11,16 @@ services:
     container_name: seerr
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.npm:uid=1000,gid=1000,mode=0755
+    mem_limit: 1g
+    pids_limit: 256
     environment:
       TZ: $TZ
       LOG_LEVEL: debug
@@ -36,8 +46,16 @@ services:
     hostname: gluetun
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
       - NET_ADMIN
+    mem_limit: 512m
+    pids_limit: 128
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
@@ -81,6 +99,11 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    pids_limit: 128
     environment:
       TZ: $TZ
       MOUSEHOLE_PORT: "5010"
@@ -112,8 +135,16 @@ services:
     hostname: gluetun-comics
     restart: always
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
       - NET_ADMIN
+    mem_limit: 512m
+    pids_limit: 128
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
@@ -140,6 +171,23 @@ services:
     restart: unless-stopped
     stop_grace_period: 40s
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    mem_limit: 4g
+    pids_limit: 256
     network_mode: service:gluetun-comics
     depends_on:
       gluetun-comics:
@@ -198,6 +246,13 @@ services:
     container_name: uchiyomi-engine
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     network_mode: service:gluetun-comics
     depends_on:
       gluetun-comics:
@@ -206,6 +261,7 @@ services:
       uchiyomi-solver:
         condition: service_healthy
     mem_limit: 2g
+    pids_limit: 512
     environment:
       TZ: $TZ
       BIND_IP: 127.0.0.1
@@ -250,6 +306,10 @@ services:
         restart: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    pids_limit: 512
     environment:
       TZ: $TZ
       HOST: 127.0.0.1
@@ -273,6 +333,10 @@ services:
         restart: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    pids_limit: 512
     environment:
       TZ: $TZ
     volumes:
@@ -288,6 +352,18 @@ services:
         condition: service_healthy
         restart: true
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 1g
+    pids_limit: 256
     environment:
       TZ: $TZ
       PUID: 1000
@@ -303,7 +379,17 @@ services:
     image: ghcr.io/recyclarr/recyclarr:9.0.0@sha256:4973d11b18b5ef09fb226f4161eecb16434ff7e6b43c56d50fceb52fb22c66c7
     container_name: recyclarr
     restart: unless-stopped
+    logging: *default-logging
     user: 1000:1000
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 1g
+    pids_limit: 256
     networks:
       - arr_network
     volumes:
@@ -325,6 +411,18 @@ services:
     container_name: sonarr
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 4g
+    pids_limit: 256
     network_mode: service:gluetun
     depends_on:
       gluetun:
@@ -347,6 +445,18 @@ services:
     container_name: radarr
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 2g
+    pids_limit: 256
     network_mode: service:gluetun
     depends_on:
       gluetun:
@@ -369,6 +479,16 @@ services:
     container_name: unpackerr
     restart: unless-stopped
     logging: *default-logging
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 128
     environment:
       TZ: $TZ
       UN_SONARR_0_URL: $SONARR_URL
@@ -390,6 +510,19 @@ services:
     container_name: qbittorrent
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    # Caps reclaimable file page cache while keeping generous headroom over ~140 MiB anon RSS.
+    mem_limit: 8g
+    pids_limit: 256
     network_mode: service:gluetun
     depends_on:
       gluetun:
@@ -402,7 +535,7 @@ services:
       WEBUI_PORT: 8081
     volumes:
       - /srv/home-lab-state/qbittorrent-data:/config
-      - ${VUETORRENT_PATH}:/vuetorrent
+      - ${VUETORRENT_PATH}:/vuetorrent:ro
       - ${MEDIA_PATH}/downloads:/data/downloads
 
 secrets:

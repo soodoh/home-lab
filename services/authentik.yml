@@ -10,6 +10,22 @@ services:
     container_name: authentik-postgres
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    mem_limit: 2g
+    pids_limit: 256
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
       start_period: 20s
@@ -36,6 +52,15 @@ services:
     container_name: authentik-server
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 3g
+    pids_limit: 512
     command: server
     healthcheck:
       test: ["CMD", "ak", "healthcheck"]
@@ -69,6 +94,7 @@ services:
       - type: bind
         source: /srv/home-lab-state/authentik-data/custom-templates
         target: /templates
+        read_only: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,6 +113,15 @@ services:
     container_name: authentik-worker
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 2g
+    pids_limit: 256
     command: worker
     environment:
       TZ: $TZ
@@ -114,6 +149,7 @@ services:
       - type: bind
         source: /srv/home-lab-state/authentik-data/custom-templates
         target: /templates
+        read_only: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -126,6 +162,15 @@ services:
     container_name: authentik-ldap
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 128
     environment:
       AUTHENTIK_HOST: http://authentik-server:9000
       AUTHENTIK_INSECURE: "false"

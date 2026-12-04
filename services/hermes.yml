@@ -12,6 +12,18 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    mem_limit: 4g
+    pids_limit: 512
     command: ["gateway", "run"]
     environment:
       TZ: $TZ
