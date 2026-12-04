@@ -295,6 +295,33 @@
       "prBodyNotes": [
         "Verify that the selected `ThePhaseless/jellyfin` release explicitly supports the target `ghcr.io/jellyfin/jellyfin` minor version before merging."
       ]
+    },
+    {
+      "description": "Separate Authentik patch/digest updates from minor/major updates so patches stay routine while minors stay paired with the Authentik OpenTofu provider",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Group Authentik minor/major images and goauthentik/authentik OpenTofu provider updates manually because each provider release targets one Authentik CalVer minor line",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap",
+        "registry.terraform.io/goauthentik/authentik",
+        "goauthentik/authentik"
+      ],
+      "matchUpdateTypes": ["minor", "major"],
+      "groupName": "Authentik and OpenTofu provider",
+      "groupSlug": "authentik-and-provider",
+      "automerge": false,
+      "labels": ["compose-manual"],
+      "prBodyNotes": [
+        "Verify that the selected `goauthentik/authentik` OpenTofu provider release supports the target Authentik minor version before merging."
+      ]
     }
   ],
   "customManagers": [
