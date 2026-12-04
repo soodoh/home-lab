@@ -1,7 +1,4 @@
 ---
-mosquitto_controller_root: "{{ playbook_dir }}/../.."
-mosquitto_sops_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
-mosquitto_production_sops_file: "{{ mosquitto_controller_root }}/secrets/production.sops.yaml"
 mosquitto_container_passwd_path: /mosquitto/data/passwd
 mosquitto_uid: "1883"
 mosquitto_gid: "1883"

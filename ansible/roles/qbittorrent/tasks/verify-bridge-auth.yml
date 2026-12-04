@@ -1,4 +1,6 @@
 ---
+# Host-side check that the private Arr bridge rejects unauthenticated
+# qBittorrent requests from BookOrbit's container network namespace.
 - name: Test the private Arr bridge and refuse an unauthenticated qBittorrent backend
   ansible.builtin.command:
     argv:

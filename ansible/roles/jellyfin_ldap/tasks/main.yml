@@ -33,7 +33,6 @@
         name: sops_authority
         tasks_from: load
       vars:
-        sops_authority_controller_root: "{{ jellyfin_ldap_controller_root }}"
         sops_authority_names: [production]
 
     - name: Require Jellyfin API key and LDAP bind password in production SOPS

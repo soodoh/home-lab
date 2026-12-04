@@ -9,12 +9,16 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # noqa: E402
+
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 
 
@@ -36,51 +40,10 @@ def _synthetic_production() -> dict[str, str]:
     return values
 
 
-def _make_age_key(work: Path) -> tuple[Path, str, str]:
-    age_keygen = shutil.which("age-keygen")
-    sops_bin = shutil.which("sops")
-    if not age_keygen or not sops_bin:
-        raise RuntimeError("Native SOPS tests require age-keygen and sops on PATH")
-    age_key = work / "age.key"
-    subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
-    age_key.chmod(0o600)
-    recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
-    return age_key, recipient, sops_bin
-
-
-def _encrypt_sops(work: Path, sops_bin: str, recipient: str, name: str, payload: dict, fmt: str) -> Path:
-    plain = work / f"plain-{name}.{fmt}"
-    enc = work / f"{name}.sops.{fmt}"
-    plain.write_text(json.dumps(payload) if fmt == "json" else yaml.safe_dump(payload), encoding="utf-8")
-    try:
-        subprocess.run(
-            [sops_bin, "--encrypt", "--age", recipient, "--input-type", fmt, "--output-type", fmt, "--output", str(enc), str(plain)],
-            cwd=work,
-            check=True,
-            capture_output=True,
-        )
-    finally:
-        plain.unlink(missing_ok=True)
-    return enc
-
-
-def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None = None, expected: int = 0) -> subprocess.CompletedProcess[str]:
+def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
     playbook_path = work / "play.yml"
     playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
-    env = {
-        **os.environ,
-        "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
-        "ANSIBLE_LOCAL_TEMP": str(work / "ansible"),
-        "ANSIBLE_NOCOLOR": "1",
-    }
-    return subprocess.run(
-        ["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook_path), *(extra_args or [])],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
+    return run_local_playbook(ROOT, work, playbook_path, extra_args=extra_args)
 
 
 class NativeFileRendering(unittest.TestCase):
@@ -103,10 +66,10 @@ class NativeFileRendering(unittest.TestCase):
             }
             cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
-            age_key, recipient, sops_bin = _make_age_key(work)
+            age_key, recipient, sops_bin = make_age_key(work)
             prod_sops = work / "production.sops.yaml"
-            oidc_sops = _encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
-            cli_sops = _encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
+            oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
             environment_path = work / "production.env"
             playbook = [{
                 "name": "Exercise native credential rendering",
@@ -115,14 +78,14 @@ class NativeFileRendering(unittest.TestCase):
                 "vars": {
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
-                    "compose_native_controller_root": str(ROOT),
+                    "home_lab_controller_root": str(ROOT),
                     "compose_native_credentials_dir": str(work),
                     "compose_native_credentials": credentials,
-                    "compose_native_sops_file": str(prod_sops),
-                    "compose_native_authentik_sops_file": str(oidc_sops),
-                    "compose_native_cli_proxy_sops_file": str(cli_sops),
-                    "compose_native_sops_binary": sops_bin,
-                    "compose_native_sops_age_keyfile": str(age_key),
+                    "sops_authority_production_file": str(prod_sops),
+                    "sops_authority_authentik_file": str(oidc_sops),
+                    "sops_authority_cli_proxy_file": str(cli_sops),
+                    "sops_authority_sops_binary": sops_bin,
+                    "sops_authority_age_keyfile": str(age_key),
                     "compose_native_runtime_env_path": str(environment_path),
                     "compose_native_runtime_env_owner": uid,
                     "compose_native_runtime_env_group": gid,
@@ -133,7 +96,7 @@ class NativeFileRendering(unittest.TestCase):
             }]
 
             def render(values: dict[str, str], expected_status: int = 0) -> str:
-                _encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
+                encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
                 result = _run_play(work, playbook)
                 self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
                 return result.stdout + result.stderr
@@ -213,7 +176,7 @@ class NativeFileRendering(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="native-sops-e2e-") as directory:
             work = Path(directory)
             uid, gid = str(os.getuid()), str(os.getgid())
-            age_key, recipient, sops_bin = _make_age_key(work)
+            age_key, recipient, sops_bin = make_age_key(work)
 
             production = _synthetic_production()
             oidc_secrets = {
@@ -227,9 +190,9 @@ class NativeFileRendering(unittest.TestCase):
             }
             cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
-            prod_sops = _encrypt_sops(work, sops_bin, recipient, "production", production, "yaml")
-            oidc_sops = _encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
-            cli_sops = _encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
+            prod_sops = encrypt_sops(work, sops_bin, recipient, "production", production, "yaml")
+            oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
 
             creds_dir = work / "creds"
             creds_dir.mkdir(mode=0o700)
@@ -243,14 +206,14 @@ class NativeFileRendering(unittest.TestCase):
                 "vars": {
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
-                    "compose_native_controller_root": str(ROOT),
+                    "home_lab_controller_root": str(ROOT),
                     "compose_native_credentials_dir": str(creds_dir),
                     "compose_native_credentials": credentials,
-                    "compose_native_sops_file": str(prod_sops),
-                    "compose_native_authentik_sops_file": str(oidc_sops),
-                    "compose_native_cli_proxy_sops_file": str(cli_sops),
-                    "compose_native_sops_binary": sops_bin,
-                    "compose_native_sops_age_keyfile": str(age_key),
+                    "sops_authority_production_file": str(prod_sops),
+                    "sops_authority_authentik_file": str(oidc_sops),
+                    "sops_authority_cli_proxy_file": str(cli_sops),
+                    "sops_authority_sops_binary": sops_bin,
+                    "sops_authority_age_keyfile": str(age_key),
                     "compose_native_runtime_env_path": str(env_file),
                     "compose_native_runtime_env_owner": uid,
                     "compose_native_runtime_env_group": gid,
@@ -273,11 +236,11 @@ class NativeFileRendering(unittest.TestCase):
                         *extra_flags,
                         str(ROOT / "ansible/playbooks/check-compose-with-sops.yml"),
                         "-e", f"ansible_python_interpreter={shutil.which('python3')}",
-                        "-e", f"compose_native_sops_file={prod_sops}",
-                        "-e", f"compose_native_authentik_sops_file={oidc_sops}",
-                        "-e", f"compose_native_cli_proxy_sops_file={cli_sops}",
-                        "-e", f"compose_native_sops_binary={sops_bin}",
-                        "-e", f"compose_native_sops_age_keyfile={age_key}",
+                        "-e", f"sops_authority_production_file={prod_sops}",
+                        "-e", f"sops_authority_authentik_file={oidc_sops}",
+                        "-e", f"sops_authority_cli_proxy_file={cli_sops}",
+                        "-e", f"sops_authority_sops_binary={sops_bin}",
+                        "-e", f"sops_authority_age_keyfile={age_key}",
                     ],
                     cwd=ROOT,
                     env=env,
@@ -356,9 +319,9 @@ class NativeFileRendering(unittest.TestCase):
             secrets_yaml = work / "secrets.yaml"
             secrets_yaml.write_text("other: keep\nhass_oidc_client_secret: old-secret\n", encoding="utf-8")
             secrets_yaml.chmod(0o600)
-            age_key, recipient, sops_bin = _make_age_key(work)
+            age_key, recipient, sops_bin = make_age_key(work)
             new_secret = "H" * 52
-            authentik_sops = _encrypt_sops(
+            authentik_sops = encrypt_sops(
                 work,
                 sops_bin,
                 recipient,
@@ -437,7 +400,7 @@ except OSError:
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
                     "compose_native_home": str(work),
-                    "compose_native_host_lock_path": str(lock_path),
+                    "host_primitives_lock_path": str(lock_path),
                     "compose_native_flock_bin": flock_bin,
                     "compose_native_flock_timeout": 1,
                     "compose_native_observed_cli": [str(fake_compose), "--project-name", "docker-compose"],

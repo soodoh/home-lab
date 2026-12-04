@@ -30,14 +30,14 @@
 
     - name: Require prior active Compose observation before checking BookOrbit activation
       ansible.builtin.assert:
-        that: compose_native_declared_services.stdout_lines is defined
+        that: compose_native_observed_services is defined
         fail_msg: Download-client convergence requires prior Compose service observation inside the owner-bound transaction.
       tags: [always]
 
     - name: Refuse to rotate credentials while BookOrbit acquisition is only partially activated
       ansible.builtin.assert:
         that: >-
-          ('bookorbit' in compose_native_declared_services.stdout_lines) ==
+          ('bookorbit' in compose_native_observed_services) ==
           (sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined)
         fail_msg: Complete BookOrbit acquisition activation with the scoped SOPS key before rotating credentials.
       tags: [always]
@@ -53,8 +53,8 @@
 
     - name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
       ansible.builtin.include_role:
-        name: bookorbit
-        tasks_from: verify
+        name: qbittorrent
+        tasks_from: verify-bridge-auth
         apply:
           tags: [download-clients]
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined

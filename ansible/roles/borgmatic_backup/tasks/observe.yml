@@ -40,38 +40,33 @@
       {%- set epoch = '1970-01-01T00:00:00' | to_datetime('%Y-%m-%dT%H:%M:%S') -%}
       {%- set ts_strip = '(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$' -%}
       {%- set entries = borgmatic_backup_list_result.stdout | from_json -%}
-      {%- set games_matches = entries
-          | selectattr('repository', 'mapping')
-          | selectattr('repository.location', 'defined')
-          | selectattr('repository.location', 'equalto', borgmatic_backup_games_repository_path)
-          | list -%}
-      {%- set games_archives = (games_matches[0].archives | default([], true)) if games_matches else [] -%}
-      {%- set games_raw = (games_archives[-1].time | default(games_archives[-1].start | default('', true), true))
-          if games_archives else '' -%}
-      {%- set games_dt = ((games_raw | regex_replace(ts_strip, '')) | to_datetime('%Y-%m-%dT%H:%M:%S'))
-          if games_raw else none -%}
-      {%- set games_age = (((now_utc - games_dt).total_seconds() / 3600.0) | round(2))
-          if games_dt is not none else none -%}
-      {%- set nfs_matches = entries
-          | selectattr('repository', 'mapping')
-          | selectattr('repository.location', 'defined')
-          | selectattr('repository.location', 'equalto', borgmatic_backup_nfs_repository_path)
-          | list -%}
-      {%- set nfs_archives = (nfs_matches[0].archives | default([], true)) if nfs_matches else [] -%}
-      {%- set nfs_raw = (nfs_archives[-1].time | default(nfs_archives[-1].start | default('', true), true))
-          if nfs_archives else '' -%}
-      {%- set nfs_dt = ((nfs_raw | regex_replace(ts_strip, '')) | to_datetime('%Y-%m-%dT%H:%M:%S'))
-          if nfs_raw else none -%}
-      {%- set nfs_age = (((now_utc - nfs_dt).total_seconds() / 3600.0) | round(2))
-          if nfs_dt is not none else none -%}
+      {%- set repo_ages = namespace(values={}) -%}
+      {%- for repo in [
+            {'key': 'games', 'path': borgmatic_backup_games_repository_path},
+            {'key': 'nfs', 'path': borgmatic_backup_nfs_repository_path},
+          ] -%}
+        {%- set matches = entries
+            | selectattr('repository', 'mapping')
+            | selectattr('repository.location', 'defined')
+            | selectattr('repository.location', 'equalto', repo.path)
+            | list -%}
+        {%- set archives = (matches[0].archives | default([], true)) if matches else [] -%}
+        {%- set raw_ts = (archives[-1].time | default(archives[-1].start | default('', true), true))
+            if archives else '' -%}
+        {%- set dt = ((raw_ts | regex_replace(ts_strip, '')) | to_datetime('%Y-%m-%dT%H:%M:%S'))
+            if raw_ts else none -%}
+        {%- set age = (((now_utc - dt).total_seconds() / 3600.0) | round(2))
+            if dt is not none else none -%}
+        {%- set repo_ages.values = repo_ages.values | combine({repo.key: age}) -%}
+      {%- endfor -%}
       {%- set proton_ok = borgmatic_backup_proton_stat.stat.exists and borgmatic_backup_proton_stat.stat.isreg -%}
       {%- set proton_age = ((((now_utc - epoch).total_seconds() - (borgmatic_backup_proton_stat.stat.mtime | float)) / 3600.0) | round(2))
           if proton_ok else none -%}
       {{
         {
           'admission': borgmatic_backup_observe_admission,
-          'games_age_hours': games_age,
-          'nfs_age_hours': nfs_age,
+          'games_age_hours': repo_ages.values.games,
+          'nfs_age_hours': repo_ages.values.nfs,
           'proton_age_hours': proton_age,
           'proton_required': borgmatic_backup_observe_require_proton | bool,
         }

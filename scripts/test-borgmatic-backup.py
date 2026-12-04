@@ -153,6 +153,100 @@ sys.exit(0)
             self.assertIn("borg_proton_sync=stall_detected", stalled.stderr)
             self.assertEqual(int(attempts_file.read_text()), 2)
 
+    def test_check_mode_guard_and_invocation(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            source_repo = tmp / "games/borg/home-lab"
+            source_repo.mkdir(parents=True)
+            rclone_conf = tmp / "rclone.conf"
+            rclone_conf.write_text("[proton-backup]\ntype = memory\n", encoding="utf-8")
+            last_success = tmp / "last-success.json"
+            last_sync = tmp / "last-sync.json"
+            captured = tmp / "rclone-check-args.json"
+
+            fake_rclone = tmp / "rclone"
+            fake_rclone.write_text(
+                f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_config": os.environ.get("RCLONE_CONFIG")}}))
+""",
+                encoding="utf-8",
+            )
+            fake_rclone.chmod(0o755)
+
+            def run_check(stamp_path: Path) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        str(SYNC_SCRIPT),
+                        "--mode",
+                        "check",
+                        "--rclone-bin",
+                        str(fake_rclone),
+                        "--rclone-config",
+                        str(rclone_conf),
+                        "--source-repo",
+                        str(source_repo),
+                        "--last-success-path",
+                        str(stamp_path),
+                        "--last-sync-path",
+                        str(last_sync),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            # Missing or empty repo config must refuse
+            res = run_check(last_success)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borg_repo_unmounted_or_uninitialized", res.stderr)
+            (source_repo / "config").write_text("", encoding="utf-8")
+            res = run_check(last_success)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borg_repo_unmounted_or_uninitialized", res.stderr)
+
+            (source_repo / "config").write_text("[repository]\nid = deadbeef\n", encoding="utf-8")
+
+            # Missing stamp must refuse
+            res = run_check(last_success)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borgmatic_success_missing", res.stderr)
+
+            # Stale (>48h) stamp must refuse
+            last_success.touch()
+            stale_epoch = time.time() - 72 * 3600
+            os.utime(last_success, (stale_epoch, stale_epoch))
+            res = run_check(last_success)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borgmatic_success_stale", res.stderr)
+
+            # Future-skewed (>+0.5h) stamp must refuse
+            future_epoch = time.time() + 2 * 3600
+            os.utime(last_success, (future_epoch, future_epoch))
+            res = run_check(last_success)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borgmatic_success_stale", res.stderr)
+
+            # Symlinked stamp must refuse even when target is fresh
+            fresh_epoch = time.time() - 3600
+            os.utime(last_success, (fresh_epoch, fresh_epoch))
+            link_stamp = tmp / "link-success.json"
+            link_stamp.symlink_to(last_success)
+            res = run_check(link_stamp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("local_borgmatic_success_missing", res.stderr)
+
+            # Fresh stamp runs rclone check --one-way without touching last-sync stamp
+            res = run_check(last_success)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("borg_proton_sync=ok mode=check", res.stdout)
+            call = json.loads(captured.read_text(encoding="utf-8"))
+            self.assertEqual(call["rclone_config"], str(rclone_conf))
+            self.assertEqual(call["argv"][:4], ["check", str(source_repo), "proton-backup:Backups/home-lab-borg", "--one-way"])
+            self.assertFalse(last_sync.exists())
+
 
 class BorgmaticObserveBehaviorTest(unittest.TestCase):
     def test_observe_strict_routine_proton_and_clock_skew(self) -> None:
@@ -352,7 +446,7 @@ while True:
                                 "vars": {
                                     "ansible_become": False,
                                     "ansible_python_interpreter": sys.executable,
-                                    "borgmatic_backup_host_lock_path": str(target_lock),
+                                    "host_primitives_lock_path": str(target_lock),
                                     "borgmatic_backup_flock_bin": str(fake_flock),
                                     "borgmatic_backup_flock_timeout": timeout,
                                     "borgmatic_backup_bin": str(fake_borgmatic),
@@ -422,8 +516,10 @@ while True:
 
 class BorgmaticTemplatesTest(unittest.TestCase):
     def test_rendered_config_and_systemd_units(self) -> None:
-        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
+        defaults = yaml.safe_load((ROOT / "ansible/roles/host_primitives/defaults/main.yml").read_text(encoding="utf-8"))
+        defaults.update(yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8")))
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)
+        env.filters["dirname"] = os.path.dirname
         defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
 
         rendered_cfg = env.get_template("config.yaml.j2").render(**defaults)
@@ -525,58 +621,10 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("--timeout-seconds 0\nEnvironment=", sync_unit)
 
         check_unit = rendered_units["home-lab-borg-proton-check.service"]
-        self.assertIn('Environment="RCLONE_CONFIG=/var/lib/proton-backup/rclone.conf"', check_unit)
-        self.assertIn("ExecStart=/usr/local/bin/rclone check", check_unit)
-        self.assertIn("--one-way", check_unit)
-
-        check_parser = configparser.ConfigParser(interpolation=None, strict=False)
-        check_parser.read_string(check_unit)
-        pre_tokens = shlex.split(check_parser["Service"]["ExecStartPre"])
-        self.assertEqual(pre_tokens[:2], ["/bin/sh", "-ec"])
-        self.assertEqual(pre_tokens[3], "--")
-        self.assertEqual(
-            pre_tokens[4:],
-            [
-                "/mnt/games/borg/home-lab/config",
-                "/var/lib/borgmatic/last-success.json",
-                "2880",
-            ],
-        )
-
-        with tempfile.TemporaryDirectory() as raw:
-            tmp = Path(raw)
-            cfg_path = tmp / "config"
-            stamp_path = tmp / "last-success.json"
-
-            def run_check_pre(target_stamp: Path) -> int:
-                cmd = ["/bin/sh", "-ec", pre_tokens[2], "--", str(cfg_path), str(target_stamp), pre_tokens[6]]
-                return subprocess.run(cmd, capture_output=True, text=True, check=False).returncode
-
-            # Missing or empty repo config must fail
-            self.assertNotEqual(run_check_pre(stamp_path), 0)
-            cfg_path.write_text("", encoding="utf-8")
-            self.assertNotEqual(run_check_pre(stamp_path), 0)
-
-            cfg_path.write_text("[repository]\nid = deadbeef\n", encoding="utf-8")
-
-            # Missing stamp must fail
-            self.assertNotEqual(run_check_pre(stamp_path), 0)
-
-            # Stale (>48h) stamp must fail
-            stamp_path.touch()
-            stale_epoch = time.time() - 72 * 3600
-            os.utime(stamp_path, (stale_epoch, stale_epoch))
-            self.assertNotEqual(run_check_pre(stamp_path), 0)
-
-            # Symlinked stamp must fail even when target is fresh
-            fresh_epoch = time.time() - 3600
-            os.utime(stamp_path, (fresh_epoch, fresh_epoch))
-            link_stamp = tmp / "link-success.json"
-            link_stamp.symlink_to(stamp_path)
-            self.assertNotEqual(run_check_pre(link_stamp), 0)
-
-            # Fresh stamp must pass
-            self.assertEqual(run_check_pre(stamp_path), 0)
+        self.assertIn("ExecStart=/usr/local/libexec/home-lab/borg-proton-sync", check_unit)
+        self.assertIn("--mode check", check_unit)
+        self.assertNotIn("ExecStartPre=", check_unit)
+        self.assertIn("--max-local-age-hours 48", check_unit)
 
 
 if __name__ == "__main__":

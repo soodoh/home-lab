@@ -1,0 +1,33 @@
+---
+# Verify the host's live Tailscale identity once per play and publish its
+# single Tailscale IPv4 address as tailscale_deploy_access_ipv4.
+- name: Observe and verify host Tailscale identity once per play
+  when: tailscale_deploy_access_ipv4 is not defined
+  block:
+    - name: Observe host Tailscale node status
+      ansible.builtin.command:
+        argv: [/usr/bin/tailscale, status, --json]
+      register: tailscale_deploy_access_node_status
+      changed_when: false
+      check_mode: false
+
+    - name: Require the reviewed host tailnet identity
+      ansible.builtin.assert:
+        that:
+          - tailscale_deploy_access_node.BackendState == 'Running'
+          - tailscale_deploy_access_node.Self.DNSName | trim('.') == ansible_host
+          - >-
+            tailscale_deploy_access_node.Self.TailscaleIPs |
+            select('match', '^[0-9.]+$') | list | length == 1
+        fail_msg: Private ingress requires the reviewed host tailnet identity.
+      vars:
+        tailscale_deploy_access_node: "{{ tailscale_deploy_access_node_status.stdout | from_json }}"
+
+    - name: Publish verified host Tailscale IPv4 address
+      ansible.builtin.set_fact:
+        tailscale_deploy_access_ipv4: >-
+          {{
+            (tailscale_deploy_access_node_status.stdout | from_json).Self.TailscaleIPs |
+            select('match', '^[0-9.]+$') | first
+          }}
+        cacheable: false

@@ -84,10 +84,6 @@
     group: "{{ item.group }}"
     mode: "{{ item.mode }}"
   loop:
-    - path: "{{ borgmatic_backup_lock_dir }}"
-      owner: root
-      group: root
-      mode: "0700"
     - path: /etc/borgmatic
       owner: root
       group: root
@@ -129,8 +125,6 @@
   ansible.builtin.include_role:
     name: host_primitives
     tasks_from: host-lock
-  vars:
-    host_primitives_lock_path: "{{ borgmatic_backup_host_lock_path }}"
 
 - name: Require Borg passphrase file to exist with strict permissions
   ansible.builtin.stat:

@@ -39,24 +39,10 @@
             name: tailscale_deploy_access
           tags: [tailscale]
 
-        - name: Observe the Docker host Tailscale identity for private ingress
-          ansible.builtin.command:
-            argv: [/usr/bin/tailscale, status, --json]
-          register: private_ingress_node_status
-          changed_when: false
-          check_mode: false
-
-        - name: Require the reviewed Docker host tailnet identity
-          ansible.builtin.assert:
-            that:
-              - private_ingress_node.BackendState == 'Running'
-              - private_ingress_node.Self.DNSName | trim('.') == hostvars['docker-host'].ansible_host
-              - >-
-                private_ingress_node.Self.TailscaleIPs |
-                select('match', '^[0-9.]+$') | list | length == 1
-            fail_msg: Private ingress requires the reviewed Docker host tailnet identity.
-          vars:
-            private_ingress_node: "{{ private_ingress_node_status.stdout | from_json }}"
+        - name: Verify the Docker host Tailscale identity for private ingress
+          ansible.builtin.import_role:
+            name: tailscale_deploy_access
+            tasks_from: identity
 
         - name: Converge Home Assistant OIDC secret from Authentik SOPS
           ansible.builtin.import_role:
@@ -111,13 +97,11 @@
   any_errors_fatal: true
   tags: [verify]
   tasks:
-    - name: Observe the Docker host Tailscale identity for standalone verification
-      ansible.builtin.command:
-        argv: [/usr/bin/tailscale, status, --json]
-      register: private_ingress_verify_node_status
-      changed_when: false
-      check_mode: false
-      when: private_ingress_node_status is not defined and not ansible_check_mode
+    - name: Verify the Docker host Tailscale identity for standalone verification
+      ansible.builtin.import_role:
+        name: tailscale_deploy_access
+        tasks_from: identity
+      when: not ansible_check_mode
 
     - name: Observe final Compose state
       ansible.builtin.import_role:
@@ -150,16 +134,8 @@
           - --output
           - /dev/null
           - --resolve
-          - >-
-            llm.ts.diloreto.com:443:{{
-              (private_ingress_verify_node_stdout | from_json).Self.TailscaleIPs |
-              select('match', '^[0-9.]+$') | first
-            }}
+          - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
           - https://llm.ts.diloreto.com/management.html
-      vars:
-        private_ingress_verify_node_stdout: >-
-          {{ private_ingress_node_status.stdout if private_ingress_node_status is defined
-             else private_ingress_verify_node_status.stdout }}
       changed_when: false
       check_mode: false
       retries: 12

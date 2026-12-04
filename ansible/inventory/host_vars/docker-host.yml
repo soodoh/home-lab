@@ -11,7 +11,6 @@ rclone_binary_sha256: "acd2c7aca2996c884a8cd0012b27d74213bc7d02c514d9711166b5023
 
 # Native Compose observation and credential rendering for the Komodo-managed host.
 compose_native_project_name: docker-compose
-compose_native_controller_root: "{{ playbook_dir }}/../.."
 compose_native_home: /home/docker
 compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_required_healthy_containers:
