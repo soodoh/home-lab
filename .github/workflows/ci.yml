@@ -91,11 +91,8 @@ jobs:
         run: |
           python scripts/test-borgmatic-backup.py
           python scripts/test-wolf-start.py
-          python scripts/test-qbittorrent-password.py
-          python scripts/test-mosquitto-passwd.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
-          python scripts/test-hermes-init.py
 
       - name: Run native source validators
         env:

@@ -13,7 +13,7 @@
           syncNewIndexers: false
           inheritSeedLimits: true
           enabled: true
-          credential: "{{ bookorbit_production.PROWLARR_API_KEY }}"
+          credential: "{{ sops_authority_data.production.PROWLARR_API_KEY }}"
       - collection: download-clients
         list_key: clients
         discriminator: adapterType
@@ -21,12 +21,13 @@
         fields: >-
           {{ bookorbit_persistence_client_settings | combine({
              'name': 'Home Lab qBittorrent', 'baseUrl': 'http://gluetun:8081', 'enabled': true,
-             'username': bookorbit_download_clients.qbittorrent_username, 'password': bookorbit_download_clients.qbittorrent_password,
+             'username': sops_authority_data.download_clients.qbittorrent_username,
+             'password': sops_authority_data.download_clients.qbittorrent_password,
              'pathMappings': [{'remotePath': bookorbit_qbit_path, 'localPath': '/acquisition/qbittorrent'}]}) }}
   module_defaults:
     ansible.builtin.uri:
       headers:
-        X-Api-Key: "{{ bookorbit_production.BOOKORBIT_CONVERGENCE_API_KEY }}"
+        X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
       follow_redirects: none
       use_netrc: false
       use_proxy: false

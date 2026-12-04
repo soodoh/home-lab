@@ -13,7 +13,7 @@ Environment="RCLONE_CONFIG={{ borgmatic_backup_proton_rclone_config }}"
 Environment="HOME={{ borgmatic_backup_proton_state_dir }}"
 Environment="LC_ALL=C"
 Environment="TZ=UTC"
-ExecStartPre=/usr/bin/python3 -c 'import os, stat, sys, time; cfg = os.stat(sys.argv[1]); st = os.lstat(sys.argv[2]); age = time.time() - st.st_mtime; sys.exit(0 if stat.S_ISREG(cfg.st_mode) and cfg.st_size > 0 and stat.S_ISREG(st.st_mode) and -1800 <= age <= float(sys.argv[3]) * 3600 else 1)' {{ borgmatic_backup_games_repository_path }}/config {{ borgmatic_backup_last_success_path }} {{ borgmatic_backup_proton_max_local_age_hours }}
+ExecStartPre=/bin/sh -ec 'test -f "$1" && test -s "$1" && test -f "$2" && test ! -L "$2" && test -n "$(find "$2" -maxdepth 0 -mmin "-$3" 2>/dev/null)"' -- {{ borgmatic_backup_games_repository_path }}/config {{ borgmatic_backup_last_success_path }} {{ (borgmatic_backup_proton_max_local_age_hours | int) * 60 }}
 ExecStart={{ borgmatic_backup_proton_rclone_bin }} check \
   {{ borgmatic_backup_games_repository_path }} \
   {{ borgmatic_backup_proton_remote_root }}/{{ borgmatic_backup_proton_repo_subdir }} \

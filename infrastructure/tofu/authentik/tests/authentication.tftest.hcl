@@ -16,28 +16,12 @@ mock_provider "authentik" {
   }
 }
 
-run "disabled_root_has_no_provider_objects" {
-  command = plan
-
-  variables {
-    # Exercise the production default with null secret inputs.
-    authentik_client_secrets = null
-    authentik_signing_keys   = null
-  }
-
-  assert {
-    condition     = length(authentik_group.managed) == 0 && length(authentik_provider_oauth2.providers) == 0 && length(authentik_certificate_key_pair.signing) == 0
-    error_message = "A disabled root must not read secret files or manage provider objects."
-  }
-}
-
 run "authentication_and_onboarding_preserve_behavior" {
   command = apply
 
   variables {
-    authentik_enable_management = true
-    authentik_client_secrets    = jsondecode(file("tests/fixtures/client-secrets.json"))
-    authentik_signing_keys      = jsondecode(file("tests/fixtures/signing-keys.json"))
+    authentik_client_secrets = jsondecode(file("tests/fixtures/client-secrets.json"))
+    authentik_signing_keys   = jsondecode(file("tests/fixtures/signing-keys.json"))
   }
 
   override_data {
@@ -329,9 +313,8 @@ run "invalid_client_secrets_fail_preconditions" {
   command = plan
 
   variables {
-    authentik_enable_management = true
-    authentik_client_secrets    = jsondecode(file("tests/fixtures/invalid-client-secrets.json"))
-    authentik_signing_keys      = jsondecode(file("tests/fixtures/signing-keys.json"))
+    authentik_client_secrets = jsondecode(file("tests/fixtures/invalid-client-secrets.json"))
+    authentik_signing_keys   = jsondecode(file("tests/fixtures/signing-keys.json"))
   }
 
   override_data {
@@ -371,9 +354,8 @@ run "invalid_signing_keys_fail_preconditions" {
   command = plan
 
   variables {
-    authentik_enable_management = true
-    authentik_client_secrets    = jsondecode(file("tests/fixtures/client-secrets.json"))
-    authentik_signing_keys      = jsondecode(file("tests/fixtures/invalid-signing-keys.json"))
+    authentik_client_secrets = jsondecode(file("tests/fixtures/client-secrets.json"))
+    authentik_signing_keys   = jsondecode(file("tests/fixtures/invalid-signing-keys.json"))
   }
 
   override_data {
@@ -411,7 +393,34 @@ run "invalid_authentik_url_refused" {
   command = plan
 
   variables {
-    authentik_url = "https://other.example.invalid"
+    authentik_url            = "https://other.example.invalid"
+    authentik_client_secrets = jsondecode(file("tests/fixtures/client-secrets.json"))
+    authentik_signing_keys   = jsondecode(file("tests/fixtures/signing-keys.json"))
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["carodilo"]
+    values = { pk = 5000 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["eabbado"]
+    values = { pk = 5001 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["parents"]
+    values = { pk = 5002 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["paul"]
+    values = { pk = 5003 }
+  }
+
+  override_data {
+    target = data.authentik_user.group_members["sarabeth"]
+    values = { pk = 5004 }
   }
 
   expect_failures = [

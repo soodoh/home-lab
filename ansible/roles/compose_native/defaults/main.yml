@@ -1,6 +1,5 @@
 ---
 compose_native_controller_root: "{{ playbook_dir }}/../.."
-compose_native_implementation_root: "{{ playbook_dir }}/../.."
 compose_native_project_name: docker-compose
 compose_native_home: /home/docker
 compose_native_runtime_env_path: /etc/docker-compose/production.env
@@ -47,5 +46,3 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600'}
   - {path: /srv/home-lab-state/traefik-tailnet-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600'}
 compose_native_credentials: "{{ lookup('ansible.builtin.file', compose_native_controller_root ~ '/services/credentials.json') | from_json }}"
-compose_native_files:
-  - docker-compose.yml

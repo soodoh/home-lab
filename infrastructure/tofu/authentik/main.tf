@@ -1,6 +1,6 @@
 locals {
   desired = jsondecode(file("${path.module}/desired.json"))
-  client_secrets = var.authentik_enable_management && var.authentik_client_secrets != null ? var.authentik_client_secrets : {
+  client_secrets = var.authentik_client_secrets != null ? var.authentik_client_secrets : {
     schemaVersion  = 0
     oauthProviders = {}
     ldap = {
@@ -9,25 +9,25 @@ locals {
     }
   }
 
-  applications                  = var.authentik_enable_management ? local.desired.applications : {}
-  application_policy_bindings   = var.authentik_enable_management ? local.desired.applicationPolicyBindings : {}
-  authenticator_validate_stages = var.authentik_enable_management ? local.desired.authenticatorValidateStages : {}
-  certificates                  = var.authentik_enable_management ? local.desired.certificates : {}
-  custom_flows                  = var.authentik_enable_management ? local.desired.customFlows : {}
-  flow_stage_bindings           = var.authentik_enable_management ? local.desired.flowStageBindings : {}
-  ldap_providers                = var.authentik_enable_management ? local.desired.ldapProviders : {}
-  ldap_search_permissions       = var.authentik_enable_management ? local.desired.ldapSearchPermissions : {}
-  oauth_providers               = { for key, provider in local.desired.oauthProviders : key => provider if var.authentik_enable_management }
-  outposts                      = var.authentik_enable_management ? toset(keys(local.desired.outposts)) : toset([])
-  proxy_providers               = var.authentik_enable_management ? local.desired.proxyProviders : {}
-  rbac_roles                    = var.authentik_enable_management ? local.desired.rbacRoles : {}
-  scope_mappings                = var.authentik_enable_management ? local.desired.scopeMappings : {}
-  service_accounts              = var.authentik_enable_management ? local.desired.serviceAccounts : {}
-  service_application_bindings  = var.authentik_enable_management ? local.desired.serviceApplicationBindings : {}
+  applications                  = local.desired.applications
+  application_policy_bindings   = local.desired.applicationPolicyBindings
+  authenticator_validate_stages = local.desired.authenticatorValidateStages
+  certificates                  = local.desired.certificates
+  custom_flows                  = local.desired.customFlows
+  flow_stage_bindings           = local.desired.flowStageBindings
+  ldap_providers                = local.desired.ldapProviders
+  ldap_search_permissions       = local.desired.ldapSearchPermissions
+  oauth_providers               = local.desired.oauthProviders
+  outposts                      = toset(keys(local.desired.outposts))
+  proxy_providers               = local.desired.proxyProviders
+  rbac_roles                    = local.desired.rbacRoles
+  scope_mappings                = local.desired.scopeMappings
+  service_accounts              = local.desired.serviceAccounts
+  service_application_bindings  = local.desired.serviceApplicationBindings
 }
 
 provider "authentik" {
-  url      = var.authentik_enable_management ? var.authentik_url : "https://authentik.invalid"
+  url      = var.authentik_url
   token    = var.authentik_token
   insecure = false
 }
@@ -44,7 +44,7 @@ check "desired_inventory" {
 
 check "application_access_coverage" {
   assert {
-    condition = !var.authentik_enable_management || (
+    condition = (
       toset(concat(
         [for binding in values(local.application_policy_bindings) : binding.application_slug],
         [for binding in values(local.service_application_bindings) : binding.application_slug]
@@ -88,7 +88,7 @@ check "desired_import_boundaries" {
 
 check "provider_ownership" {
   assert {
-    condition = !var.authentik_enable_management || alltrue([
+    condition = alltrue([
       for application in values(local.applications) :
       application.provider_type == "proxy" ?
       contains(keys(local.proxy_providers), tostring(application.provider_id)) :
@@ -103,7 +103,7 @@ check "provider_ownership" {
 
 check "outpost_provider_ownership" {
   assert {
-    condition = !var.authentik_enable_management || (
+    condition = (
       alltrue([
         for outpost in values(local.desired.outposts) :
         outpost.type == "ldap" ? alltrue([
@@ -136,7 +136,7 @@ check "oauth_signing_ownership" {
 
 check "oauth_client_secrets" {
   assert {
-    condition = !var.authentik_enable_management || (
+    condition = (
       try(local.client_secrets.schemaVersion, null) == 2 &&
       try(toset(keys(local.client_secrets.oauthProviders)), toset([])) == toset(keys(local.oauth_providers)) &&
       alltrue([
@@ -151,18 +151,15 @@ check "oauth_client_secrets" {
 }
 
 data "authentik_stage" "default_authentication_login" {
-  count = var.authentik_enable_management ? 1 : 0
-  name  = "default-authentication-login"
+  name = "default-authentication-login"
 }
 
 data "authentik_stage" "default_authentication_password" {
-  count = var.authentik_enable_management ? 1 : 0
-  name  = "default-authentication-password"
+  name = "default-authentication-password"
 }
 
 data "authentik_flow" "default_provider_invalidation" {
-  count = var.authentik_enable_management ? 1 : 0
-  slug  = "default-provider-invalidation-flow"
+  slug = "default-provider-invalidation-flow"
 }
 
 resource "authentik_property_mapping_provider_scope" "scope_mappings" {
@@ -294,7 +291,7 @@ resource "authentik_provider_ldap" "providers" {
   name             = each.value.name
   base_dn          = each.value.base_dn
   bind_flow        = authentik_flow.custom[each.value.bind_flow_ref].uuid
-  unbind_flow      = data.authentik_flow.default_provider_invalidation[0].id
+  unbind_flow      = data.authentik_flow.default_provider_invalidation.id
   bind_mode        = each.value.bind_mode
   search_mode      = each.value.search_mode
   certificate      = authentik_certificate_key_pair.certificates[each.value.certificate_ref].id
@@ -505,5 +502,5 @@ resource "authentik_flow_stage_binding" "custom" {
 
 output "jellyfin_ldap_outpost_id" {
   description = "Authentik LDAP outpost identifier used to retrieve its deployment token without exposing it in plans."
-  value       = var.authentik_enable_management ? authentik_outpost.outposts["jellyfin-ldap"].id : null
+  value       = authentik_outpost.outposts["jellyfin-ldap"].id
 }

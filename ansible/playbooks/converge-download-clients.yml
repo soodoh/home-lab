@@ -48,9 +48,6 @@
         tasks_from: preflight
         apply:
           tags: [download-clients, bookorbit]
-      vars:
-        bookorbit_production: "{{ sops_authority_data.production }}"
-        bookorbit_download_clients: "{{ sops_authority_data.download_clients }}"
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients, bookorbit]
 
@@ -77,9 +74,6 @@
         name: bookorbit
         apply:
           tags: [download-clients, bookorbit]
-      vars:
-        bookorbit_production: "{{ sops_authority_data.production }}"
-        bookorbit_download_clients: "{{ sops_authority_data.download_clients }}"
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients, bookorbit]
 
