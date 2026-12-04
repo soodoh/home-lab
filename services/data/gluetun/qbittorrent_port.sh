@@ -1,7 +1,8 @@
 #!/bin/sh
 
 QBITTORRENT_BASE_URL=http://127.0.0.1:8081
-FORWARDED_PORT=$(cat /tmp/gluetun/forwarded_port 2>/dev/null)
+FORWARDED_PORT_FILE=${GLUETUN_FORWARDED_PORT_FILE:-/tmp/gluetun/forwarded_port}
+FORWARDED_PORT=$(cat "$FORWARDED_PORT_FILE" 2>/dev/null)
 LOG_PREFIX="[qbittorrent]"
 
 fail() {
