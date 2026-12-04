@@ -1,5 +1,5 @@
 ---
-sops_authority_controller_root: "{{ playbook_dir }}/../.."
+sops_authority_controller_root: "{{ home_lab_controller_root | default(playbook_dir ~ '/../..') }}"
 sops_authority_sops_binary: sops
 sops_authority_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE') }}"
 sops_authority_production_file: "{{ sops_authority_controller_root }}/secrets/production.sops.yaml"

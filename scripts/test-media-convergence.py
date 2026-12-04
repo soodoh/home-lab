@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import http.server
 import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import threading
 import unittest
+
+from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "958aad66-3784-4d2a-b89a-a7b6fab6e25c"
@@ -89,32 +89,21 @@ class StubMediaServer:
 
 class MediaConvergenceTest(unittest.TestCase):
     def _run_role(self, role: str, extra_vars: dict[str, object], *flags: str) -> subprocess.CompletedProcess[str]:
-        age_keygen = shutil.which("age-keygen")
-        sops_bin = shutil.which("sops")
-        if not age_keygen or not sops_bin:
-            raise RuntimeError("Media convergence tests require age-keygen and sops on PATH")
         with tempfile.TemporaryDirectory(prefix=f"{role}-test-") as raw:
             work = Path(raw)
-            age_key = work / "age.key"
-            subprocess.run([age_keygen, "-o", str(age_key)], check=True, capture_output=True)
-            age_key.chmod(0o600)
-            recipient = subprocess.run([age_keygen, "-y", str(age_key)], check=True, capture_output=True, text=True).stdout.strip()
-            plain = work / "plain-production.json"
-            prod_sops = work / "production.sops.yaml"
-            plain.write_text(json.dumps({
-                "JELLYFIN_API_KEY": JELLYFIN_API_KEY,
-                "JELLYFIN_LDAP_BIND_PASSWORD": LDAP_BIND_PASSWORD,
-                "PROWLARR_API_KEY": PROWLARR_API_KEY,
-            }), encoding="utf-8")
-            try:
-                subprocess.run(
-                    [sops_bin, "--encrypt", "--age", recipient, "--input-type", "json", "--output-type", "yaml", "--output", str(prod_sops), str(plain)],
-                    cwd=work,
-                    check=True,
-                    capture_output=True,
-                )
-            finally:
-                plain.unlink(missing_ok=True)
+            age_key, recipient, sops_bin = make_age_key(work)
+            prod_sops = encrypt_sops(
+                work,
+                sops_bin,
+                recipient,
+                "production",
+                {
+                    "JELLYFIN_API_KEY": JELLYFIN_API_KEY,
+                    "JELLYFIN_LDAP_BIND_PASSWORD": LDAP_BIND_PASSWORD,
+                    "PROWLARR_API_KEY": PROWLARR_API_KEY,
+                },
+                "yaml",
+            )
             play = work / "play.yml"
             play.write_text(
                 f"---\n- hosts: localhost\n  gather_facts: false\n  tasks:\n"
@@ -128,15 +117,7 @@ class MediaConvergenceTest(unittest.TestCase):
                 "sops_authority_sops_binary": sops_bin,
                 **extra_vars,
             }), encoding="utf-8")
-            res = subprocess.run(
-                ["ansible-playbook", "-i", "localhost,", "-c", "local", str(play), "-e", f"@{vars_file}", *flags],
-                cwd=ROOT,
-                env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(work / "ansible"), "ANSIBLE_NOCOLOR": "1"},
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=60,
-            )
+            res = run_local_playbook(ROOT, work, play, extra_args=["-e", f"@{vars_file}", *flags], timeout=60)
             for secret in (JELLYFIN_API_KEY, LDAP_BIND_PASSWORD, PROWLARR_API_KEY):
                 self.assertNotIn(secret, res.stdout + res.stderr)
             return res

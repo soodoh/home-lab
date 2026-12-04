@@ -9,18 +9,16 @@ Type=oneshot
 User={{ borgmatic_backup_proton_user }}
 Group={{ borgmatic_backup_proton_group }}
 UMask=0077
-Environment="RCLONE_CONFIG={{ borgmatic_backup_proton_rclone_config }}"
-Environment="HOME={{ borgmatic_backup_proton_state_dir }}"
-Environment="LC_ALL=C"
-Environment="TZ=UTC"
-ExecStartPre=/bin/sh -ec 'test -f "$1" && test -s "$1" && test -f "$2" && test ! -L "$2" && test -n "$(find "$2" -maxdepth 0 -mmin "-$3" 2>/dev/null)"' -- {{ borgmatic_backup_games_repository_path }}/config {{ borgmatic_backup_last_success_path }} {{ (borgmatic_backup_proton_max_local_age_hours | int) * 60 }}
-ExecStart={{ borgmatic_backup_proton_rclone_bin }} check \
-  {{ borgmatic_backup_games_repository_path }} \
-  {{ borgmatic_backup_proton_remote_root }}/{{ borgmatic_backup_proton_repo_subdir }} \
-  --one-way \
-  --checkers 4 \
-  --retries 5 \
-  --low-level-retries 10
+ExecStart={{ borgmatic_backup_libexec_dir }}/borg-proton-sync \
+  --mode check \
+  --rclone-bin {{ borgmatic_backup_proton_rclone_bin }} \
+  --rclone-config {{ borgmatic_backup_proton_rclone_config }} \
+  --source-repo {{ borgmatic_backup_games_repository_path }} \
+  --last-success-path {{ borgmatic_backup_last_success_path }} \
+  --remote-root {{ borgmatic_backup_proton_remote_root }} \
+  --repo-subdir {{ borgmatic_backup_proton_repo_subdir }} \
+  --max-local-age-hours {{ borgmatic_backup_proton_max_local_age_hours }} \
+  --timeout-seconds 0
 TimeoutStartSec=12h
 KillSignal=SIGINT
 NoNewPrivileges=true

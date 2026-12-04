@@ -16,7 +16,7 @@
           '/usr/bin/env', 'bash', '-ec',
           'lock=$1; flock_bin=$2; timeout=$3; shift 3; test -f "$lock" && test ! -L "$lock" && exec 9<"$lock" && "$flock_bin" --exclusive --timeout "$timeout" 9 && exec "$@"',
           '--',
-          compose_native_host_lock_path,
+          host_primitives_lock_path | default('/var/lib/home-lab/host.lock'),
           compose_native_flock_bin,
           (compose_native_flock_timeout | string),
         ]

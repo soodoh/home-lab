@@ -240,8 +240,40 @@ def run_sync(args: argparse.Namespace) -> None:
     print("borg_proton_sync=ok mode=sync")
 
 
+def run_check(args: argparse.Namespace) -> None:
+    _require_verified_local_repo(
+        args.source_repo,
+        args.last_success_path,
+        args.max_local_age_hours,
+    )
+    env = _rclone_env(args.rclone_config)
+    destination = _remote_target(args.remote_root, args.repo_subdir)
+
+    argv = [
+        str(args.rclone_bin),
+        "check",
+        str(args.source_repo),
+        destination,
+        "--one-way",
+        "--checkers",
+        "4",
+        "--retries",
+        "5",
+        "--low-level-retries",
+        "10",
+    ]
+    _run_rclone(
+        argv,
+        env,
+        timeout=args.timeout_seconds,
+        stall_timeout=0,
+    )
+    print("borg_proton_sync=ok mode=check")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("sync", "check"), default="sync")
     parser.add_argument("--rclone-bin", type=Path, default=Path("/usr/local/bin/rclone"))
     parser.add_argument("--rclone-config", type=Path, default=Path("/var/lib/proton-backup/rclone.conf"))
     parser.add_argument("--source-repo", type=Path, default=Path("/mnt/games/borg/home-lab"))
@@ -261,7 +293,10 @@ def main() -> None:
 
     args = parser.parse_args()
     try:
-        run_sync(args)
+        if args.mode == "check":
+            run_check(args)
+        else:
+            run_sync(args)
     except SyncError as error:
         print(f"borg_proton_sync=failed reason={error}", file=sys.stderr)
         raise SystemExit(1) from None

@@ -31,7 +31,7 @@ ExecStart=/bin/sh -ec '\
   test ! -L "$last_success"; \
   touch -- "$last_success"; \
   chmod 0644 "$last_success"' -- \
-  {{ borgmatic_backup_host_lock_path }} \
+  {{ host_primitives_lock_path | default('/var/lib/home-lab/host.lock') }} \
   {{ borgmatic_backup_flock_bin }} \
   {{ borgmatic_backup_flock_timeout }} \
   {{ borgmatic_backup_bin }} \
@@ -46,6 +46,6 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
-ReadOnlyPaths={{ borgmatic_backup_lock_dir }} /etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
+ReadOnlyPaths={{ (host_primitives_lock_path | default('/var/lib/home-lab/host.lock')) | dirname }} /etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
 # SQLite WAL databases need writable -shm sidecars during online .dump.
 ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /srv/home-lab-state /run/docker.sock

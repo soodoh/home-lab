@@ -1,3 +1,5 @@
 ---
 tailscale_deploy_access_user: ansible-deploy
 tailscale_deploy_access_sudoers_path: /etc/sudoers.d/ansible-deploy
+home_lab_controller_root: "{{ playbook_dir }}/../.."
+host_primitives_lock_path: /var/lib/home-lab/host.lock

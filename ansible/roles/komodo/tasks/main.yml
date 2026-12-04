@@ -19,8 +19,6 @@
   ansible.builtin.include_role:
     name: host_primitives
     tasks_from: host-lock
-  vars:
-    host_primitives_lock_path: "{{ komodo_host_lock_path }}"
 
 - name: Provision durable internal Komodo secrets without replacing their contents
   vars:
@@ -63,11 +61,7 @@
         name: sops_authority
         tasks_from: load
       vars:
-        sops_authority_controller_root: "{{ komodo_controller_root }}"
         sops_authority_names: [authentik]
-        sops_authority_sops_binary: "{{ komodo_sops_binary }}"
-        sops_authority_age_keyfile: "{{ komodo_sops_age_keyfile }}"
-        sops_authority_authentik_file: "{{ komodo_authentik_sops_file }}"
 
     - name: Require a configured komodo OIDC client_secret in client-secrets.sops.json
       ansible.builtin.assert:
@@ -90,7 +84,7 @@
 
 - name: Install Komodo Compose stack and declarative Resource Sync file
   ansible.builtin.copy:
-    src: "{{ komodo_controller_root }}/komodo/{{ item }}"
+    src: "{{ home_lab_controller_root | default(playbook_dir ~ '/../..') }}/komodo/{{ item }}"
     dest: "{{ komodo_deploy_dir }}/{{ item }}"
     owner: root
     group: root

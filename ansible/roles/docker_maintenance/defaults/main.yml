@@ -3,4 +3,3 @@ docker_maintenance_prune_service: home-lab-docker-image-prune.service
 docker_maintenance_prune_timer: home-lab-docker-image-prune.timer
 docker_maintenance_prune_calendar: Sun *-*-* 04:00:00
 docker_maintenance_prune_randomized_delay: 30m
-docker_maintenance_host_lock_path: /var/lib/home-lab/host.lock

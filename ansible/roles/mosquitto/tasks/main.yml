@@ -7,10 +7,7 @@
     name: sops_authority
     tasks_from: load
   vars:
-    sops_authority_controller_root: "{{ mosquitto_controller_root }}"
     sops_authority_names: [production]
-    sops_authority_age_keyfile: "{{ mosquitto_sops_age_keyfile }}"
-    sops_authority_production_file: "{{ mosquitto_production_sops_file }}"
 
 - name: Build desired Mosquitto authenticated user map
   ansible.builtin.set_fact:

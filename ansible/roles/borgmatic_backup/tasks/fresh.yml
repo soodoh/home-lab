@@ -15,7 +15,7 @@
         touch -- "$last_success";
         chmod 0644 "$last_success"
       - --
-      - "{{ borgmatic_backup_host_lock_path }}"
+      - "{{ host_primitives_lock_path | default('/var/lib/home-lab/host.lock') }}"
       - "{{ borgmatic_backup_flock_bin }}"
       - "{{ borgmatic_backup_flock_timeout | string }}"
       - "{{ borgmatic_backup_bin }}"

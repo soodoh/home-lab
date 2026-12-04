@@ -1,70 +1,76 @@
 ---
-# Preflight BookOrbit credentials and scoped write capability.
+# Preflight BookOrbit credentials and scoped write capability once per play.
 # sops_authority caches loaded authorities in sops_authority_data automatically.
-- name: Load shared production and download-client credential authorities
-  ansible.builtin.include_role:
-    name: sops_authority
-    tasks_from: load
-  vars:
-    sops_authority_controller_root: "{{ bookorbit_controller_root }}"
-    sops_authority_names: [production, download_clients]
-    sops_authority_age_keyfile: "{{ bookorbit_sops_age_keyfile }}"
+- name: Run BookOrbit API preflight once per play
+  when: not (bookorbit_preflight_verified | default(false) | bool)
+  block:
+    - name: Load shared production and download-client credential authorities
+      ansible.builtin.include_role:
+        name: sops_authority
+        tasks_from: load
+      vars:
+        sops_authority_names: [production, download_clients]
 
-- name: Require an App settings API key before activation or rotation
-  ansible.builtin.assert:
-    that: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
-    fail_msg: Add BOOKORBIT_CONVERGENCE_API_KEY to production SOPS before publishing BookOrbit acquisition.
-  no_log: true
+    - name: Require an App settings API key before activation or rotation
+      ansible.builtin.assert:
+        that: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
+        fail_msg: Add BOOKORBIT_CONVERGENCE_API_KEY to production SOPS before publishing BookOrbit acquisition.
+      no_log: true
 
-- name: Require the reviewed BookOrbit API and credential inputs
-  ansible.builtin.assert:
-    that:
-      - sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is match('^bok_[A-Za-z0-9]+$')
-      - sops_authority_data.production.BOOKORBIT_REQUEST_ENCRYPTION_KEY is match('^[0-9a-f]{64}$')
-      - sops_authority_data.production.PROWLARR_API_KEY | length >= 32
-      - sops_authority_data.download_clients.qbittorrent_username | length > 0
-      - sops_authority_data.download_clients.qbittorrent_password | length >= 32
-  no_log: true
+    - name: Require the reviewed BookOrbit API and credential inputs
+      ansible.builtin.assert:
+        that:
+          - sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is match('^bok_[A-Za-z0-9]+$')
+          - sops_authority_data.production.BOOKORBIT_REQUEST_ENCRYPTION_KEY is match('^[0-9a-f]{64}$')
+          - sops_authority_data.production.PROWLARR_API_KEY | length >= 32
+          - sops_authority_data.download_clients.qbittorrent_username | length > 0
+          - sops_authority_data.download_clients.qbittorrent_password | length >= 32
+      no_log: true
 
-- name: Observe the native BookOrbit identity without accepting redirects
-  ansible.builtin.uri:
-    url: "{{ bookorbit_api_url }}/auth/me"
-    headers:
-      X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
-    follow_redirects: none
-    use_netrc: false
-    use_proxy: false
-    return_content: true
-  delegate_to: localhost
-  become: false
-  register: bookorbit_identity
-  changed_when: false
-  check_mode: false
-  no_log: true
+    - name: Observe the native BookOrbit identity without accepting redirects
+      ansible.builtin.uri:
+        url: "{{ bookorbit_api_url }}/auth/me"
+        headers:
+          X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
+        follow_redirects: none
+        use_netrc: false
+        use_proxy: false
+        return_content: true
+      delegate_to: localhost
+      become: false
+      register: bookorbit_identity
+      changed_when: false
+      check_mode: false
+      no_log: true
 
-- name: Require scoped app-settings API authentication
-  ansible.builtin.assert:
-    that:
-      - bookorbit_identity.json.authenticationMethod == 'api_key'
-      - not bookorbit_identity.json.isSuperuser
-      - bookorbit_identity.json.permissions | sort == ['manage_app_settings']
-    fail_msg: BookOrbit convergence needs a non-superuser API key scoped to App settings.
-  no_log: true
+    - name: Require scoped app-settings API authentication
+      ansible.builtin.assert:
+        that:
+          - bookorbit_identity.json.authenticationMethod == 'api_key'
+          - not bookorbit_identity.json.isSuperuser
+          - bookorbit_identity.json.permissions | sort == ['manage_app_settings']
+        fail_msg: BookOrbit convergence needs a non-superuser API key scoped to App settings.
+      no_log: true
 
-- name: Require a write-capable key with a side-effect-free DTO validation failure
-  ansible.builtin.uri:
-    url: "{{ bookorbit_api_url }}/admin/download-clients/validate"
-    method: POST
-    body_format: json
-    body: {}
-    status_code: 400
-    headers:
-      X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
-    follow_redirects: none
-    use_netrc: false
-    use_proxy: false
-  delegate_to: localhost
-  become: false
-  changed_when: false
-  check_mode: false
-  no_log: true
+    - name: Require a write-capable key with a side-effect-free DTO validation failure
+      ansible.builtin.uri:
+        url: "{{ bookorbit_api_url }}/admin/download-clients/validate"
+        method: POST
+        body_format: json
+        body: {}
+        status_code: 400
+        headers:
+          X-Api-Key: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY }}"
+        follow_redirects: none
+        use_netrc: false
+        use_proxy: false
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Mark BookOrbit API preflight complete for this play
+      ansible.builtin.set_fact:
+        bookorbit_preflight_verified: true
+        cacheable: false

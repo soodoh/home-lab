@@ -17,12 +17,35 @@ deny contains sprintf("traefik: docker provider must remain disabled in %s", [pa
 	"docker" in object.keys(object.get(files[path], "providers", {}))
 }
 
+reserved_private_subdomains := {"ts-control"}
+
+tailnet_ui_private_subdomains := {sub |
+	"services/data/traefik-tailnet/routes.yml" in object.keys(files)
+	routers := object.get(object.get(files["services/data/traefik-tailnet/routes.yml"], "http", {}), "routers", {})
+	some router_name, route in routers
+	not endswith(router_name, "-api")
+	matches := regex.find_all_string_submatch_n("Host\\(`([a-z0-9-]+)\\.ts\\.diloreto\\.com`\\)", object.get(route, "rule", ""), -1)
+	some m in matches
+	sub := m[1]
+}
+
+forbidden_public_private_subdomains := reserved_private_subdomains | tailnet_ui_private_subdomains
+
+forbidden_public_host_rule(rule) if {
+	regex.match(`ts\.diloreto\.com`, rule)
+}
+
+forbidden_public_host_rule(rule) if {
+	some sub in forbidden_public_private_subdomains
+	regex.match(sprintf(`(^|[^a-z0-9-])%s\.diloreto\.com`, [sub]), rule)
+}
+
 # Private/tailnet hosts must never appear in public Traefik routes.
 deny contains sprintf("traefik-public: forbidden private host in router %s", [name]) if {
 	"services/data/traefik/routes.yml" in object.keys(files)
 	routers := object.get(object.get(files["services/data/traefik/routes.yml"], "http", {}), "routers", {})
 	some name, route in routers
-	regex.match(`(omada|proxmox|zwave|ts-control|sonarr-4k|prowlarr|qb|radarr|sonarr)\.diloreto\.com|ts\.diloreto\.com`, object.get(route, "rule", ""))
+	forbidden_public_host_rule(object.get(route, "rule", ""))
 }
 
 deny contains "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale IPv4" if {

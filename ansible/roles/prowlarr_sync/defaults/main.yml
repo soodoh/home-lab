@@ -1,3 +1,2 @@
 ---
-prowlarr_sync_controller_root: "{{ playbook_dir }}/../.."
 prowlarr_sync_url: https://prowlarr.ts.diloreto.com
