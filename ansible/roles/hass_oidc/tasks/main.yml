@@ -18,7 +18,6 @@
         name: sops_authority
         tasks_from: load
       vars:
-        sops_authority_controller_root: "{{ hass_oidc_controller_root }}"
         sops_authority_names: [authentik]
 
     - name: Require a single-line Home Assistant OIDC secret

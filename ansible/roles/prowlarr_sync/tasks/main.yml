@@ -12,7 +12,6 @@
         name: sops_authority
         tasks_from: load
       vars:
-        sops_authority_controller_root: "{{ prowlarr_sync_controller_root }}"
         sops_authority_names: [production]
 
     - name: Require Prowlarr API key in production SOPS

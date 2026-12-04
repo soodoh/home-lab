@@ -47,15 +47,35 @@ test_traefik_docker_sock_volume_refused if {
 }
 
 test_traefik_public_refuses_private_hosts if {
+	tailnet_routes := {
+		"path": "services/data/traefik-tailnet/routes.yml",
+		"contents": {"http": {"routers": {
+			"prowlarr": {"rule": "Host(`prowlarr.ts.diloreto.com`)"},
+			"llm": {"rule": "Host(`llm.ts.diloreto.com`)"},
+			"uchiyomi-x": {"rule": "Host(`x.ts.diloreto.com`)"},
+			"seerr-api": {"rule": "Host(`seerr.ts.diloreto.com`) && PathPrefix(`/api/v1/`)"},
+		}}},
+	}
 	routes := {
 		"path": "services/data/traefik/routes.yml",
 		"contents": {"http": {"routers": {
 			"leak": {"rule": "Host(`omada.ts.diloreto.com`)"},
 			"arr-leak": {"rule": "Host(`prowlarr.diloreto.com`)"},
+			"llm-leak": {"rule": "Host(`llm.diloreto.com`)"},
+			"short-leak": {"rule": "Host(`x.diloreto.com`)"},
+			"control-leak": {"rule": "Host(`ts-control.diloreto.com`)"},
+			"seerr-public": {"rule": "Host(`seerr.diloreto.com`)"},
+			"matrix-public": {"rule": "Host(`matrix.diloreto.com`)"},
 		}}},
 	}
-	"traefik-public: forbidden private host in router leak" in main.deny with input as [routes]
-	"traefik-public: forbidden private host in router arr-leak" in main.deny with input as [routes]
+	denials := main.deny with input as [tailnet_routes, routes]
+	"traefik-public: forbidden private host in router leak" in denials
+	"traefik-public: forbidden private host in router arr-leak" in denials
+	"traefik-public: forbidden private host in router llm-leak" in denials
+	"traefik-public: forbidden private host in router short-leak" in denials
+	"traefik-public: forbidden private host in router control-leak" in denials
+	not "traefik-public: forbidden private host in router seerr-public" in denials
+	not "traefik-public: forbidden private host in router matrix-public" in denials
 }
 
 test_aws_credential_env_vars_refused if {

@@ -26,10 +26,7 @@
         name: sops_authority
         tasks_from: load
       vars:
-        sops_authority_controller_root: "{{ bookorbit_controller_root }}"
         sops_authority_names: [authentik]
-        sops_authority_age_keyfile: "{{ bookorbit_sops_age_keyfile }}"
-        sops_authority_authentik_file: "{{ bookorbit_authentik_sops_file }}"
 
     - name: Require a valid BookOrbit OIDC client secret
       ansible.builtin.assert:

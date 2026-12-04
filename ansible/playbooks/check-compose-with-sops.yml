@@ -6,7 +6,7 @@
   gather_subset: ["!all", user_id]
   become: false
   vars:
-    check_compose_controller_root: "{{ playbook_dir }}/../.."
+    home_lab_controller_root: "{{ playbook_dir }}/../.."
   tasks:
     - name: Create a private workspace for temporary Compose interpolation inputs
       ansible.builtin.tempfile:
@@ -25,7 +25,6 @@
             name: compose_native
             tasks_from: credentials
           vars:
-            compose_native_controller_root: "{{ check_compose_controller_root }}"
             compose_native_credentials_env_only: true
             compose_native_runtime_env_path: "{{ check_compose_work.path }}/production.env"
             compose_native_runtime_env_owner: "{{ ansible_facts['user_uid'] | string }}"
@@ -50,7 +49,7 @@
                   'config', '--quiet',
                 ]
               }}
-            chdir: "{{ check_compose_controller_root }}"
+            chdir: "{{ home_lab_controller_root }}"
           changed_when: false
           no_log: true
 

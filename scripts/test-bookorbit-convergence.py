@@ -30,8 +30,10 @@ class BookOrbitApi(http.server.BaseHTTPRequestHandler):
         method = self.command
         parts = self.path.removeprefix('/api/v1/').split('/')
         if parts == ['auth', 'me']:
+            self.server.preflight_calls.append('auth/me')
             return self.reply(200, {'authenticationMethod': 'api_key', 'isSuperuser': False, 'permissions': ['manage_app_settings']})
         if parts == ['admin', 'download-clients', 'validate']:
+            self.server.preflight_calls.append('validate')
             return self.reply(403 if self.server.read_only else 400)
         if parts[:3] == ['app-settings', 'oidc', 'providers'] and len(parts) >= 4:
             slug = parts[3]
@@ -113,6 +115,7 @@ class Convergence(unittest.TestCase):
             },
         }
         server.writes = []
+        server.preflight_calls = []
         server.current = {name: name * 8 for name in ('prowlarr', 'qbittorrent')}
         server.oidc_secret = 'oidc-fixture-secret-' + 'a' * 20
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -174,8 +177,6 @@ class Convergence(unittest.TestCase):
         variables = self.work / 'vars.json'
         variables.write_text(json.dumps({
             'bookorbit_api_url': f'http://127.0.0.1:{self.server.server_port}/api/v1',
-            'bookorbit_sops_age_keyfile': str(self.age_key),
-            'bookorbit_authentik_sops_file': str(oidc_sops),
             'sops_authority_production_file': str(prod_sops),
             'sops_authority_download_clients_file': str(dc_sops),
             'sops_authority_authentik_file': str(oidc_sops),
@@ -227,6 +228,20 @@ class Convergence(unittest.TestCase):
         self.server.read_only = True
         self.run_playbook(succeeds=False)
         self.assertFalse(self.server.writes)
+
+    def test_preflight_sentinel_runs_once_per_play(self):
+        self.play.write_text('''---
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: bookorbit
+        tasks_from: preflight
+    - ansible.builtin.include_role:
+        name: bookorbit
+''')
+        self.run_playbook('--check')
+        self.assertEqual(self.server.preflight_calls, ['auth/me', 'validate'])
 
 
 if __name__ == '__main__':

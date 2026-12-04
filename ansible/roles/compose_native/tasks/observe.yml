@@ -73,6 +73,12 @@
     fail_msg: Declared and running Compose services differ.
   no_log: true
 
+- name: Publish observed Compose services as a play fact
+  ansible.builtin.set_fact:
+    compose_native_observed_services: "{{ compose_native_declared_services.stdout_lines }}"
+    cacheable: false
+  no_log: true
+
 - name: Check required container health
   ansible.builtin.command:
     argv:

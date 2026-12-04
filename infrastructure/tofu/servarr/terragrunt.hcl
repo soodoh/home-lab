@@ -1,11 +1,14 @@
-# Decrypts SOPS inputs in memory via Terragrunt when SOPS_AGE_KEY_FILE is set,
-# passing TF_VAR_* directly to OpenTofu without writing plaintext tfvars files.
+# Decrypts SOPS inputs in memory via Terragrunt when SOPS_AGE_KEY_FILE is set
+# on commands that evaluate inputs (plan, refresh, import, render), without
+# writing plaintext tfvars files or injecting decrypted secrets into TF_VAR_*
+# during apply, init, validate, show, output, or state commands.
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 locals {
-  sops_enabled = get_env("SOPS_AGE_KEY_FILE", "") != ""
+  sops_enabled = get_env("SOPS_AGE_KEY_FILE", "") != "" && contains(include.root.locals.sops_commands, get_terraform_command())
   secrets_dir  = abspath("${get_terragrunt_dir()}/../../../secrets")
   production   = local.sops_enabled ? yamldecode(sops_decrypt_file("${local.secrets_dir}/production.sops.yaml")) : {}
   clients      = local.sops_enabled ? yamldecode(sops_decrypt_file("${local.secrets_dir}/download-clients.sops.yaml")) : {}

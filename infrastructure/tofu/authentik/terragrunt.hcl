@@ -3,15 +3,15 @@
 # without writing plaintext JSON files to disk or injecting decrypted secrets
 # into TF_VAR_* during apply, init, validate, show, output, or state commands.
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 locals {
   sops_key_file     = get_env("SOPS_AGE_KEY_FILE", "")
   authentik_token   = get_env("AUTHENTIK_TOKEN", "")
-  sops_commands     = ["plan", "refresh", "import", "render"]
   provider_commands = ["plan", "apply", "refresh", "import", "render"]
-  sops_enabled      = local.sops_key_file != "" && contains(local.sops_commands, get_terraform_command())
+  sops_enabled      = local.sops_key_file != "" && contains(include.root.locals.sops_commands, get_terraform_command())
   token_enabled     = local.authentik_token != "" && contains(local.provider_commands, get_terraform_command())
 }
 

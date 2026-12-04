@@ -11,6 +11,10 @@ locals {
     "proxmox-access"   = "PROXMOX_ACCESS_BACKEND_BUCKET"
   }
 
+  # SOPS inputs decrypt only on commands that evaluate OpenTofu variables,
+  # never during apply, init, validate, show, output, or state commands.
+  sops_commands = ["plan", "refresh", "import", "render"]
+
   backend_bucket_env = lookup(local.owner_bucket_envs, local.root_name, "TF_BACKEND_BUCKET")
   backend_bucket     = get_env(local.backend_bucket_env, "")
   plan_file          = get_env("HOME_LAB_PLAN_FILE", "")
