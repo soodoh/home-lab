@@ -277,7 +277,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.1
+          version: 2026.12.2
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
