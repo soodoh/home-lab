@@ -23,6 +23,11 @@ services:
       - /opt/couchdb/etc/local.d:uid=5984,gid=5984,mode=0755
     mem_limit: 1g
     pids_limit: 256
+    # Bound RLIMIT_NOFILE so Erlang BEAM does not pre-allocate >1 GiB for 1B-fd Docker defaults.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     # Loopback-only admin access for Ansible user/database convergence;
     # public Traefik blocks Fauxton and cluster-admin endpoints.
     ports:
