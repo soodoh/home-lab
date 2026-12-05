@@ -28,10 +28,6 @@ services:
       nofile:
         soft: 65536
         hard: 65536
-    # Loopback-only admin access for Ansible user/database convergence;
-    # public Traefik blocks Fauxton and cluster-admin endpoints.
-    ports:
-      - 127.0.0.1:5984:5984
     environment:
       TZ: $TZ
       HOME: /tmp

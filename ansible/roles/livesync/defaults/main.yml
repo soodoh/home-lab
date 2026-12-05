@@ -1,5 +1,5 @@
 ---
-livesync_couchdb_url: http://127.0.0.1:5984
+livesync_container_name: livesync
 livesync_admin_user: admin
 livesync_users:
   - username: paul
