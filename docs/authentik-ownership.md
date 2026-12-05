@@ -27,6 +27,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Karaoke Users | family | Karaoke Eternal |
 | Books Users | personal | BookOrbit |
 | Hermes Users | personal | Hermes |
+| Nextcloud Users | personal | Nextcloud |
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
@@ -64,10 +65,15 @@ redacted-member-3 accesses them through his media membership. Direct-user except
 retained alongside the entitlement groups: they would bypass membership removal.
 GOST keeps its separate exact service-account binding.
 
-Nextcloud is not an Authentik application in this root. Its existing redacted-member-3/redacted-member-4
-native accounts and data remain independently owned; no unused Nextcloud access
-group claims to enforce login. OIDC integration is a separate reviewed change that
-must preserve user IDs, data ownership and independent recovery.
+Nextcloud has its own confidential authorization-code OIDC client and supplied
+RSA signer (`nextcloud-oidc.pem`), with backchannel logout and strict
+authorization/post-logout redirect URIs. Its only access binding is
+`Nextcloud Users` (`personal`: redacted-member-3 and redacted-member-4); Nextcloud maps
+`preferred_username` with `unique-uid=0` and `group-provisioning=0` so existing
+user IDs, data ownership, and redacted-member-3's local Nextcloud `admin` group remain
+preserved while Authentik and Nextcloud's group-whitelist login gate restrict
+access to `Nextcloud Users`. Independent recovery remains available via `occ`
+over Tailscale SSH.
 Every username must resolve to a distinct user. Managed application groups carry
 no Authentik RBAC roles; administrator/break-glass memberships remain independently
 administered. Group updates send a complete membership list:
@@ -116,8 +122,9 @@ outside this root; a change to their recipient policy requires separate approval
 ## Signing material
 
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `hermes-oidc.pem`,
-`komodo-oidc.pem`, `uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and
-`vaultwarden-oidc.pem`) are public certificate material
+`komodo-oidc.pem`, `nextcloud-oidc.pem`, `uchiyomi-oidc.pem`,
+`uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate
+material
 whose private keys are authoritative in the separately encrypted
 `signing-keys.sops.json`, decrypted in memory by Terragrunt's native
 `sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key

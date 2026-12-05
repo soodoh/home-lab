@@ -1,0 +1,25 @@
+---
+nextcloud_oidc_docker_bin: /usr/bin/docker
+nextcloud_oidc_container: nextcloud
+nextcloud_oidc_occ_path: /var/www/html/occ
+nextcloud_oidc_host_secret_file: /etc/docker-compose/credentials/nextcloud-oidc-client-secret
+nextcloud_oidc_container_secret_file: /run/secrets/nextcloud_oidc_client_secret
+nextcloud_oidc_provider_identifier: authentik
+nextcloud_oidc_client_id: nextcloud
+nextcloud_oidc_discovery_uri: https://auth.diloreto.com/application/o/nextcloud/.well-known/openid-configuration
+nextcloud_oidc_post_logout_uri: https://nextcloud.diloreto.com
+nextcloud_oidc_scope: openid email profile
+nextcloud_oidc_mapping_uid: preferred_username
+nextcloud_oidc_mapping_display_name: name
+nextcloud_oidc_mapping_email: email
+nextcloud_oidc_mapping_groups: groups
+nextcloud_oidc_unique_uid: "0"
+nextcloud_oidc_group_provisioning: "0"
+nextcloud_oidc_group_whitelist_regex: "/^Nextcloud Users$/"
+nextcloud_oidc_restrict_login_to_whitelist: "1"
+nextcloud_oidc_auto_provision: true
+# Phase 1 cutover: keep soft_auto_provision=true and allow_multiple_user_backends="1"
+# until existing redacted-member-3 and redacted-member-4 accounts are migrated from oc_users to oc_user_oidc.
+nextcloud_oidc_soft_auto_provision: true
+nextcloud_oidc_allow_multiple_user_backends: "1"
+nextcloud_oidc_verify_discovery_url: true

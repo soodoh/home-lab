@@ -1,5 +1,18 @@
 {
   "applicationPolicyBindings": {
+    "f6c38512-b5d8-4d90-b089-debc8f4ca99b": {
+      "application_slug": "nextcloud",
+      "enabled": true,
+      "failure_result": false,
+      "group": null,
+      "group_ref": "nextcloud-users",
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null
+    },
     "da4e5ce1-840b-46a2-b643-97c17ba1c9c5": {
       "application_slug": "hermes",
       "enabled": true,
@@ -297,6 +310,23 @@
       "provider_id": "hermes",
       "provider_type": "oauth2",
       "slug": "hermes",
+      "uuid": null
+    },
+    "nextcloud": {
+      "backchannel_provider_ids": [],
+      "group": "Other",
+      "import_existing": false,
+      "meta_description": "Personal cloud files, calendar, and contacts",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://nextcloud.diloreto.com/",
+      "meta_publisher": "",
+      "name": "Nextcloud",
+      "open_in_new_tab": false,
+      "policy_engine_mode": "any",
+      "provider_id": "nextcloud",
+      "provider_type": "oauth2",
+      "slug": "nextcloud",
       "uuid": null
     },
     "komodo": {
@@ -863,6 +893,49 @@
     }
   },
   "oauthProviders": {
+    "nextcloud": {
+      "pk": null,
+      "name": "Nextcloud OIDC",
+      "authentication_flow": null,
+      "authorization_flow": "0277d983-7cb2-470c-98fd-45e3fa80f5cb",
+      "invalidation_flow": "fc7a2b42-79d4-4cb7-98f7-6d82dd34f227",
+      "client_id": "nextcloud",
+      "client_type": "confidential",
+      "allowed_redirect_uris": [
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "authorization",
+          "url": "https://nextcloud.diloreto.com/apps/user_oidc/code"
+        },
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "logout",
+          "url": "https://nextcloud.diloreto.com"
+        }
+      ],
+      "access_code_validity": "minutes=1",
+      "access_token_validity": "minutes=5",
+      "refresh_token_validity": "days=30",
+      "refresh_token_threshold": "seconds=0",
+      "include_claims_in_id_token": true,
+      "issuer_mode": "per_provider",
+      "sub_mode": "user_uuid",
+      "property_mappings": [
+        "36d7d782-9fa4-453a-8a65-d379d2f3ff73",
+        "e72b12d8-ef3e-4b73-b172-0df830d666d7",
+        "f371dd37-1069-4154-823e-01efd372eb06"
+      ],
+      "signing_key": null,
+      "signing_certificate_ref": "nextcloud-oidc",
+      "encryption_key": null,
+      "grant_types": [
+        "authorization_code"
+      ],
+      "logout_method": "backchannel",
+      "logout_uri": "https://nextcloud.diloreto.com/apps/user_oidc/backchannel-logout/authentik",
+      "jwt_federation_sources": [],
+      "jwt_federation_providers": []
+    },
     "hermes": {
       "pk": null,
       "name": "Hermes OIDC",
@@ -1666,6 +1739,15 @@
     }
   },
   "groups": {
+    "nextcloud-users": {
+      "attributes": {},
+      "is_superuser": false,
+      "membership_set": "personal",
+      "name": "Nextcloud Users",
+      "parents": [],
+      "pk": null,
+      "roles": []
+    },
     "hermes-users": {
       "attributes": {},
       "is_superuser": false,
@@ -1903,6 +1985,11 @@
     }
   },
   "signingCertificates": {
+    "nextcloud-oidc": {
+      "certificate_file": "nextcloud-oidc.pem",
+      "name": "Nextcloud OIDC",
+      "pk": null
+    },
     "hermes-oidc": {
       "certificate_file": "hermes-oidc.pem",
       "name": "Hermes OIDC",

@@ -85,6 +85,11 @@
             name: bookorbit
           tags: [bookorbit, never]
 
+        - name: Converge Nextcloud Authentik OIDC provider when targeted via tag
+          ansible.builtin.import_role:
+            name: nextcloud_oidc
+          tags: [nextcloud-oidc, never]
+
         - name: Converge standalone Komodo deployment stack when targeted via tag
           ansible.builtin.import_role:
             name: komodo
