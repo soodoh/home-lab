@@ -21,7 +21,6 @@
   "wireless_networks": {
     "66046c370466c95359e985b7": {
       "wlan_group_id": "66046c370466c95359e985b1",
-      "name": "Redacted Wi-Fi",
       "band": 3,
       "security": 3,
       "broadcast": true,
@@ -40,7 +39,6 @@
     }
   },
   "gateway": {
-    "mac": "02:00:00:00:00:01",
     "hw_offload_enable": true,
     "lldp_enable": false
   },
@@ -120,48 +118,6 @@
       "wan_port_ids": [
         "1_d5e6238e8a1e48179e527468719ebffc"
       ]
-    }
-  },
-  "reservations": {
-    "02:00:00:00:00:02": {
-      "enable": true,
-      "ip": "192.0.2.1",
-      "name": "Prusa Core One+"
-    },
-    "02:00:00:00:00:03": {
-      "enable": true,
-      "ip": "192.0.2.2",
-      "name": "Redacted camera 2"
-    },
-    "02:00:00:00:00:04": {
-      "enable": true,
-      "ip": "192.0.2.3",
-      "name": "02:00:00:00:00:04"
-    },
-    "02:00:00:00:00:05": {
-      "enable": true,
-      "ip": "192.0.2.4",
-      "name": "Redacted camera 4"
-    },
-    "02:00:00:00:00:06": {
-      "enable": true,
-      "ip": "192.0.2.5",
-      "name": "Redacted camera 5"
-    },
-    "02:00:00:00:00:07": {
-      "enable": true,
-      "ip": "192.0.2.6",
-      "name": "02:00:00:00:00:07"
-    },
-    "02:00:00:00:00:08": {
-      "enable": true,
-      "ip": "192.0.2.7",
-      "name": "Redacted camera 7"
-    },
-    "02:00:00:00:00:09": {
-      "enable": true,
-      "ip": "192.0.2.8",
-      "name": "Redacted camera 8"
     }
   }
 }

@@ -15,9 +15,9 @@ remote-backed plan.
 
 ## Directory and onboarding
 
-Application-access membership is Git-owned. `membershipSets` defines the shared
-`family`, `personal`, `uchiyomi` and `operators` username lists once; each `groups.*.membership_set`
-selects one list. Native provider data sources resolve independently owned users;
+Application-access membership is Git-owned. The age-encrypted `identities.sops.json`
+contains the `family`, `personal`, `uchiyomi` and `operators` username lists and
+the exact-user targets. Each `groups.*.membership_set` selects one of those lists. Native provider data sources resolve independently owned users;
 the root never creates or changes those accounts, their passwords or their
 personal authenticators. These are flat groups with no parents or superuser status.
 
@@ -31,7 +31,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
-| App Operators | operators (redacted-member-3 only) | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, Sonarr, Vaultwarden, Z-Wave |
+| App Operators | operators | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, Sonarr, Vaultwarden, Z-Wave |
 
 BookOrbit has its own confidential authorization-code client and supplied RSA
 signer. Its only access binding is `Books Users`; it does not inherit the
@@ -42,14 +42,13 @@ operator group or assign BookOrbit roles from token claims. Keep the stable
 Hermes has its own confidential authorization-code + refresh-token client and
 supplied RSA signer (`hermes-oidc.pem`), with `offline_access` enabled so
 Hermex on iOS can refresh bearer sessions via Hermes's `/auth/native/*` PKCE
-broker. Its only access binding is `Hermes Users` (`personal`: redacted-member-3 and
-redacted-member-4); allow only the exact callback `https://hermes.diloreto.com/auth/callback`.
+broker. Its only access binding is `Hermes Users` (`personal`); allow only
+the exact callback `https://hermes.diloreto.com/auth/callback`.
 Uchiyomi has a separate create-only OIDC application, client and signer in the
-same authorities. `Uchiyomi Users` admits redacted-member-3, Redacted member 1 and Redacted member 2; Uchiyomi
-reads `App Operators` (redacted-member-3 only) from the signed `profile` claim for its own
-admin role. Uchiyomi X has a separate OIDC client and signer, and a single
-standalone binding to the independently owned `redacted-member-3` user. `App Operators`
-maps redacted-member-3's in-app admin role, not access; neither another operator nor an
+same authorities. `Uchiyomi Users` controls login, and the signed `App Operators`
+group claim maps the in-app admin role. Uchiyomi X has a separate OIDC client
+and signer and a single exact-user login binding. Its `App Operators` claim
+maps the in-app admin role, not access; neither another operator nor an
 Authentik administrator gains access by group membership. These grants do not
 alter Authentik administrator membership.
 Removing any managed application/provider requires explicit reviewed destroy
@@ -60,17 +59,17 @@ except when Uchiyomi maps its signed OIDC group claim to its native admin role.
 `authentik Admins` and its independently administered membership grant Authentik
 administration only; application bindings do not reference that group. Shared
 applications combine their specific access group and `App Operators` using `any`
-(OR). Jellyfin and Seerr retain the media group rather than an operator binding;
-redacted-member-3 accesses them through his media membership. Direct-user exceptions are not
-retained alongside the entitlement groups: they would bypass membership removal.
+(OR). Jellyfin and Seerr retain the media group rather than an operator binding.
+Direct-user exceptions are not retained alongside entitlement groups: they
+would bypass membership removal.
 GOST keeps its separate exact service-account binding.
 
 Nextcloud has its own confidential authorization-code OIDC client and supplied
 RSA signer (`nextcloud-oidc.pem`), with backchannel logout and strict
 authorization/post-logout redirect URIs. Its only access binding is
-`Nextcloud Users` (`personal`: redacted-member-3 and redacted-member-4); Nextcloud maps
-`preferred_username` with `unique-uid=0` and `group-provisioning=0` so existing
-user IDs, data ownership, and redacted-member-3's local Nextcloud `admin` group remain
+`Nextcloud Users` (`personal`); Nextcloud maps `preferred_username` with
+`unique-uid=0` and `group-provisioning=0` so existing user IDs, data ownership,
+and the designated operator's local Nextcloud `admin` membership remain
 preserved while Authentik and Nextcloud's group-whitelist login gate restrict
 access to `Nextcloud Users`. Independent recovery remains available via `occ`
 over Tailscale SSH.
@@ -78,7 +77,7 @@ over Tailscale SSH.
 OpenFit has its own confidential authorization-code OIDC client and supplied
 RSA signer (`openfit-oidc.pem`), allowing only the exact Better Auth callback
 `https://openfit.diloreto.com/api/auth/callback/authentik`. Its only access
-binding is `App Operators` (`operators`: redacted-member-3 only). OpenFit runs with
+binding is `App Operators` (`operators`). OpenFit runs with
 `DISABLE_REGISTRATION=true`, `DISABLE_EMAIL_PASSWORD_REGISTRATION=true`,
 `OIDC_1_ALLOW_ACCOUNT_CREATION=false`, no `ADMIN_USER`/`ADMIN_PASSWORD` local
 seeding, and a Traefik `openfit-deny-local-auth` rule blocking local email

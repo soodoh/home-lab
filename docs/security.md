@@ -30,7 +30,11 @@ private temporary output when the current run ends.
 
 ## Secrets
 
-`secrets/production.sops.yaml` is the structured encrypted application source.
+`secrets/production.sops.yaml` is the structured encrypted application source. The repo's production
+Nextcloud sender local part is encrypted there. Separate encrypted inventories
+for LiveSync, Omada, tailnet and Authentik keep personal values
+out of current source; plans, state, backups and the services still need
+protection. CI uses synthetic identities and has no production age key.
 Omada SMTP settings and administrator account alert recipients are configured
 directly in the Omada controller UI and persisted in Omada's backed-up MongoDB.
 Authentik OAuth client secrets are instead authoritative in
@@ -125,7 +129,7 @@ credential permits attempts to reach any destination reachable from the Docker
 host's `egress` network, including public Internet destinations and private
 routes such as Omada, Proxmox, Z-Wave and Uchiyomi X. Omada and Proxmox use
 native logins; Z-Wave retains its Authentik group binding, and Uchiyomi X
-admits only `redacted-member-3` through its own OIDC client.
+admits only the exact user from encrypted inventory through its own OIDC client.
 The relay handshake does not authenticate a backend. Tailscale evaluates
 relay egress as the Docker-host node, not the work Mac. GOST cannot filter paths inside HTTPS tunnels. Treat loss of the proxy credential as loss
 of this network boundary and revoke it as described below.

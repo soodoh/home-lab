@@ -113,7 +113,7 @@ CI's candidate lane installs the pinned Node/Bun runtimes and frozen Bun lockfil
 without install scripts, then runs the full source suite. The independent
 host-compatibility lane uses `controller/host-python-version` with candidate
 Ansible/collections and exercises backup helpers, Compose credential rendering
-(including synthetic SOPS decryption), and Omada mail against a synthetic API.
+(including synthetic SOPS decryption and inventory validation).
 Neither lane receives production secrets or provider credentials. The protected
 `validate` check runs even when a lane fails, is cancelled or skips, and succeeds
 only when all source, host-compatibility, native-recovery and repository-owned
@@ -208,8 +208,8 @@ terragrunt apply --working-dir "$root" -- -input=false
 
 For Omada, the provider binds the reviewed `omada_domain.endpoint` from
 `domain.auto.tfvars.json` directly when managing resources with Terragrunt.
-`desired.json` and `domain.auto.tfvars.json` define managed
-resources directly and OpenTofu state detects drift. See the
+`desired.json` and `domain.auto.tfvars.json` define public policy; the age-encrypted
+`secrets/omada.sops.json` supplies site and device inventory. OpenTofu state detects drift. See the
 [selective ownership boundary](../infrastructure/tofu/omada/EXPORT_SCHEMA.md),
 including write-only Wi-Fi credentials and notification-selector import limits. Drift against Git is a refusal to investigate,
 not a reason to copy live settings into Git. For Proxmox, OpenTofu owns the VM hardware mappings against
@@ -363,8 +363,8 @@ Traefik on the dedicated `hermes-ingress` bridge (`172.26.29.0/29`). It uses
 Authentik's self-hosted OIDC provider (`https://auth.diloreto.com/application/o/hermes/`)
 exclusively (`HERMES_DASHBOARD_OIDC_*`); basic auth and Nous Portal OAuth are
 unconfigured, and Hermes has no local user accounts or manual user creation.
-Access is gated solely by the Git-owned `Hermes Users` Authentik group (`redacted-member-3`
-and `redacted-member-4`). Because Hermes is single-operator, admitted users share one
+Access is gated solely by the Git-owned `Hermes Users` Authentik group.
+Because Hermes is single-operator, admitted users share one
 workspace under `/srv/home-lab-state/hermes-data`.
 
 `HERMES_DASHBOARD_OIDC_CLIENT_SECRET` (from Authentik SOPS) and
@@ -402,8 +402,8 @@ Ansible role:
 ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync
 ```
 
-Each household member receives a dedicated non-admin CouchDB user (`livesync_users`),
-and each personal or shared vault database (`livesync_databases`) has a `_security`
+`secrets/livesync.sops.json` supplies the non-admin CouchDB users and
+their vault database memberships. Each vault database has a `_security`
 document listing only its authorized users in both `admins.names` and `members.names`
 (leaving `members` empty in CouchDB would expose the database to every authenticated
 user). Shared vaults (`obsidian-shared`) should use a separate E2EE passphrase from
@@ -422,7 +422,7 @@ sign-in for members of `Uchiyomi Users`. Local signup, password sign-in, and
 manual user creation by an Uchiyomi admin are disabled. Grant new user access
 through the Git-owned Authentik group, not the Uchiyomi admin panel.
 
-redacted-member-3 signs in first so the `App Operators` claim can bootstrap the administrator,
+The designated operator signs in first so the `App Operators` claim can bootstrap the administrator,
 then sets **Admin → Members → New accounts** to no shared libraries before the
 other users sign in. For existing members, revoke shared library access
 individually; changing the signup default does not update them. Private
@@ -460,8 +460,9 @@ listener and denial at public ingress.
 
 This instance starts empty. It shares VPN egress only; its OIDC client, library,
 user state, cache, solver and engine are independent. Authentik binds access only
-to `redacted-member-3`. `App Operators` maps in-app admin privileges and is not a login grant.
-Verify redacted-member-3's OIDC login and a non-member denial without changing the public
+to the exact user from encrypted inventory. `App Operators` maps in-app admin
+privileges and is not a login grant. Verify the bound user's OIDC login and an
+unbound-user denial without changing the public
 comics access group. Recovery uses the separate `comics-x` group.
 
 ### BookOrbit local storage and recovery
@@ -483,8 +484,9 @@ at `books.diloreto.com` denies password sign-in, manual account creation,
 password reset, and magic links denied at ingress. Use the native Authentik
 issuer `https://auth.diloreto.com/application/o/bookorbit/` with `openid profile
 email`. Enable first-login provisioning, leave username linking off, and keep
-default library grants empty. Promote redacted-member-3 explicitly after his first sign-in
-and grant redacted-member-4 access to the shared Books library. Require a tested, Authentik-linked
+default library grants empty. Promote the designated operator explicitly after
+first sign-in and grant shared-library access only to its intended members.
+Require a tested, Authentik-linked
 superuser before setting `DISABLE_LOCAL_AUTH=true`; keep denying shared accounts
 and magic links at ingress. Offboarding also requires revoking the native app
 sessions and device credentials. Keep setup credentials and Kobo bearer URLs
@@ -747,7 +749,8 @@ and the Borgmatic systemd units define recurring capture, pruning, integrity
 checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
 stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
 SOPS credentials, provision runtime paths, and prune retired credential files
-before triggering a Komodo deploy:
+before triggering a Komodo deploy. If a Compose change adds or changes SOPS
+bindings, render from the same revision before Komodo can deploy that revision:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check

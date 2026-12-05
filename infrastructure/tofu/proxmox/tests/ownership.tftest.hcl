@@ -1,5 +1,9 @@
 mock_provider "proxmox" {}
 
+variables {
+  proxmox_ssh_address = "proxmox.example.ts.net"
+}
+
 # Real provider file IDs have a datastore/content path, not random mock strings.
 override_resource {
   target = proxmox_virtual_environment_file.cloud_init["meta"]

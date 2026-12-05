@@ -1,15 +1,19 @@
 # Omada ownership and live export input
 
-`domain.auto.tfvars.json` selects the controller, site and LAN.
-`desired.json` is the reviewed Git authority; never regenerate it as a routine
-planning step. Resource settings come from Git, not the live export. Unexpected
+`domain.auto.tfvars.json` selects the controller endpoint and LAN.
+`desired.json` declares public policy, and `secrets/omada.sops.json` supplies
+the site name, SSID names, gateway MAC and DHCP reservation inventory. Terragrunt
+reads the encrypted inventory in memory. These inputs are reviewed Git authority;
+never regenerate them as a routine planning step. Resource settings come from
+Git, not the live export. Unexpected
 settings produce a drift plan to investigate, not permission to copy them into Git.
 
 ## Selective ownership
 
 The selected site owns the LAN, every DHCP reservation and port forward, and the
 listed SSIDs. SSID IDs, reservation MACs and port-forward IDs are stable resource
-address keys. Changing a key or WLAN-group identity needs a reviewed migration,
+address keys. Reservation MACs remain visible in protected state and plan
+addresses, not in public source. Changing a key or WLAN-group identity needs a reviewed migration,
 not an accidental replacement. The gateway is bound to its reviewed device MAC.
 
 The root also manages these explicitly configured settings:

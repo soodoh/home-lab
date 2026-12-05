@@ -12,7 +12,7 @@ provider "proxmox" {
 
     node {
       name    = "proxmox"
-      address = "proxmox.example-tailnet.ts.net"
+      address = var.proxmox_ssh_address
     }
   }
 }

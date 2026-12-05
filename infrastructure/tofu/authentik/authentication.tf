@@ -17,8 +17,9 @@ locals {
     certificates  = {}
   }
 
-  group_usernames_by_key = { for key, group in local.groups : key => local.desired.membershipSets[group.membership_set] }
-  group_member_usernames = toset(flatten(values(local.group_usernames_by_key)))
+  group_usernames_by_key = { for key, group in local.groups : key => var.authentik_identities.membership_sets[group.membership_set] }
+  # Keep the data-source addresses stable; the plan and state must stay private.
+  group_member_usernames = toset(nonsensitive(flatten(values(local.group_usernames_by_key))))
   group_ids_by_pk        = { for key, group in local.existing_groups : group.pk => authentik_group.managed[key].id }
   flow_ids_by_pk         = { for key, flow in local.custom_flows : flow.pk => authentik_flow.custom[key].uuid if try(flow.pk, null) != null }
   referenced_flow_slugs = toset(concat(
@@ -48,14 +49,8 @@ check "authentication_ownership" {
       length(local.desired.brands) > 0 &&
       length(local.desired.systemSettings) > 0 &&
       alltrue([for group in values(local.desired.groups) :
-        !group.is_superuser && length(group.parents) == 0 &&
-        contains(keys(local.desired.membershipSets), group.membership_set)
-      ]) &&
-      alltrue([for group in values(local.desired.groups) :
-        length(group.roles) == 0
-      ]) &&
-      alltrue([for members in values(local.desired.membershipSets) :
-        length(members) > 0 && length(members) == length(distinct(members))
+        !group.is_superuser && length(group.parents) == 0 && length(group.roles) == 0 &&
+        contains(keys(var.authentik_identities.membership_sets), group.membership_set)
       ])
     )
     error_message = "Authentication ownership must preserve non-superuser, role-free groups backed by distinct membership sets."

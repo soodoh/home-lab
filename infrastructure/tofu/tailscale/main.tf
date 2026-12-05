@@ -1,6 +1,9 @@
 locals {
-  tags           = var.tailscale_policy_identity.tags
-  owner_identity = var.tailscale_policy_identity.owner_identity
+  tags = {
+    docker_host = "tag:docker-host"
+    proxmox     = "tag:proxmox"
+  }
+  owner_identity = var.tailscale_owner_identity
   wolf_security  = jsondecode(file("${path.module}/../../../services/data/wolf/security.json"))
 
   policy = {
@@ -57,7 +60,7 @@ locals {
         action = "accept"
         src    = ["autogroup:owner"]
         dst    = ["autogroup:self"]
-        users  = ["redacted-local-user-1", "redacted-local-user-2"]
+        users  = var.tailscale_owner_ssh_users
       },
       {
         action = "accept"
@@ -134,7 +137,7 @@ locals {
       {
         src    = local.owner_identity
         dst    = [local.owner_identity]
-        accept = ["redacted-local-user-1", "redacted-local-user-2"]
+        accept = var.tailscale_owner_ssh_users
         deny   = ["root"]
       },
       {

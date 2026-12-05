@@ -1,6 +1,8 @@
 mock_provider "tailscale" {}
 
 variables {
+  tailscale_owner_identity  = "test-owner@github"
+  tailscale_owner_ssh_users = ["test-desktop", "test-laptop"]
   tailscale_servers = {
     docker_host = { name = "docker-host.example.ts.net", node_id = "nDockerTestCNTRL" }
     proxmox     = { name = "proxmox.example.ts.net", node_id = "nProxmoxTestCNTRL" }

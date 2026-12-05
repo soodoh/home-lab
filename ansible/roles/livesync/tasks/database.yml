@@ -1,5 +1,5 @@
 ---
-- name: Check existence of LiveSync database {{ livesync_db.name }}
+- name: Check existence of LiveSync database
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
     method: HEAD
@@ -11,7 +11,7 @@
   changed_when: false
   no_log: true
 
-- name: Create missing LiveSync database {{ livesync_db.name }}
+- name: Create missing LiveSync database
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
     method: PUT
@@ -23,7 +23,7 @@
   when: livesync_db_head.status == 404
   no_log: true
 
-- name: Read _security policy for LiveSync database {{ livesync_db.name }}
+- name: Read _security policy for LiveSync database
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
     method: GET
@@ -36,7 +36,7 @@
   changed_when: false
   no_log: true
 
-- name: Build desired _security policy for {{ livesync_db.name }}
+- name: Build desired _security policy
   ansible.builtin.set_fact:
     livesync_db_desired_security:
       admins:
@@ -47,7 +47,7 @@
         roles: []
     cacheable: false
 
-- name: Enforce per-database _security policy for {{ livesync_db.name }}
+- name: Enforce per-database _security policy
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
     method: PUT

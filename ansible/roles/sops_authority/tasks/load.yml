@@ -13,6 +13,9 @@
       download_clients:
         path: "{{ sops_authority_download_clients_file }}"
         format: yaml
+      livesync:
+        path: "{{ sops_authority_livesync_file }}"
+        format: json
       cli_proxy:
         path: "{{ sops_authority_cli_proxy_file }}"
         format: yaml

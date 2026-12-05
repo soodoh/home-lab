@@ -1,12 +1,12 @@
 ---
 # Converge non-admin CouchDB users, vault databases, and per-database
-# _security rules from production SOPS over the internal livesync-ingress bridge.
-- name: Load production SOPS authority for LiveSync accounts
+# _security rules from SOPS over the internal livesync-ingress bridge.
+- name: Load SOPS authorities for LiveSync accounts
   ansible.builtin.include_role:
     name: sops_authority
     tasks_from: load
   vars:
-    sops_authority_names: [production]
+    sops_authority_names: [production, livesync]
 
 - name: Validate LiveSync admin credential in production SOPS
   ansible.builtin.assert:
@@ -18,21 +18,30 @@
     fail_msg: Missing or invalid LIVESYNC_ADMIN_PASSWORD in production SOPS.
   no_log: true
 
+- name: Require nonempty and distinct LiveSync accounts and databases
+  ansible.builtin.assert:
+    that:
+      - livesync_users is sequence and livesync_users is not string and livesync_users is not mapping
+      - livesync_databases is sequence and livesync_databases is not string and livesync_databases is not mapping
+      - livesync_users | length > 0
+      - livesync_databases | length > 0
+      - livesync_users | map(attribute='username') | unique | length == livesync_users | length
+      - livesync_databases | map(attribute='name') | unique | length == livesync_databases | length
+    fail_msg: Missing or invalid LiveSync account inventory in SOPS.
+  no_log: true
+
 - name: Validate desired LiveSync users and passwords
   ansible.builtin.assert:
     that:
       - item.username is string
       - item.username is match('^[a-z][a-z0-9_-]*\Z')
       - item.username != livesync_admin_user
-      - item.password_key is string
-      - sops_authority_data.production.get(item.password_key) is string
-      - sops_authority_data.production[item.password_key] | length > 0
-      - "'\n' not in sops_authority_data.production[item.password_key]"
-      - "'\r' not in sops_authority_data.production[item.password_key]"
+      - item.password is string
+      - item.password | length > 0
+      - "'\n' not in item.password"
+      - "'\r' not in item.password"
     fail_msg: Invalid LiveSync user declaration.
   loop: "{{ livesync_users }}"
-  loop_control:
-    label: "{{ item.username }}"
   no_log: true
 
 - name: Validate desired LiveSync databases and user grants
@@ -40,13 +49,12 @@
     that:
       - item.name is string
       - item.name is match('^[a-z][a-z0-9_$()+-]*\Z')
-      - item.users is sequence
+      - item.users is sequence and item.users is not string and item.users is not mapping
       - item.users | length > 0
       - (item.users | difference(livesync_users | map(attribute='username') | list)) | length == 0
     fail_msg: Invalid LiveSync database declaration or unknown user grant.
   loop: "{{ livesync_databases }}"
-  loop_control:
-    label: "{{ item.name }}"
+  no_log: true
 
 - name: Resolve LiveSync container IP on internal bridge
   ansible.builtin.command:
@@ -121,7 +129,7 @@
   loop: "{{ livesync_users }}"
   loop_control:
     loop_var: livesync_user
-    label: "{{ livesync_user.username }}"
+  no_log: true
   when: not ansible_check_mode
 
 - name: Converge each LiveSync vault database and _security policy
@@ -129,5 +137,5 @@
   loop: "{{ livesync_databases }}"
   loop_control:
     loop_var: livesync_db
-    label: "{{ livesync_db.name }}"
+  no_log: true
   when: not ansible_check_mode

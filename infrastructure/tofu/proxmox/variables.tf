@@ -1,3 +1,15 @@
+variable "proxmox_ssh_address" {
+  description = "Reviewed Proxmox SSH FQDN from the encrypted tailnet inventory."
+  type        = string
+  nullable    = false
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^proxmox[.][a-z0-9-]+[.]ts[.]net$", var.proxmox_ssh_address))
+    error_message = "Supply the reviewed Proxmox MagicDNS FQDN."
+  }
+}
+
 variable "proxmox_endpoint" {
   type = string
 

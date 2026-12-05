@@ -5,4 +5,5 @@ sops_authority_age_keyfile: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY_FILE
 sops_authority_production_file: "{{ sops_authority_controller_root }}/secrets/production.sops.yaml"
 sops_authority_authentik_file: "{{ sops_authority_controller_root }}/infrastructure/tofu/authentik/client-secrets.sops.json"
 sops_authority_download_clients_file: "{{ sops_authority_controller_root }}/secrets/download-clients.sops.yaml"
+sops_authority_livesync_file: "{{ sops_authority_controller_root }}/secrets/livesync.sops.json"
 sops_authority_cli_proxy_file: "{{ sops_authority_controller_root }}/secrets/cli-proxy-api.sops.yaml"
