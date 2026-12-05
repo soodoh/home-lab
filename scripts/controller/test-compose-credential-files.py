@@ -340,6 +340,33 @@ class NativeFileRendering(unittest.TestCase):
                 for value in (username, password, database, grantee):
                     self.assertNotIn(value, output)
 
+    def test_wolf_backup_loads_and_validates_encrypted_profile(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wolf-backup-profile-test-") as directory:
+            work = Path(directory)
+            age_key, recipient, sops_bin = make_age_key(work)
+            for profile, status in (("fixture-profile", 0), ("../unsafe-profile", 2)):
+                inventory = encrypt_sops(work, sops_bin, recipient, "wolf-backup", {
+                    "profile_name": profile,
+                }, "json")
+                result = _run_play(work, [{
+                    "hosts": "localhost", "gather_facts": False,
+                    "vars": {
+                        "sops_authority_wolf_backup_file": str(inventory),
+                        "sops_authority_age_keyfile": str(age_key),
+                        "sops_authority_sops_binary": sops_bin,
+                    },
+                    "tasks": [
+                        {"ansible.builtin.include_role": {"name": "borgmatic_backup", "tasks_from": "wolf-profile"}},
+                        *([{"ansible.builtin.assert": {"that": [
+                            "sops_authority_data.wolf_backup.profile_name == 'fixture-profile'",
+                        ]}, "no_log": True}] if status == 0 else []),
+                    ],
+                }], extra_args=["--check"])
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, status, output)
+                self.assertIn("Require a single safe Wolf profile path component", output)
+                self.assertNotIn(profile, output)
+
     def test_prunes_only_retired_regular_credential_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:
             work = Path(directory)

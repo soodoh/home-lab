@@ -16,6 +16,9 @@
       livesync:
         path: "{{ sops_authority_livesync_file }}"
         format: json
+      wolf_backup:
+        path: "{{ sops_authority_wolf_backup_file }}"
+        format: json
       cli_proxy:
         path: "{{ sops_authority_cli_proxy_file }}"
         format: yaml
