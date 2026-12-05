@@ -394,8 +394,9 @@ The server administrator password and cookie auth secret are rendered from
 
 Public ingress blocks Fauxton (`/_utils`) and server/cluster admin paths
 (`/_node`, `/_cluster_setup`, `/_users`, `/_all_dbs`, etc.) with a higher-priority
-`noop@internal` router. Administrative convergence runs over the loopback-only
-listener (`127.0.0.1:5984`) via the `livesync` Ansible role:
+`noop@internal` router. CouchDB publishes no host ports; administrative convergence reaches the
+container over the internal `livesync-ingress` bridge via the `livesync`
+Ansible role:
 
 ```sh
 ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync

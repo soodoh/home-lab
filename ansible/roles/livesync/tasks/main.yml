@@ -1,6 +1,6 @@
 ---
 # Converge non-admin CouchDB users, isolated vault databases, and per-database
-# _security rules from production SOPS over the loopback-only admin listener.
+# _security rules from production SOPS over the internal livesync-ingress bridge.
 - name: Load production SOPS authority for LiveSync accounts
   ansible.builtin.include_role:
     name: sops_authority
@@ -38,7 +38,34 @@
     label: "{{ item.username }}"
   no_log: true
 
-- name: Wait for CouchDB loopback endpoint to become ready
+- name: Resolve LiveSync container IP on internal bridge
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - inspect
+      - --format
+      - "{% raw %}{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}{% endraw %}"
+      - "{{ livesync_container_name }}"
+  become: true
+  register: livesync_container_ip_cmd
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Validate resolved LiveSync container IP and set admin URL
+  ansible.builtin.set_fact:
+    livesync_couchdb_url: "http://{{ livesync_container_ip_cmd.stdout | trim }}:5984"
+    cacheable: false
+  when: not ansible_check_mode
+
+- name: Assert LiveSync container IP is on the internal livesync-ingress bridge
+  ansible.builtin.assert:
+    that:
+      - livesync_container_ip_cmd.stdout | trim is match('^172\.26\.31\.[0-9]+\Z')
+    fail_msg: LiveSync container must expose an IPv4 address on the internal livesync-ingress bridge.
+  when: not ansible_check_mode
+
+- name: Wait for CouchDB internal endpoint to become ready
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/_up"
     method: GET
