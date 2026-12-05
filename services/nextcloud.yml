@@ -79,6 +79,7 @@ services:
     secrets:
       - nextcloud_mysql_password
       - nextcloud_smtp_password
+      - nextcloud_oidc_client_secret
     depends_on:
       - nextcloud-db
       - nextcloud-redis
@@ -190,6 +191,8 @@ secrets:
     file: /etc/docker-compose/credentials/nextcloud-mysql-password
   nextcloud_mariadb_root_password:
     file: /etc/docker-compose/credentials/nextcloud-mariadb-root-password
+  nextcloud_oidc_client_secret:
+    file: /etc/docker-compose/credentials/nextcloud-oidc-client-secret
 
 networks:
   nextcloud-data:
