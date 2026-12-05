@@ -1,5 +1,5 @@
 ---
-# Converge non-admin CouchDB users, isolated vault databases, and per-database
+# Converge non-admin CouchDB users, vault databases, and per-database
 # _security rules from production SOPS over the internal livesync-ingress bridge.
 - name: Load production SOPS authority for LiveSync accounts
   ansible.builtin.include_role:
@@ -18,7 +18,7 @@
     fail_msg: Missing or invalid LIVESYNC_ADMIN_PASSWORD in production SOPS.
   no_log: true
 
-- name: Validate desired LiveSync users, passwords, and database names
+- name: Validate desired LiveSync users and passwords
   ansible.builtin.assert:
     that:
       - item.username is string
@@ -29,14 +29,24 @@
       - sops_authority_data.production[item.password_key] | length > 0
       - "'\n' not in sops_authority_data.production[item.password_key]"
       - "'\r' not in sops_authority_data.production[item.password_key]"
-      - item.databases is sequence
-      - item.databases | length > 0
-      - item.databases | select('match', '^[a-z][a-z0-9_$()+-]*\Z') | list | length == item.databases | length
-    fail_msg: Invalid LiveSync user or database declaration.
+    fail_msg: Invalid LiveSync user declaration.
   loop: "{{ livesync_users }}"
   loop_control:
     label: "{{ item.username }}"
   no_log: true
+
+- name: Validate desired LiveSync databases and user grants
+  ansible.builtin.assert:
+    that:
+      - item.name is string
+      - item.name is match('^[a-z][a-z0-9_$()+-]*\Z')
+      - item.users is sequence
+      - item.users | length > 0
+      - (item.users | difference(livesync_users | map(attribute='username') | list)) | length == 0
+    fail_msg: Invalid LiveSync database declaration or unknown user grant.
+  loop: "{{ livesync_databases }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Resolve LiveSync container IP on internal bridge
   ansible.builtin.command:
@@ -106,10 +116,18 @@
     - livesync_users_db_head.status == 404
   no_log: true
 
-- name: Converge each LiveSync user account and isolated vault databases
+- name: Converge each LiveSync user account
   ansible.builtin.include_tasks: user.yml
   loop: "{{ livesync_users }}"
   loop_control:
     loop_var: livesync_user
     label: "{{ livesync_user.username }}"
+  when: not ansible_check_mode
+
+- name: Converge each LiveSync vault database and _security policy
+  ansible.builtin.include_tasks: database.yml
+  loop: "{{ livesync_databases }}"
+  loop_control:
+    loop_var: livesync_db
+    label: "{{ livesync_db.name }}"
   when: not ansible_check_mode

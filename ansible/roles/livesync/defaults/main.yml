@@ -4,9 +4,16 @@ livesync_admin_user: admin
 livesync_users:
   - username: redacted-member-3
     password_key: LIVESYNC_USER_redacted-member-3_PASSWORD
-    databases:
-      - obsidian-redacted-member-3
   - username: redacted-member-4
     password_key: LIVESYNC_USER_redacted-member-4_PASSWORD
-    databases:
-      - obsidian-redacted-member-4
+livesync_databases:
+  - name: obsidian-redacted-member-3
+    users:
+      - redacted-member-3
+  - name: obsidian-redacted-member-4
+    users:
+      - redacted-member-4
+  - name: obsidian-shared
+    users:
+      - redacted-member-3
+      - redacted-member-4

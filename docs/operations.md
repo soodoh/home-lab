@@ -402,10 +402,12 @@ Ansible role:
 ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync
 ```
 
-Each household member receives a dedicated non-admin CouchDB user and isolated
-vault database(s) whose `_security` document lists only that user in both
-`admins.names` and `members.names` (leaving `members` empty in CouchDB would
-expose the database to every authenticated user). Because non-admin accounts
+Each household member receives a dedicated non-admin CouchDB user (`livesync_users`),
+and each personal or shared vault database (`livesync_databases`) has a `_security`
+document listing only its authorized users in both `admins.names` and `members.names`
+(leaving `members` empty in CouchDB would expose the database to every authenticated
+user). Shared vaults (`obsidian-shared`) should use a separate E2EE passphrase from
+personal vaults. Because non-admin accounts
 cannot delete or recreate databases, initial Obsidian onboarding must use the
 **Join / Fetch** flow ("I am adding a device to an existing synchronisation
 setup" / **Join this device**), choosing **Compare time and take newer** and
