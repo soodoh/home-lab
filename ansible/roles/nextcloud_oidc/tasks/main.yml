@@ -230,13 +230,13 @@
       - php
       - -r
       - >-
-        require "/var/www/html/lib/base.php";
         $identifier = $argv[1];
         $secretPath = $argv[2];
+        require "/var/www/html/lib/base.php";
         $desired = trim((string)@file_get_contents($secretPath));
         if ($desired === "") { exit(2); }
-        $db = OC::$server->get(OCPIDBConnection::class);
-        $crypto = OC::$server->get(OCPSecurityICrypto::class);
+        $db = \OC::$server->get(\OCP\IDBConnection::class);
+        $crypto = \OC::$server->get(\OCP\Security\ICrypto::class);
         $qb = $db->getQueryBuilder();
         $qb->select("client_secret")
           ->from("user_oidc_providers")
@@ -245,7 +245,7 @@
         $row = $res->fetch();
         $res->closeCursor();
         if (!is_array($row) || !isset($row["client_secret"])) { exit(1); }
-        try { $current = $crypto->decrypt((string)$row["client_secret"]); } catch (Throwable $e) { exit(1); }
+        try { $current = $crypto->decrypt((string)$row["client_secret"]); } catch (\Throwable $e) { exit(1); }
         exit(hash_equals($current, $desired) ? 0 : 1);
       - --
       - "{{ nextcloud_oidc_provider_identifier }}"

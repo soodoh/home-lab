@@ -18,8 +18,6 @@ nextcloud_oidc_group_provisioning: "0"
 nextcloud_oidc_group_whitelist_regex: "/^Nextcloud Users$/"
 nextcloud_oidc_restrict_login_to_whitelist: "1"
 nextcloud_oidc_auto_provision: true
-# Phase 1 cutover: keep soft_auto_provision=true and allow_multiple_user_backends="1"
-# until existing redacted-member-3 and redacted-member-4 accounts are migrated from oc_users to oc_user_oidc.
-nextcloud_oidc_soft_auto_provision: true
-nextcloud_oidc_allow_multiple_user_backends: "1"
+nextcloud_oidc_soft_auto_provision: false
+nextcloud_oidc_allow_multiple_user_backends: "0"
 nextcloud_oidc_verify_discovery_url: true
