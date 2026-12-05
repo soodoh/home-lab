@@ -25,7 +25,17 @@ http:
     openfit:
       rule: "Host(`openfit.diloreto.com`)"
       entryPoints: [websecure]
-      service: authentik
+      service: openfit
+    openfit-deny-local-auth:
+      # Keep local email/password sign-in, sign-up and registration off public OpenFit ingress.
+      rule: >-
+        Host(`openfit.diloreto.com`) &&
+        (PathRegexp(`(?i)%(2f|5c|25)`) ||
+        PathRegexp(`(?i)^/register(/|$)`) ||
+        PathRegexp(`(?i)^/api/auth/((sign-up|sign-in)/email|(forget|request-password-reset|reset|change)-password)(/|$)`))
+      priority: 1000
+      entryPoints: [websecure]
+      service: noop@internal
     seerr:
       rule: "Host(`seerr.diloreto.com`)"
       entryPoints: [websecure]
@@ -144,6 +154,10 @@ http:
       loadBalancer:
         servers:
           - url: http://nextcloud:80
+    openfit:
+      loadBalancer:
+        servers:
+          - url: http://openfit:3000
     mindwtr-app:
       loadBalancer:
         servers:

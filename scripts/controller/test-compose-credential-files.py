@@ -35,8 +35,6 @@ def _synthetic_production() -> dict[str, str]:
     values["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
     values["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
     values["OPENFIT_SECRET"] = "sec$HOME'quote\\slash"
-    values["OPENFIT_ADMIN_USER"] = "openfit-admin@example.invalid"
-    values["OPENFIT_ADMIN_PASSWORD"] = 'pw"with$dollar\\slash # hash'
     values["LIVESYNC_ADMIN_PASSWORD"] = "SyntheticLiveSyncAdminPassword123"
     values["LIVESYNC_AUTH_SECRET"] = "a" * 64
     return values
@@ -63,6 +61,7 @@ class NativeFileRendering(unittest.TestCase):
                     "47": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
+                    "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -144,7 +143,7 @@ class NativeFileRendering(unittest.TestCase):
                 bun_work.mkdir()
                 shutil.copyfile(work / "openfit.env", bun_work / ".env")
                 bun_out = subprocess.run(
-                    [bun_bin, "-e", "console.log(JSON.stringify([process.env.BETTER_AUTH_SECRET, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD]))"],
+                    [bun_bin, "-e", "console.log(JSON.stringify([process.env.BETTER_AUTH_SECRET, process.env.OIDC_1_CLIENT_ID, process.env.OIDC_1_CLIENT_SECRET, process.env.ADMIN_USER ?? null, process.env.ADMIN_PASSWORD ?? null]))"],
                     cwd=bun_work,
                     capture_output=True,
                     text=True,
@@ -152,7 +151,7 @@ class NativeFileRendering(unittest.TestCase):
                 ).stdout
                 self.assertEqual(
                     json.loads(bun_out),
-                    [production["OPENFIT_SECRET"], production["OPENFIT_ADMIN_USER"], production["OPENFIT_ADMIN_PASSWORD"]],
+                    [production["OPENFIT_SECRET"], desired["oauthProviders"]["openfit"]["client_id"], "o" * 64, None, None],
                 )
 
             config_env_keys = set(re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=", (ROOT / "services/config.env").read_text()))
@@ -193,6 +192,7 @@ class NativeFileRendering(unittest.TestCase):
                     "47": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
+                    "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },

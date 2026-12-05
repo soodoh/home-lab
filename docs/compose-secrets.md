@@ -135,9 +135,9 @@ Its pinned source uses Bun for both seeding and server startup, with working
 directory `/app`; Bun has a native dotenv file loader. Compose mounts the
 protected rendered `/etc/docker-compose/credentials/openfit.env` file at
 `/app/.env` via `secrets:` without replacing the image entrypoint.
-Bun loads `BETTER_AUTH_SECRET`, `ADMIN_USER` and `ADMIN_PASSWORD` directly
-into `process.env` while keeping them absent from `production.env` and Docker's
-stored `Config.Env`. [O1–O5]
+Bun loads `BETTER_AUTH_SECRET`, `OIDC_1_CLIENT_ID` and `OIDC_1_CLIENT_SECRET`
+directly into `process.env` while keeping them absent from `production.env` and
+Docker's stored `Config.Env`. [O1–O5]
 
 Direct credential variables are removed from `services/openfit.yml`, and the
 pinned image contains no `.env.production.local`, `.env.local` or
@@ -151,14 +151,12 @@ blindly. Openfit's Dockerfile does not freeze its separate runtime dependency
 install, so build-lock inspection alone does not prove the installed Better Auth
 version. [O3–O5]
 
-`OPENFIT_SECRET` → `BETTER_AUTH_SECRET` remains an ongoing runtime secret.
-`OPENFIT_ADMIN_PASSWORD` → `ADMIN_PASSWORD` is **bootstrap only**: the seeder
-runs on every start but skips an existing matching account before password
-hashing. Changing this value does not rotate that account's password. After
-account and recovery qualification, omit this bootstrap credential from normal
-runtime rather than preserving an unnecessary exposure. Retain protected
-bootstrap custody: a blank database without a seeded admin allows first-user
-admin signup. [O1, O2]
+`OPENFIT_SECRET` → `BETTER_AUTH_SECRET` and Authentik's
+`oauthProviders.openfit.client_secret` → `OIDC_1_CLIENT_SECRET` remain ongoing
+runtime secrets. Local `ADMIN_USER`/`ADMIN_PASSWORD` bootstrap seeding has been
+removed in favor of Authentik OIDC-only authentication (`DISABLE_REGISTRATION=true`,
+`DISABLE_EMAIL_PASSWORD_REGISTRATION=true`, `OIDC_1_ALLOW_ACCOUNT_CREATION=false`,
+and Traefik blocking local email auth routes). [O1, O2]
 
 `ZWAVE_SECRET` is an **unused/no-op injection** in pinned Z-Wave JS UI 11.24.1:
 its tracked application source contains no consumer, and its image starts Node
