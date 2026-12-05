@@ -1,6 +1,8 @@
 mock_provider "tailscale" {}
 
 variables {
+  tailscale_owner_identity    = "test-owner@github"
+  tailscale_owner_ssh_users   = ["test-desktop", "test-laptop"]
   tailscale_enable_management = true
   tailscale_servers = {
     docker_host = { name = "docker-host.example.ts.net", node_id = "nDockerTestCNTRL" }
@@ -58,6 +60,28 @@ run "git_owned_policy_preserves_tailnet_preferences" {
   }
 }
 
+run "owner_self_ssh_uses_private_identities" {
+  command = plan
+
+  assert {
+    condition = length([
+      for rule in jsondecode(tailscale_acl.policy[0].acl).ssh : rule
+      if rule.src == ["autogroup:owner"] && rule.dst == ["autogroup:self"] &&
+      toset(rule.users) == toset(["test-desktop", "test-laptop"])
+    ]) == 1
+    error_message = "Only the configured local usernames may be used for owner self-SSH."
+  }
+
+  assert {
+    condition = length([
+      for test in jsondecode(tailscale_acl.policy[0].acl).sshTests : test
+      if test.src == "test-owner@github" && test.dst == ["test-owner@github"] &&
+      toset(try(test.accept, [])) == toset(["test-desktop", "test-laptop"]) && contains(test.deny, "root")
+    ]) == 1
+    error_message = "The upstream policy test must use the configured owner identity and deny root."
+  }
+}
+
 run "only_reviewed_servers_receive_their_policy_tags" {
   command = plan
 
@@ -66,8 +90,8 @@ run "only_reviewed_servers_receive_their_policy_tags" {
       toset(keys(tailscale_device_tags.servers)) == toset(["docker_host", "proxmox"]) &&
       tailscale_device_tags.servers["docker_host"].device_id == "nDockerTestCNTRL" &&
       tailscale_device_tags.servers["proxmox"].device_id == "nProxmoxTestCNTRL" &&
-      tailscale_device_tags.servers["docker_host"].tags == toset([var.tailscale_policy_identity.tags.docker_host]) &&
-      tailscale_device_tags.servers["proxmox"].tags == toset([var.tailscale_policy_identity.tags.proxmox])
+      tailscale_device_tags.servers["docker_host"].tags == toset(["tag:docker-host"]) &&
+      tailscale_device_tags.servers["proxmox"].tags == toset(["tag:proxmox"])
     )
     error_message = "Only the two pinned permanent server identities may receive their respective policy tags; CI and personal nodes are not managed."
   }

@@ -27,7 +27,7 @@ class StubMediaServer:
             "LdapPort": 389,
             "LdapBindPassword": "old-password",
             "LdapUsers": [
-                {"LdapUid": "paul", "JellyfinUserId": "11111111-1111-1111-1111-111111111111"},
+                {"LdapUid": "test-member", "JellyfinUserId": "11111111-1111-1111-1111-111111111111"},
             ],
             "UnrelatedPluginOption": "preserve-me",
         }
@@ -138,7 +138,7 @@ class MediaConvergenceTest(unittest.TestCase):
         self.assertEqual(stub.ldap_config["LdapBindPassword"], LDAP_BIND_PASSWORD)
         self.assertEqual(
             stub.ldap_config["LdapUsers"],
-            [{"LdapUid": "paul", "JellyfinUserId": "11111111-1111-1111-1111-111111111111"}],
+            [{"LdapUid": "test-member", "JellyfinUserId": "11111111-1111-1111-1111-111111111111"}],
         )
         self.assertEqual(stub.ldap_config["UnrelatedPluginOption"], "preserve-me")
 

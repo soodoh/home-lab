@@ -32,6 +32,7 @@ variable "tailscale_settings" {
 variable "tailscale_servers" {
   description = "Reviewed permanent server names and stable node IDs; never discover and automatically authorize replacement nodes."
   nullable    = false
+  sensitive   = true
   type = object({
     docker_host = object({ name = string, node_id = string })
     proxmox     = object({ name = string, node_id = string })
@@ -50,23 +51,28 @@ variable "tailscale_servers" {
   }
 }
 
-variable "tailscale_policy_identity" {
-  type = object({
-    owner_identity = string
-    tags = object({
-      docker_host = string
-      proxmox     = string
-    })
-  })
+variable "tailscale_owner_identity" {
+  type      = string
+  nullable  = false
+  sensitive = true
+
+  validation {
+    condition     = can(regex("^[^@[:space:]]+@github$", var.tailscale_owner_identity))
+    error_message = "The policy requires the reviewed GitHub owner identity."
+  }
+}
+
+variable "tailscale_owner_ssh_users" {
+  type      = list(string)
+  nullable  = false
+  sensitive = true
 
   validation {
     condition = (
-      endswith(var.tailscale_policy_identity.owner_identity, "@github") &&
-      alltrue([
-        for tag in values(var.tailscale_policy_identity.tags) : startswith(tag, "tag:")
-      ]) &&
-      length(toset(values(var.tailscale_policy_identity.tags))) == 2
+      length(var.tailscale_owner_ssh_users) > 0 &&
+      length(distinct(var.tailscale_owner_ssh_users)) == length(var.tailscale_owner_ssh_users) &&
+      alltrue([for user in var.tailscale_owner_ssh_users : can(regex("^[a-z][a-z0-9._-]*$", user)) && user != "root"])
     )
-    error_message = "The policy requires the owner identity and two distinct permanent-server tag: values."
+    error_message = "Owner self-SSH requires distinct named local users and must never admit root."
   }
 }

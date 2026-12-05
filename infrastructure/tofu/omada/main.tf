@@ -1,8 +1,8 @@
 locals {
   desired           = jsondecode(file("${path.module}/desired.json"))
-  site_name         = var.omada_domain.site_name
+  site_name         = var.omada_inventory.site_name
   wireless_networks = local.desired.wireless_networks
-  reservations      = local.desired.reservations
+  reservations      = { for entry in var.omada_inventory.reservations : entry.mac => entry }
   port_forwards     = local.desired.port_forwards
 }
 
@@ -29,14 +29,15 @@ resource "omada_network" "lan" {
 }
 
 resource "omada_dhcp_reservation" "reservation" {
-  for_each = local.reservations
+  # Retain the existing MAC-keyed resource addresses in protected state and plans.
+  for_each = toset(nonsensitive(keys(local.reservations)))
 
   site       = local.site_name
   network_id = omada_network.lan.id
-  mac        = upper(replace(each.key, ":", "-"))
-  ip         = each.value.ip
-  name       = each.value.name
-  enable     = each.value.enable
+  mac        = upper(replace(local.reservations[each.key].mac, ":", "-"))
+  ip         = local.reservations[each.key].ip
+  name       = local.reservations[each.key].name
+  enable     = local.reservations[each.key].enable
 }
 
 resource "omada_port_forward" "port_forward" {

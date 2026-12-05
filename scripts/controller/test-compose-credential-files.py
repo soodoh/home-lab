@@ -24,6 +24,10 @@ BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 
 def _synthetic_production() -> dict[str, str]:
     values = {key: f"synthetic-{key}@example.invalid" for key in BINDINGS["sops_environment_keys"]}
+    values["NEXTCLOUD_MAIL_FROM_ADDRESS"] = "synthetic-nextcloud-sender"
+    for key in values:
+        if key.startswith("FRIGATE_CAMERA_") and key.endswith("_TARGET"):
+            values[key] = key.removesuffix("_TARGET") + "_FIXTURE"
     values.update({
         item["key"]: 'synthetic-$value-"quoted"-\\tail'
         for item in BINDINGS["files"]
@@ -168,6 +172,7 @@ class NativeFileRendering(unittest.TestCase):
             )
             self.assertEqual(env_lines["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"], json.dumps("h" * 64))
             self.assertEqual(env_lines["CLI_PROXY_API_KEY"], json.dumps(cli_proxy["API_KEY"]).replace("$", "$$"))
+            self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
 
             # Second run is idempotent
@@ -239,6 +244,24 @@ class NativeFileRendering(unittest.TestCase):
             self.assertNotIn("h" * 64, result.stdout + result.stderr)
             self.assertNotIn(cli_proxy["API_KEY"], result.stdout + result.stderr)
 
+            compose = subprocess.run(
+                ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(compose.returncode, 0, compose.stderr)
+            camera_mounts = {
+                mount["source"]: mount["target"]
+                for mount in json.loads(compose.stdout)["services"]["frigate"]["secrets"]
+                if mount["source"].startswith("FRIGATE_CAMERA_")
+            }
+            expected_mounts = {}
+            for key, value in production.items():
+                if key.startswith("FRIGATE_CAMERA_") and key.endswith("_TARGET"):
+                    slot = key.removesuffix("_TARGET")
+                    expected_mounts.update({f"{slot}_ADDRESS": value, f"{slot}_PASSWORD": f"{value}_PW"})
+            self.assertTrue(expected_mounts)
+            self.assertEqual(camera_mounts, expected_mounts)
+
             env = {**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_LOCAL_TEMP": str(work / "ansible"), "ANSIBLE_NOCOLOR": "1"}
             for extra_flags in ([], ["--check"]):
                 check_result = subprocess.run(
@@ -261,6 +284,61 @@ class NativeFileRendering(unittest.TestCase):
                 self.assertEqual(check_result.returncode, 0, check_result.stdout + check_result.stderr)
                 self.assertIn("compose_configuration=valid", check_result.stdout)
                 self.assertNotIn("s" * 64, check_result.stdout + check_result.stderr)
+
+    def test_managed_hosts_resolve_from_sops_without_contacting_hosts(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="tailnet-inventory-test-") as directory:
+            work = Path(directory)
+            age_key, recipient, sops_bin = make_age_key(work)
+            inventory = work / "ansible/inventory/hosts.yml"
+            inventory.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / "ansible/inventory/hosts.yml", inventory)
+            secrets = work / "secrets"
+            secrets.mkdir()
+            names = {host: f"{host}.example.ts.net" for host in ("docker-host", "proxmox")}
+            encrypt_sops(secrets, sops_bin, recipient, "tailnet", {
+                "servers": {host.replace("-", "_"): {"name": name} for host, name in names.items()},
+            }, "json")
+            result = subprocess.run(
+                ["ansible", "home_lab", "-i", str(inventory), "-c", "local", "-m", "ansible.builtin.assert", "-a",
+                 json.dumps({"that": [f"ansible_host == ({json.dumps(names)})[inventory_hostname]"]})],
+                cwd=ROOT,
+                env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
+                     "ANSIBLE_LOCAL_TEMP": str(work / "ansible-tmp"), "ANSIBLE_NOCOLOR": "1",
+                     "SOPS_AGE_KEY_FILE": str(age_key)},
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for host in names:
+                self.assertIn(f"{host} | SUCCESS", result.stdout)
+
+    def test_livesync_validates_sops_inventory_without_logging_values(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="livesync-inventory-test-") as directory:
+            work = Path(directory)
+            age_key, recipient, sops_bin = make_age_key(work)
+            username, password, database = "fixture-member", "fixture-vault-password", "fixture-vault-db"
+            production = encrypt_sops(work, sops_bin, recipient, "production", {
+                "LIVESYNC_ADMIN_PASSWORD": "fixture-admin-password",
+            }, "yaml")
+            for grantee, status in ((username, 0), ("unknown-member", 2)):
+                accounts = encrypt_sops(work, sops_bin, recipient, "livesync", {
+                    "users": [{"username": username, "password": password}],
+                    "databases": [{"name": database, "users": [grantee]}],
+                }, "json")
+                result = _run_play(work, [{
+                    "hosts": "localhost", "gather_facts": False,
+                    "vars": {
+                        "sops_authority_production_file": str(production),
+                        "sops_authority_livesync_file": str(accounts),
+                        "sops_authority_age_keyfile": str(age_key),
+                        "sops_authority_sops_binary": sops_bin,
+                    },
+                    "roles": ["livesync"],
+                }], extra_args=["--check"])
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, status, output)
+                self.assertIn("Validate desired LiveSync databases and user grants", output)
+                for value in (username, password, database, grantee):
+                    self.assertNotIn(value, output)
 
     def test_prunes_only_retired_regular_credential_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:

@@ -21,4 +21,5 @@ conftest test --strict --combine \
   infrastructure/tofu/authentik/desired.json \
   infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json \
   infrastructure/tofu/authentik/*.sops.json \
+  secrets/*.sops.json \
   secrets/*.sops.yaml
