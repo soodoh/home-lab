@@ -1,0 +1,63 @@
+---
+- name: Read existing CouchDB user document for {{ livesync_user.username }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_users/org.couchdb.user:{{ livesync_user.username }}"
+    method: GET
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+    return_content: true
+  register: livesync_user_doc
+  changed_when: false
+  no_log: true
+
+- name: Verify desired credentials for {{ livesync_user.username }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_session"
+    method: GET
+    url_username: "{{ livesync_user.username }}"
+    url_password: "{{ sops_authority_data.production[livesync_user.password_key] }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: livesync_user_session
+  changed_when: false
+  no_log: true
+
+- name: Check whether convergence is needed for CouchDB user {{ livesync_user.username }}
+  ansible.builtin.set_fact:
+    livesync_user_needs_update: >-
+      {{ livesync_user_doc.status == 404
+         or livesync_user_session.status != 200
+         or (livesync_user_doc.json.roles | default([])) != [] }}
+    cacheable: false
+  no_log: true
+
+- name: Converge non-admin CouchDB user {{ livesync_user.username }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_users/org.couchdb.user:{{ livesync_user.username }}"
+    method: PUT
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    body_format: json
+    body: >-
+      {{ {
+           '_id': 'org.couchdb.user:' ~ livesync_user.username,
+           'name': livesync_user.username,
+           'type': 'user',
+           'roles': [],
+           'password': sops_authority_data.production[livesync_user.password_key]
+         }
+         | combine({'_rev': livesync_user_doc.json._rev} if livesync_user_doc.status == 200 else {}) }}
+    status_code: [201, 202]
+  changed_when: true
+  when: livesync_user_needs_update
+  no_log: true
+
+- name: Converge isolated vault databases for {{ livesync_user.username }}
+  ansible.builtin.include_tasks: database.yml
+  loop: "{{ livesync_user.databases }}"
+  loop_control:
+    loop_var: livesync_db
+    label: "{{ livesync_db }}"

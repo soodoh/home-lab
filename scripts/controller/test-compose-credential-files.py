@@ -37,6 +37,8 @@ def _synthetic_production() -> dict[str, str]:
     values["OPENFIT_SECRET"] = "sec$HOME'quote\\slash"
     values["OPENFIT_ADMIN_USER"] = "openfit-admin@example.invalid"
     values["OPENFIT_ADMIN_PASSWORD"] = 'pw"with$dollar\\slash # hash'
+    values["LIVESYNC_ADMIN_PASSWORD"] = "SyntheticLiveSyncAdminPassword123"
+    values["LIVESYNC_AUTH_SECRET"] = "a" * 64
     return values
 
 
@@ -131,6 +133,10 @@ class NativeFileRendering(unittest.TestCase):
             cli = yaml.safe_load((work / "cli-proxy-api-config.yaml").read_text())
             self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
             self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
+            livesync_ini = configparser.ConfigParser(interpolation=None)
+            livesync_ini.read(work / "livesync-credentials.ini")
+            self.assertEqual(livesync_ini["admins"]["admin"], production["LIVESYNC_ADMIN_PASSWORD"])
+            self.assertEqual(livesync_ini["chttpd_auth"]["secret"], production["LIVESYNC_AUTH_SECRET"])
 
             bun_bin = shutil.which("bun")
             if bun_bin:

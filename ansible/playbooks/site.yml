@@ -90,6 +90,11 @@
             name: nextcloud_oidc
           tags: [nextcloud-oidc, never]
 
+        - name: Converge Obsidian LiveSync CouchDB users and isolated databases when targeted via tag
+          ansible.builtin.import_role:
+            name: livesync
+          tags: [livesync, never]
+
         - name: Converge standalone Komodo deployment stack when targeted via tag
           ansible.builtin.import_role:
             name: komodo

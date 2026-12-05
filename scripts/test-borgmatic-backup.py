@@ -566,6 +566,8 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/usr/bin/docker exec --user www-data nextcloud php occ maintenance:mode --off", cfg["commands"][1]["run"])
         self.assertIn("/srv/home-lab-state/omada-data/data/db", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
+        self.assertIn("/srv/home-lab-state/livesync-data", cfg["source_directories"])
+        self.assertIn("/srv/home-lab-state/livesync-data/.delete", cfg["exclude_patterns"])
         self.assertEqual(cfg["encryption_passcommand"], "cat /etc/home-lab/borg/passphrase")
 
         rendered_units: dict[str, str] = {}
