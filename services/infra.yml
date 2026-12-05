@@ -141,6 +141,7 @@ services:
       bookorbit-ingress: {}
       comics-ingress: {}
       hermes-ingress: {}
+      livesync-ingress: {}
       media-public-ingress: {}
       mindwtr-ingress: {}
       nextcloud-ingress:

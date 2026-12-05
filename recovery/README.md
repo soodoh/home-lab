@@ -90,4 +90,5 @@ mkdir -m 0700 "$work/extracted"
 - **Omada:** Restore `borgmatic/mongodb_databases/omada` via `borgmatic restore` (or `mongorestore --archive`) alongside `omada-data/data/keystore`.
 - **Jellyfin:** Restore `jellyfin` and `jellyfin_playback_reporting` SQLite dumps alongside `jellyfin-data/config/config` and `jellyfin-data/config/plugins`.
 - **Suwayomi:** Use Suwayomi's restore with `native/uchiyomi*-engine.tachibk`.
+- **LiveSync (CouchDB):** CouchDB `.couch` files are append-only and crash-consistent; stop `livesync`, restore `/srv/home-lab-state/livesync-data` owned by `5984:5984` alongside `/etc/docker-compose/credentials/livesync-credentials.ini`, then start `livesync` and verify `_up` and per-user `_security` isolation.
 - **Production activation:** Keep staging private, stop writers before swapping production data, preserve before-images, and verify application health before removing staged recovery workspaces.
