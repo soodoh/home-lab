@@ -7,7 +7,7 @@ resource "omada_wireless_network" "ssid" {
 
   site                   = local.site_name
   wlan_group_id          = each.value.wlan_group_id
-  name                   = var.omada_inventory.ssid_names[each.key]
+  name                   = local.inventory.ssid_names[each.key]
   band                   = each.value.band
   security               = each.value.security
   broadcast              = each.value.broadcast
@@ -27,7 +27,7 @@ resource "omada_wireless_network" "ssid" {
 
 resource "omada_gateway" "site" {
   site              = local.site_name
-  mac               = var.omada_inventory.gateway_mac
+  mac               = local.inventory.gateway_mac
   hw_offload_enable = local.desired.gateway.hw_offload_enable
   lldp_enable       = local.desired.gateway.lldp_enable
 }

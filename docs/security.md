@@ -33,8 +33,11 @@ private temporary output when the current run ends.
 `secrets/production.sops.yaml` is the structured encrypted application source. The repo's production
 Nextcloud sender local part is encrypted there. Separate encrypted inventories
 for LiveSync, Omada, tailnet and Authentik keep personal values
-out of current source; plans, state, backups and the services still need
-protection. CI uses synthetic identities and has no production age key.
+out of current source. Omada inventory and the Tailscale ACL preserve their
+existing provider sensitivity markings so an encryption-only refactor does not
+trigger live resource writes. Treat all plans, state, backups and resolved
+service configuration as private regardless of OpenTofu redaction. CI uses
+synthetic identities and has no production age key.
 Omada SMTP settings and administrator account alert recipients are configured
 directly in the Omada controller UI and persisted in Omada's backed-up MongoDB.
 Authentik OAuth client secrets are instead authoritative in
