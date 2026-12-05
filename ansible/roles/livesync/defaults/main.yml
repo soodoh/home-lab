@@ -10,9 +10,6 @@ livesync_databases:
   - name: obsidian-paul
     users:
       - paul
-  - name: obsidian-sarabeth
-    users:
-      - sarabeth
   - name: obsidian-shared
     users:
       - paul
