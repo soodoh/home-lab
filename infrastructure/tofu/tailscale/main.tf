@@ -155,7 +155,8 @@ locals {
 resource "tailscale_acl" "policy" {
   count = var.tailscale_enable_management ? 1 : 0
 
-  acl                        = local.policy_json
+  # Preserve the existing state marking; saved plans and state remain private.
+  acl                        = nonsensitive(local.policy_json)
   overwrite_existing_content = false
   reset_acl_on_destroy       = false
 }
