@@ -288,6 +288,9 @@ jobs:
       - name: Test Jellyfin LDAP and Prowlarr sync convergence
         run: python scripts/test-media-convergence.py
 
+      - name: Test Nextcloud OIDC convergence
+        run: python scripts/test-nextcloud-oidc-convergence.py
+
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
     if: ${{ always() }}

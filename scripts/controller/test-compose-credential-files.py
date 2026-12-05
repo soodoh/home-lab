@@ -60,6 +60,7 @@ class NativeFileRendering(unittest.TestCase):
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
+                    "nextcloud": {"client_secret": "n" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -111,6 +112,7 @@ class NativeFileRendering(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), production[item["key"]].encode())
 
             self.assertEqual((work / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
+            self.assertEqual((work / "nextcloud-oidc-client-secret").read_text(), "n" * 64)
             self.assertEqual(
                 (work / "uchiyomi-oidc.env").read_text(),
                 f"OIDC_CLIENT_ID={desired['oauthProviders']['uchiyomi']['client_id']}\nOIDC_CLIENT_SECRET={'u' * 64}\n",
@@ -184,6 +186,7 @@ class NativeFileRendering(unittest.TestCase):
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
+                    "nextcloud": {"client_secret": "n" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -224,7 +227,9 @@ class NativeFileRendering(unittest.TestCase):
             }])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((creds_dir / "vaultwarden-sso-client-secret").read_text(), "s" * 64)
+            self.assertEqual((creds_dir / "nextcloud-oidc-client-secret").read_text(), "n" * 64)
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
+            self.assertNotIn("n" * 64, result.stdout + result.stderr)
             self.assertNotIn("h" * 64, result.stdout + result.stderr)
             self.assertNotIn(cli_proxy["API_KEY"], result.stdout + result.stderr)
 

@@ -211,6 +211,26 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "Hermes must keep refresh_token and offline_access for Hermex, exact web callback, and Paul and Sarabeth."
   }
 
+  # Targeted exception: Nextcloud OIDC strict callbacks, backchannel logout, and two-member Nextcloud Users group
+  assert {
+    condition = (
+      authentik_provider_oauth2.providers["nextcloud"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["nextcloud"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["nextcloud"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["nextcloud"].grant_types) == toset(["authorization_code"]) &&
+      authentik_provider_oauth2.providers["nextcloud"].logout_method == "backchannel" &&
+      authentik_provider_oauth2.providers["nextcloud"].logout_uri == "https://nextcloud.diloreto.com/apps/user_oidc/backchannel-logout/authentik" &&
+      toset([for r in authentik_provider_oauth2.providers["nextcloud"].allowed_redirect_uris : "${r.redirect_uri_type}:${r.url}"]) == toset([
+        "authorization:https://nextcloud.diloreto.com/apps/user_oidc/code",
+        "logout:https://nextcloud.diloreto.com",
+      ]) &&
+      !authentik_application.applications["nextcloud"].meta_hide &&
+      authentik_application.applications["nextcloud"].meta_launch_url == "https://nextcloud.diloreto.com/" &&
+      toset(authentik_group.managed["nextcloud-users"].users) == toset([5003, 5004])
+    )
+    error_message = "Nextcloud must keep strict authorization/logout URIs, backchannel logout, and Paul and Sarabeth in Nextcloud Users."
+  }
+
   # Targeted exception: Vaultwarden token validity outlasts Bitwarden's 5-minute refresh window
   assert {
     condition = (
@@ -227,6 +247,7 @@ run "authentication_and_onboarding_preserve_behavior" {
       "jellyfin"          = [5000, 5001, 5002, 5003, 5004]
       "karaoke-users"     = [5000, 5001, 5002, 5003, 5004]
       "book-users"        = [5003, 5004]
+      "nextcloud-users"   = [5003, 5004]
       "camera-viewers"    = [5003, 5004]
       "vaultwarden-users" = [5003, 5004]
       "app-operators"     = [5003]
