@@ -231,6 +231,31 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "Nextcloud must keep strict authorization/logout URIs, backchannel logout, and Paul and Sarabeth in Nextcloud Users."
   }
 
+  # Targeted exception: OpenFit OIDC strict callback and Paul-only App Operators binding
+  assert {
+    condition = (
+      authentik_provider_oauth2.providers["openfit"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["openfit"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["openfit"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["openfit"].grant_types) == toset(["authorization_code"]) &&
+      toset([for r in authentik_provider_oauth2.providers["openfit"].allowed_redirect_uris : "${r.redirect_uri_type}:${r.url}"]) == toset([
+        "authorization:https://openfit.diloreto.com/api/auth/callback/authentik",
+      ]) &&
+      !authentik_application.applications["openfit"].meta_hide &&
+      authentik_application.applications["openfit"].meta_launch_url == "https://openfit.diloreto.com" &&
+      length([for b in values(local.application_policy_bindings) : b if b.application_slug == "openfit"]) == 1 &&
+      alltrue([
+        for key, binding in authentik_policy_binding.application_access : (
+          binding.group == authentik_group.managed["app-operators"].id &&
+          binding.user == null &&
+          !binding.negate
+        )
+        if local.application_policy_bindings[key].application_slug == "openfit"
+      ])
+    )
+    error_message = "OpenFit must use confidential authorization_code OIDC with exact Better Auth callback and Paul-only App Operators access."
+  }
+
   # Targeted exception: Vaultwarden token validity outlasts Bitwarden's 5-minute refresh window
   assert {
     condition = (

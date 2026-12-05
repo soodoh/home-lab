@@ -147,6 +147,7 @@ services:
       nextcloud-ingress:
         # Must match Nextcloud's TRUSTED_PROXIES entry.
         ipv4_address: 172.26.4.2
+      openfit-ingress: {}
       vaultwarden-ingress: {}
 
   traefik-tailnet:

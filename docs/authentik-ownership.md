@@ -74,6 +74,15 @@ user IDs, data ownership, and Paul's local Nextcloud `admin` group remain
 preserved while Authentik and Nextcloud's group-whitelist login gate restrict
 access to `Nextcloud Users`. Independent recovery remains available via `occ`
 over Tailscale SSH.
+
+OpenFit has its own confidential authorization-code OIDC client and supplied
+RSA signer (`openfit-oidc.pem`), allowing only the exact Better Auth callback
+`https://openfit.diloreto.com/api/auth/callback/authentik`. Its only access
+binding is `App Operators` (`operators`: Paul only). OpenFit runs with
+`DISABLE_REGISTRATION=true`, `DISABLE_EMAIL_PASSWORD_REGISTRATION=true`,
+`OIDC_1_ALLOW_ACCOUNT_CREATION=false`, no `ADMIN_USER`/`ADMIN_PASSWORD` local
+seeding, and a Traefik `openfit-deny-local-auth` rule blocking local email
+sign-in/sign-up/registration endpoints on public ingress.
 Every username must resolve to a distinct user. Managed application groups carry
 no Authentik RBAC roles; administrator/break-glass memberships remain independently
 administered. Group updates send a complete membership list:
@@ -122,9 +131,9 @@ outside this root; a change to their recipient policy requires separate approval
 ## Signing material
 
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `hermes-oidc.pem`,
-`komodo-oidc.pem`, `nextcloud-oidc.pem`, `uchiyomi-oidc.pem`,
-`uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are public certificate
-material
+`komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`,
+`uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are
+public certificate material
 whose private keys are authoritative in the separately encrypted
 `signing-keys.sops.json`, decrypted in memory by Terragrunt's native
 `sops_decrypt_file()` into `var.authentik_signing_keys`. The provider's private-key
