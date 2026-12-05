@@ -10,9 +10,6 @@ livesync_databases:
   - name: obsidian-redacted-member-3
     users:
       - redacted-member-3
-  - name: obsidian-redacted-member-4
-    users:
-      - redacted-member-4
   - name: obsidian-shared
     users:
       - redacted-member-3
