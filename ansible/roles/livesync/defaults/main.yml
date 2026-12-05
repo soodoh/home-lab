@@ -4,9 +4,16 @@ livesync_admin_user: admin
 livesync_users:
   - username: paul
     password_key: LIVESYNC_USER_PAUL_PASSWORD
-    databases:
-      - obsidian-paul
   - username: sarabeth
     password_key: LIVESYNC_USER_SARABETH_PASSWORD
-    databases:
-      - obsidian-sarabeth
+livesync_databases:
+  - name: obsidian-paul
+    users:
+      - paul
+  - name: obsidian-sarabeth
+    users:
+      - sarabeth
+  - name: obsidian-shared
+    users:
+      - paul
+      - sarabeth

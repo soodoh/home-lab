@@ -1,7 +1,7 @@
 ---
-- name: Check existence of LiveSync database {{ livesync_db }}
+- name: Check existence of LiveSync database {{ livesync_db.name }}
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
     method: HEAD
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
@@ -11,9 +11,9 @@
   changed_when: false
   no_log: true
 
-- name: Create missing LiveSync database {{ livesync_db }}
+- name: Create missing LiveSync database {{ livesync_db.name }}
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
     method: PUT
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
@@ -23,9 +23,9 @@
   when: livesync_db_head.status == 404
   no_log: true
 
-- name: Read _security policy for LiveSync database {{ livesync_db }}
+- name: Read _security policy for LiveSync database {{ livesync_db.name }}
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}/_security"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
     method: GET
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
@@ -36,22 +36,20 @@
   changed_when: false
   no_log: true
 
-- name: Build desired isolated _security policy for {{ livesync_db }}
+- name: Build desired _security policy for {{ livesync_db.name }}
   ansible.builtin.set_fact:
     livesync_db_desired_security:
       admins:
-        names:
-          - "{{ livesync_user.username }}"
+        names: "{{ livesync_db.users | unique | sort }}"
         roles: []
       members:
-        names:
-          - "{{ livesync_user.username }}"
+        names: "{{ livesync_db.users | unique | sort }}"
         roles: []
     cacheable: false
 
-- name: Enforce per-user isolation in _security for {{ livesync_db }}
+- name: Enforce per-database _security policy for {{ livesync_db.name }}
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}/_security"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
     method: PUT
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"

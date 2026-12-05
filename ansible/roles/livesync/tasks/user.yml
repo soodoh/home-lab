@@ -54,10 +54,3 @@
   changed_when: true
   when: livesync_user_needs_update
   no_log: true
-
-- name: Converge isolated vault databases for {{ livesync_user.username }}
-  ansible.builtin.include_tasks: database.yml
-  loop: "{{ livesync_user.databases }}"
-  loop_control:
-    loop_var: livesync_db
-    label: "{{ livesync_db }}"
