@@ -191,6 +191,12 @@ These are not included as additional passwords/API keys in the count:
 - [`cli-proxy-api.yml`](../services/cli-proxy-api.yml) already mounts its protected
   rendered YAML configuration. Its API/management keys are not Compose env vars;
   OAuth refresh/session files remain sensitive application state.
+- [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
+  CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,
+  group `5984`, mode `0440`) directly under `/opt/couchdb/etc/local.d/` with no
+  Compose environment secrets. Per-user non-admin CouchDB passwords stay in
+  `secrets/production.sops.yaml` and are converged into CouchDB's `_users`
+  database over loopback by `ansible/roles/livesync`.
 - Home Assistant OIDC `!secret`, qBittorrent credentials, DDNS provider
   credentials, Mosquitto password files and application database secrets are
   separate owners. This inventory does not imply those systems are secret-free.

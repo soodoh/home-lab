@@ -380,6 +380,38 @@ URL and complete **Sign In with Browser** through Authentik; Hermex completes
 native PKCE via Hermes's `/auth/native/*` broker and rotates sessions with
 Authentik refresh tokens (`offline_access`).
 
+### Obsidian Self-hosted LiveSync
+
+LiveSync (`https://livesync.diloreto.com`) runs official Apache CouchDB 3.x
+(`services/livesync.yml`) as non-root UID/GID `5984:5984` on a read-only root
+filesystem behind public Traefik on the dedicated internal `livesync-ingress`
+bridge (`172.26.31.0/29`). Non-secret CouchDB settings (single-node mode,
+stable instance UUID, `require_valid_user`, request/document limits, and
+Obsidian CORS origins) are committed in `services/data/livesync/10-livesync.ini`.
+The server administrator password and cookie auth secret are rendered from
+`secrets/production.sops.yaml` into `/etc/docker-compose/credentials/livesync-credentials.ini`
+(mode `0440`, group `5984`) and mounted read-only under `/opt/couchdb/etc/local.d/`.
+
+Public ingress blocks Fauxton (`/_utils`) and server/cluster admin paths
+(`/_node`, `/_cluster_setup`, `/_users`, `/_all_dbs`, etc.) with a higher-priority
+`noop@internal` router. Administrative convergence runs over the loopback-only
+listener (`127.0.0.1:5984`) via the `livesync` Ansible role:
+
+```sh
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync
+```
+
+Each household member receives a dedicated non-admin CouchDB user and isolated
+vault database(s) whose `_security` document lists only that user in both
+`admins.names` and `members.names` (leaving `members` empty in CouchDB would
+expose the database to every authenticated user). Because non-admin accounts
+cannot delete or recreate databases, initial Obsidian onboarding must use the
+**Join / Fetch** flow ("I am adding a device to an existing synchronisation
+setup" / **Join this device**), choosing **Compare time and take newer** and
+**Keep local files even if deleted on remote**, rather than **Rebuild**. Skip
+the plugin's admin-only "Detect and Fix CouchDB issues" check; server settings
+are owned declaratively in Git.
+
 ### Uchiyomi authentication, libraries and imports
 
 Uchiyomi uses Authentik OIDC only and creates accounts on the first successful

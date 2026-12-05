@@ -1,0 +1,64 @@
+---
+- name: Check existence of LiveSync database {{ livesync_db }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}"
+    method: HEAD
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+  register: livesync_db_head
+  changed_when: false
+  no_log: true
+
+- name: Create missing LiveSync database {{ livesync_db }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}"
+    method: PUT
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [201, 202]
+  changed_when: true
+  when: livesync_db_head.status == 404
+  no_log: true
+
+- name: Read _security policy for LiveSync database {{ livesync_db }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}/_security"
+    method: GET
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [200]
+    return_content: true
+  register: livesync_db_security
+  changed_when: false
+  no_log: true
+
+- name: Build desired isolated _security policy for {{ livesync_db }}
+  ansible.builtin.set_fact:
+    livesync_db_desired_security:
+      admins:
+        names:
+          - "{{ livesync_user.username }}"
+        roles: []
+      members:
+        names:
+          - "{{ livesync_user.username }}"
+        roles: []
+    cacheable: false
+
+- name: Enforce per-user isolation in _security for {{ livesync_db }}
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db }}/_security"
+    method: PUT
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    body_format: json
+    body: "{{ livesync_db_desired_security }}"
+    status_code: [200]
+  changed_when: true
+  when: livesync_db_security.json != livesync_db_desired_security
+  no_log: true

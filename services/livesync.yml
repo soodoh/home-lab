@@ -1,0 +1,65 @@
+---
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  livesync:
+    image: couchdb:3.5.3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17
+    container_name: livesync
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+    user: "5984:5984"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:uid=5984,gid=5984,mode=0700
+      - /opt/couchdb/etc/local.d:uid=5984,gid=5984,mode=0755
+    mem_limit: 1g
+    pids_limit: 256
+    # Loopback-only admin access for Ansible user/database convergence;
+    # public Traefik blocks Fauxton and cluster-admin endpoints.
+    ports:
+      - 127.0.0.1:5984:5984
+    environment:
+      TZ: $TZ
+      HOME: /tmp
+    volumes:
+      - type: bind
+        source: /srv/home-lab-state/livesync-data
+        target: /opt/couchdb/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data/livesync/10-livesync.ini
+        target: /opt/couchdb/etc/local.d/10-livesync.ini
+        read_only: true
+      - type: bind
+        source: /etc/docker-compose/credentials/livesync-credentials.ini
+        target: /opt/couchdb/etc/local.d/20-credentials.ini
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/5984 && printf "GET /_up HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && grep -q "200 OK" <&3'
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    networks:
+      - livesync-ingress
+
+networks:
+  livesync-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.31.0/29"

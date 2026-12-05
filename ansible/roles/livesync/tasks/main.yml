@@ -1,0 +1,88 @@
+---
+# Converge non-admin CouchDB users, isolated vault databases, and per-database
+# _security rules from production SOPS over the loopback-only admin listener.
+- name: Load production SOPS authority for LiveSync accounts
+  ansible.builtin.include_role:
+    name: sops_authority
+    tasks_from: load
+  vars:
+    sops_authority_names: [production]
+
+- name: Validate LiveSync admin credential in production SOPS
+  ansible.builtin.assert:
+    that:
+      - sops_authority_data.production.get('LIVESYNC_ADMIN_PASSWORD') is string
+      - sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD | length > 0
+      - "'\n' not in sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD"
+      - "'\r' not in sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD"
+    fail_msg: Missing or invalid LIVESYNC_ADMIN_PASSWORD in production SOPS.
+  no_log: true
+
+- name: Validate desired LiveSync users, passwords, and database names
+  ansible.builtin.assert:
+    that:
+      - item.username is string
+      - item.username is match('^[a-z][a-z0-9_-]*\Z')
+      - item.username != livesync_admin_user
+      - item.password_key is string
+      - sops_authority_data.production.get(item.password_key) is string
+      - sops_authority_data.production[item.password_key] | length > 0
+      - "'\n' not in sops_authority_data.production[item.password_key]"
+      - "'\r' not in sops_authority_data.production[item.password_key]"
+      - item.databases is sequence
+      - item.databases | length > 0
+      - item.databases | select('match', '^[a-z][a-z0-9_$()+-]*\Z') | list | length == item.databases | length
+    fail_msg: Invalid LiveSync user or database declaration.
+  loop: "{{ livesync_users }}"
+  loop_control:
+    label: "{{ item.username }}"
+  no_log: true
+
+- name: Wait for CouchDB loopback endpoint to become ready
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_up"
+    method: GET
+    status_code: [200]
+  register: livesync_up_check
+  until: livesync_up_check.status == 200
+  retries: 12
+  delay: 5
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Check whether CouchDB _users system database exists
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_users"
+    method: HEAD
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+  register: livesync_users_db_head
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Create CouchDB _users system database when absent
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_users"
+    method: PUT
+    url_username: "{{ livesync_admin_user }}"
+    url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
+    force_basic_auth: true
+    status_code: [201, 202]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - livesync_users_db_head.status == 404
+  no_log: true
+
+- name: Converge each LiveSync user account and isolated vault databases
+  ansible.builtin.include_tasks: user.yml
+  loop: "{{ livesync_users }}"
+  loop_control:
+    loop_var: livesync_user
+    label: "{{ livesync_user.username }}"
+  when: not ansible_check_mode
