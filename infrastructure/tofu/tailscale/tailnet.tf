@@ -1,5 +1,6 @@
 locals {
-  managed_servers = var.tailscale_enable_management ? var.tailscale_servers : {}
+  # Only the logical server names become instance keys, never the actual node identities.
+  managed_servers = var.tailscale_enable_management ? toset(nonsensitive(keys(var.tailscale_servers))) : toset([])
 }
 
 # This resource exclusively owns all tailnet DNS settings. Custom public records
@@ -33,11 +34,11 @@ resource "tailscale_tailnet_settings" "tailnet" {
 data "tailscale_device" "servers" {
   for_each = local.managed_servers
 
-  name = each.value.name
+  name = var.tailscale_servers[each.key].name
 
   lifecycle {
     postcondition {
-      condition     = self.node_id == each.value.node_id
+      condition     = self.node_id == var.tailscale_servers[each.key].node_id
       error_message = "The server name must resolve to its reviewed node ID; re-enrollment requires independent identity review."
     }
   }

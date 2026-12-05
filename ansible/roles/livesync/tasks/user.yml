@@ -1,5 +1,5 @@
 ---
-- name: Read existing CouchDB user document for {{ livesync_user.username }}
+- name: Read existing CouchDB user document
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/_users/org.couchdb.user:{{ livesync_user.username }}"
     method: GET
@@ -12,19 +12,19 @@
   changed_when: false
   no_log: true
 
-- name: Verify desired credentials for {{ livesync_user.username }}
+- name: Verify desired credentials
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/_session"
     method: GET
     url_username: "{{ livesync_user.username }}"
-    url_password: "{{ sops_authority_data.production[livesync_user.password_key] }}"
+    url_password: "{{ livesync_user.password }}"
     force_basic_auth: true
     status_code: [200, 401]
   register: livesync_user_session
   changed_when: false
   no_log: true
 
-- name: Check whether convergence is needed for CouchDB user {{ livesync_user.username }}
+- name: Check whether convergence is needed for CouchDB user
   ansible.builtin.set_fact:
     livesync_user_needs_update: >-
       {{ livesync_user_doc.status == 404
@@ -33,7 +33,7 @@
     cacheable: false
   no_log: true
 
-- name: Converge non-admin CouchDB user {{ livesync_user.username }}
+- name: Converge non-admin CouchDB user
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/_users/org.couchdb.user:{{ livesync_user.username }}"
     method: PUT
@@ -47,7 +47,7 @@
            'name': livesync_user.username,
            'type': 'user',
            'roles': [],
-           'password': sops_authority_data.production[livesync_user.password_key]
+           'password': livesync_user.password
          }
          | combine({'_rev': livesync_user_doc.json._rev} if livesync_user_doc.status == 200 else {}) }}
     status_code: [201, 202]

@@ -50,7 +50,7 @@
       "policy": null,
       "timeout": 30,
       "user": null,
-      "user_ref": "paul"
+      "user_ref": "uchiyomi-x"
     },
     "e46b4d46-4c10-4351-8a21-0f473c558813": {
       "application_slug": "uchiyomi",
@@ -1828,27 +1828,6 @@
       "pk": "f35bcdf3-597b-4c26-bca5-dc0fe6268e5a",
       "roles": []
     }
-  },
-  "membershipSets": {
-    "uchiyomi": [
-      "eabbado",
-      "paul",
-      "carodilo"
-    ],
-    "family": [
-      "paul",
-      "eabbado",
-      "parents",
-      "sarabeth",
-      "carodilo"
-    ],
-    "personal": [
-      "paul",
-      "sarabeth"
-    ],
-    "operators": [
-      "paul"
-    ]
   },
   "identificationStages": {
     "default-authentication-identification": {

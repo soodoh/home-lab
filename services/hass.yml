@@ -145,20 +145,34 @@ services:
       - FRIGATE_MQTT_USER
       - FRIGATE_MQTT_PASSWORD
       - FRIGATE_CAM_USER
-      - FRIGATE_BACKYARD
-      - FRIGATE_BACKYARD_PW
-      - FRIGATE_DOORBELL
-      - FRIGATE_DOORBELL_PW
-      - FRIGATE_DRIVEWAY
-      - FRIGATE_DRIVEWAY_PW
-      - FRIGATE_BACK_STUDIO
-      - FRIGATE_BACK_STUDIO_PW
-      - FRIGATE_FRONTYARD
-      - FRIGATE_FRONTYARD_PW
-      - FRIGATE_STUDIO
-      - FRIGATE_STUDIO_PW
-      - FRIGATE_BACK_HOUSE
-      - FRIGATE_BACK_HOUSE_PW
+      - source: FRIGATE_CAMERA_01_ADDRESS
+        target: "${FRIGATE_CAMERA_01_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_01_PASSWORD
+        target: "${FRIGATE_CAMERA_01_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_02_ADDRESS
+        target: "${FRIGATE_CAMERA_02_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_02_PASSWORD
+        target: "${FRIGATE_CAMERA_02_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_03_ADDRESS
+        target: "${FRIGATE_CAMERA_03_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_03_PASSWORD
+        target: "${FRIGATE_CAMERA_03_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_04_ADDRESS
+        target: "${FRIGATE_CAMERA_04_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_04_PASSWORD
+        target: "${FRIGATE_CAMERA_04_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_05_ADDRESS
+        target: "${FRIGATE_CAMERA_05_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_05_PASSWORD
+        target: "${FRIGATE_CAMERA_05_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_06_ADDRESS
+        target: "${FRIGATE_CAMERA_06_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_06_PASSWORD
+        target: "${FRIGATE_CAMERA_06_TARGET:?Render Frigate camera targets with SOPS}_PW"
+      - source: FRIGATE_CAMERA_07_ADDRESS
+        target: "${FRIGATE_CAMERA_07_TARGET:?Render Frigate camera targets with SOPS}"
+      - source: FRIGATE_CAMERA_07_PASSWORD
+        target: "${FRIGATE_CAMERA_07_TARGET:?Render Frigate camera targets with SOPS}_PW"
     volumes:
       - /srv/home-lab-state/frigate-data:/config
       - ${MEDIA_PATH}/frigate:/media/frigate
@@ -184,34 +198,34 @@ secrets:
     file: /etc/docker-compose/credentials/FRIGATE_MQTT_PASSWORD
   FRIGATE_CAM_USER:
     file: /etc/docker-compose/credentials/FRIGATE_CAM_USER
-  FRIGATE_BACKYARD:
-    file: /etc/docker-compose/credentials/FRIGATE_BACKYARD
-  FRIGATE_BACKYARD_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_BACKYARD_PW
-  FRIGATE_DOORBELL:
-    file: /etc/docker-compose/credentials/FRIGATE_DOORBELL
-  FRIGATE_DOORBELL_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_DOORBELL_PW
-  FRIGATE_DRIVEWAY:
-    file: /etc/docker-compose/credentials/FRIGATE_DRIVEWAY
-  FRIGATE_DRIVEWAY_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_DRIVEWAY_PW
-  FRIGATE_BACK_STUDIO:
-    file: /etc/docker-compose/credentials/FRIGATE_BACK_STUDIO
-  FRIGATE_BACK_STUDIO_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_BACK_STUDIO_PW
-  FRIGATE_FRONTYARD:
-    file: /etc/docker-compose/credentials/FRIGATE_FRONTYARD
-  FRIGATE_FRONTYARD_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_FRONTYARD_PW
-  FRIGATE_STUDIO:
-    file: /etc/docker-compose/credentials/FRIGATE_STUDIO
-  FRIGATE_STUDIO_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_STUDIO_PW
-  FRIGATE_BACK_HOUSE:
-    file: /etc/docker-compose/credentials/FRIGATE_BACK_HOUSE
-  FRIGATE_BACK_HOUSE_PW:
-    file: /etc/docker-compose/credentials/FRIGATE_BACK_HOUSE_PW
+  FRIGATE_CAMERA_01_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_01_ADDRESS
+  FRIGATE_CAMERA_01_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_01_PASSWORD
+  FRIGATE_CAMERA_02_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_02_ADDRESS
+  FRIGATE_CAMERA_02_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_02_PASSWORD
+  FRIGATE_CAMERA_03_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_03_ADDRESS
+  FRIGATE_CAMERA_03_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_03_PASSWORD
+  FRIGATE_CAMERA_04_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_04_ADDRESS
+  FRIGATE_CAMERA_04_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_04_PASSWORD
+  FRIGATE_CAMERA_05_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_05_ADDRESS
+  FRIGATE_CAMERA_05_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_05_PASSWORD
+  FRIGATE_CAMERA_06_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_06_ADDRESS
+  FRIGATE_CAMERA_06_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_06_PASSWORD
+  FRIGATE_CAMERA_07_ADDRESS:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_07_ADDRESS
+  FRIGATE_CAMERA_07_PASSWORD:
+    file: /etc/docker-compose/credentials/FRIGATE_CAMERA_07_PASSWORD
 
 networks:
   hass:

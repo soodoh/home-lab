@@ -352,7 +352,7 @@ resource "authentik_application" "applications" {
 
 data "authentik_user" "application_users" {
   for_each = toset(compact([for binding in values(local.application_policy_bindings) : try(binding.user_ref, null)]))
-  username = each.key
+  username = var.authentik_identities.direct_users[each.key]
 }
 
 resource "authentik_policy_binding" "application_access" {

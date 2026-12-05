@@ -3,8 +3,10 @@
 ## Manual controller path
 
 Manual deployment reaches both managed hosts through Tailscale SSH. The production
-inventory uses their MagicDNS names, pins the existing host-key aliases and sends no
-OpenSSH identity. Tailscale policy maps authorized owner and administrator devices to
+inventory reads their MagicDNS names from `secrets/tailnet.sops.json` on the
+controller using `SOPS_AGE_KEY_FILE`, pins the existing host-key aliases and
+sends no OpenSSH identity. Gather the key before remote inventory use; do not
+print resolved inventory. Tailscale policy maps authorized owner and administrator devices to
 the local `ansible-deploy` account; the account has noninteractive root escalation for
 Ansible.
 
@@ -95,8 +97,9 @@ bypassing validation.
 The [`tailscale` root](../infrastructure/tofu/tailscale/tailnet.tf) declares native
 provider ownership of the complete DNS configuration, reviewed tailnet settings
 and permanent server tag assignments, in addition to the access policy.
-[`tailnet.auto.tfvars.json`](../infrastructure/tofu/tailscale/tailnet.auto.tfvars.json)
-pins server names and stable node IDs; a same-name replacement is refused until
+[`tailnet.sops.json`](../secrets/tailnet.sops.json) pins server names and stable
+node IDs and supplies the owner identity and local SSH usernames. Ansible and the
+Proxmox provider reuse those server names. A same-name replacement is refused until
 its identity is independently reviewed. Personal nodes are not managed by the
 permanent-server resources.
 

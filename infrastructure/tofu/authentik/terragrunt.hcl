@@ -24,6 +24,7 @@ inputs = merge(
   jsondecode(
     local.sops_enabled ? jsonencode({
       authentik_client_secrets = jsondecode(sops_decrypt_file("${get_terragrunt_dir()}/client-secrets.sops.json"))
+      authentik_identities     = jsondecode(sops_decrypt_file("${get_terragrunt_dir()}/identities.sops.json"))
       authentik_signing_keys   = jsondecode(sops_decrypt_file("${get_terragrunt_dir()}/signing-keys.sops.json"))
     }) : "{}"
   ),

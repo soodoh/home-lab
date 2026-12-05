@@ -1,5 +1,5 @@
 # Selective ownership: unset provider attributes retain controller values.
-# SMTP belongs to Ansible; recipients come from independently owned accounts.
+# SMTP and administrator alert recipients are managed in the controller UI.
 # Individual notification selectors remain unchanged. Provider v0.13.0 cannot import sparse selector maps without updates.
 
 resource "omada_wireless_network" "ssid" {
@@ -7,7 +7,7 @@ resource "omada_wireless_network" "ssid" {
 
   site                   = local.site_name
   wlan_group_id          = each.value.wlan_group_id
-  name                   = each.value.name
+  name                   = var.omada_inventory.ssid_names[each.key]
   band                   = each.value.band
   security               = each.value.security
   broadcast              = each.value.broadcast
@@ -27,7 +27,7 @@ resource "omada_wireless_network" "ssid" {
 
 resource "omada_gateway" "site" {
   site              = local.site_name
-  mac               = local.desired.gateway.mac
+  mac               = var.omada_inventory.gateway_mac
   hw_offload_enable = local.desired.gateway.hw_offload_enable
   lldp_enable       = local.desired.gateway.lldp_enable
 }

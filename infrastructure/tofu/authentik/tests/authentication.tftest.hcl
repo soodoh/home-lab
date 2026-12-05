@@ -18,6 +18,15 @@ mock_provider "authentik" {
 }
 
 variables {
+  authentik_identities = {
+    membership_sets = {
+      uchiyomi  = ["test-media", "test-operator", "test-reader"]
+      family    = ["test-operator", "test-media", "test-family", "test-partner", "test-reader"]
+      personal  = ["test-operator", "test-partner"]
+      operators = ["test-operator"]
+    }
+    direct_users = { uchiyomi-x = "test-operator" }
+  }
   authentik_client_secrets = {
     schemaVersion = 2
     oauthProviders = {
@@ -42,32 +51,32 @@ run "authentication_and_onboarding_preserve_behavior" {
   command = apply
 
   override_data {
-    target = data.authentik_user.group_members["carodilo"]
+    target = data.authentik_user.group_members["test-reader"]
     values = { pk = 5000 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["eabbado"]
+    target = data.authentik_user.group_members["test-media"]
     values = { pk = 5001 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["parents"]
+    target = data.authentik_user.group_members["test-family"]
     values = { pk = 5002 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["paul"]
+    target = data.authentik_user.group_members["test-operator"]
     values = { pk = 5003 }
   }
 
   override_data {
-    target = data.authentik_user.application_users["paul"]
+    target = data.authentik_user.application_users["uchiyomi-x"]
     values = { pk = 5003 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["sarabeth"]
+    target = data.authentik_user.group_members["test-partner"]
     values = { pk = 5004 }
   }
 
@@ -160,10 +169,11 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "Every human application except uchiyomi-x must grant access solely through a non-negated managed group."
   }
 
-  # Targeted exception: Uchiyomi X grants direct-user access to Paul without a group
+  # Targeted exception: Uchiyomi X grants direct-user access to the designated operator without a group
   assert {
     condition = (
-      toset(keys(data.authentik_user.application_users)) == toset(["paul"]) &&
+      toset(keys(data.authentik_user.application_users)) == toset(["uchiyomi-x"]) &&
+      data.authentik_user.application_users["uchiyomi-x"].username == "test-operator" &&
       length([for b in values(local.application_policy_bindings) : b if b.application_slug == "uchiyomi-x"]) == 1 &&
       alltrue([
         for key, binding in authentik_policy_binding.application_access : (
@@ -175,7 +185,7 @@ run "authentication_and_onboarding_preserve_behavior" {
         if local.application_policy_bindings[key].application_slug == "uchiyomi-x"
       ])
     )
-    error_message = "Uchiyomi X must grant access to Paul directly, without a group."
+    error_message = "Uchiyomi X must grant access to the designated operator directly, without a group."
   }
 
   # Targeted exception: BookOrbit exact web + native callbacks and strict two-member group
@@ -208,7 +218,7 @@ run "authentication_and_onboarding_preserve_behavior" {
       ]) &&
       toset(authentik_group.managed["hermes-users"].users) == toset([5003, 5004])
     )
-    error_message = "Hermes must keep refresh_token and offline_access for Hermex, exact web callback, and Paul and Sarabeth."
+    error_message = "Hermes must keep refresh_token and offline_access for Hermex, exact web callback, and the two personal members."
   }
 
   # Targeted exception: Nextcloud OIDC strict callbacks, backchannel logout, and two-member Nextcloud Users group
@@ -228,10 +238,10 @@ run "authentication_and_onboarding_preserve_behavior" {
       authentik_application.applications["nextcloud"].meta_launch_url == "https://nextcloud.diloreto.com/" &&
       toset(authentik_group.managed["nextcloud-users"].users) == toset([5003, 5004])
     )
-    error_message = "Nextcloud must keep strict authorization/logout URIs, backchannel logout, and Paul and Sarabeth in Nextcloud Users."
+    error_message = "Nextcloud must keep strict authorization/logout URIs, backchannel logout, and the two personal members in Nextcloud Users."
   }
 
-  # Targeted exception: OpenFit OIDC strict callback and Paul-only App Operators binding
+  # Targeted exception: OpenFit OIDC strict callback and App Operators-only App Operators binding
   assert {
     condition = (
       authentik_provider_oauth2.providers["openfit"].client_type == "confidential" &&
@@ -253,7 +263,7 @@ run "authentication_and_onboarding_preserve_behavior" {
         if local.application_policy_bindings[key].application_slug == "openfit"
       ])
     )
-    error_message = "OpenFit must use confidential authorization_code OIDC with exact Better Auth callback and Paul-only App Operators access."
+    error_message = "OpenFit must use confidential authorization_code OIDC with exact Better Auth callback and App Operators-only App Operators access."
   }
 
   # Targeted exception: Vaultwarden token validity outlasts Bitwarden's 5-minute refresh window
@@ -360,27 +370,27 @@ run "invalid_client_secrets_fail_preconditions" {
   }
 
   override_data {
-    target = data.authentik_user.group_members["carodilo"]
+    target = data.authentik_user.group_members["test-reader"]
     values = { pk = 5000 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["eabbado"]
+    target = data.authentik_user.group_members["test-media"]
     values = { pk = 5001 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["parents"]
+    target = data.authentik_user.group_members["test-family"]
     values = { pk = 5002 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["paul"]
+    target = data.authentik_user.group_members["test-operator"]
     values = { pk = 5003 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["sarabeth"]
+    target = data.authentik_user.group_members["test-partner"]
     values = { pk = 5004 }
   }
 
@@ -411,27 +421,27 @@ run "invalid_signing_keys_fail_preconditions" {
   }
 
   override_data {
-    target = data.authentik_user.group_members["carodilo"]
+    target = data.authentik_user.group_members["test-reader"]
     values = { pk = 5000 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["eabbado"]
+    target = data.authentik_user.group_members["test-media"]
     values = { pk = 5001 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["parents"]
+    target = data.authentik_user.group_members["test-family"]
     values = { pk = 5002 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["paul"]
+    target = data.authentik_user.group_members["test-operator"]
     values = { pk = 5003 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["sarabeth"]
+    target = data.authentik_user.group_members["test-partner"]
     values = { pk = 5004 }
   }
 
@@ -449,27 +459,27 @@ run "invalid_authentik_url_refused" {
   }
 
   override_data {
-    target = data.authentik_user.group_members["carodilo"]
+    target = data.authentik_user.group_members["test-reader"]
     values = { pk = 5000 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["eabbado"]
+    target = data.authentik_user.group_members["test-media"]
     values = { pk = 5001 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["parents"]
+    target = data.authentik_user.group_members["test-family"]
     values = { pk = 5002 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["paul"]
+    target = data.authentik_user.group_members["test-operator"]
     values = { pk = 5003 }
   }
 
   override_data {
-    target = data.authentik_user.group_members["sarabeth"]
+    target = data.authentik_user.group_members["test-partner"]
     values = { pk = 5004 }
   }
 
