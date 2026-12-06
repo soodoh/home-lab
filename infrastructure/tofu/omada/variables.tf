@@ -35,11 +35,15 @@ variable "omada_inventory" {
     condition = (
       trimspace(var.omada_inventory.site_name) != "" &&
       can(regex("^([0-9A-F]{2}-){5}[0-9A-F]{2}$", var.omada_inventory.gateway_mac)) &&
-      length(var.omada_inventory.ssid_names) > 0 &&
       alltrue([for name in values(var.omada_inventory.ssid_names) : trimspace(name) != ""]) &&
       length(distinct([for entry in var.omada_inventory.reservations : entry.mac])) == length(var.omada_inventory.reservations) &&
       alltrue([for entry in var.omada_inventory.reservations : can(regex("^([0-9a-f]{2}:){5}[0-9a-f]{2}$", entry.mac))])
     )
     error_message = "Provide a site, gateway MAC, SSID names and uniquely addressed DHCP reservations in the private inventory."
+  }
+
+  validation {
+    condition     = toset(keys(var.omada_inventory.ssid_names)) == local.wireless_network_policy_keys
+    error_message = "Private Omada SSID name keys must exactly match the wireless network policy keys."
   }
 }

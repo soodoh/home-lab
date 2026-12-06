@@ -144,12 +144,14 @@ pinned image contains no `.env.production.local`, `.env.local` or
 `.env.production` file shadowing `/app/.env`. Because Bun expands `$`
 references even inside single-quoted values, `services/data/credentials/openfit.env.j2`
 escapes literal `$` as `\$` and wraps values in single quotes (falling back to
-backticks if a value contains `'`), verified against the real Bun runtime.
-Missing/empty default dotenv files can be ignored: qualify required-key loading,
-not just file existence. Do not copy the existing Compose dotenv serialization
-blindly. Openfit's Dockerfile does not freeze its separate runtime dependency
-install, so build-lock inspection alone does not prove the installed Better Auth
-version. [O3–O5]
+backticks if a value contains `'`). The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
+uses native Compose and Bun in the pinned image to load the exact Ansible-rendered
+fixture via the declared secret target. It verifies the required values and
+absence of admin seed keys without starting Openfit. With the mount removed, the
+same probe must report all three required keys missing, not just a startup error.
+Do not copy the existing Compose dotenv serialization blindly. Openfit's
+Dockerfile does not freeze its separate runtime dependency install, so build-lock
+inspection alone does not prove the installed Better Auth version. [O3–O5]
 
 `OPENFIT_SECRET` → `BETTER_AUTH_SECRET` and Authentik's
 `oauthProviders.openfit.client_secret` → `OIDC_1_CLIENT_SECRET` remain ongoing

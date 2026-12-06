@@ -89,9 +89,10 @@ application's `slug` and its linked per-provider OAuth client in the same
 checkout. It also checks Nextcloud's configured client ID, both apps' strict
 redirects, and that Compose does not override OpenFit's client ID. `authentik`
 in the Nextcloud backchannel logout and OpenFit callback paths is the app-local
-identifier, not the public issuer slug. The [credential-rendering test](../scripts/controller/test-compose-credential-files.py)
-verifies that OpenFit's rendered dotenv client ID matches Authentik's public
-desired client ID when Bun is on `PATH`.
+identifier, not the public issuer slug. The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
+uses the declared Compose secret assignment and Bun from the pinned OpenFit
+image to verify that the Ansible-rendered dotenv supplies Authentik's public
+desired client ID and both synthetic secrets, without any local admin seed keys.
 
 These tests do not compare live Authentik or deployed application state. Review
 provider and consumer changes together and verify live sign-in separately after

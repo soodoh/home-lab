@@ -3,6 +3,7 @@
 
 import configparser
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,13 +52,82 @@ def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None 
 
 
 class NativeFileRendering(unittest.TestCase):
-    def test_rendering_permissions_idempotency_and_wireguard_guard(self) -> None:
+    def _assert_openfit_credential_delivery(
+        self, work: Path, rendered_paths: dict[str, Path], expected: dict[str, str],
+    ) -> None:
+        document = yaml.safe_load((ROOT / "services/openfit.yml").read_text())
+        openfit = document["services"]["openfit"]
+        assignments = openfit.get("secrets", [])
+        self.assertEqual(len(assignments), 1, "Expected one OpenFit dotenv secret assignment")
+        assignment = assignments[0]
+        source = assignment if isinstance(assignment, str) else assignment["source"]
+        definition = document["secrets"][source]
+        self.assertIn(definition["file"], rendered_paths, "OpenFit secret source is not an Ansible-rendered file")
+        rendered = rendered_paths[definition["file"]]
+        self.assertTrue(rendered.is_file(), "Ansible did not render the OpenFit secret source")
+
+        # Keep expected values out of container arguments and probe output.
+        expected_hashes = {key: hashlib.sha256(value.encode()).hexdigest() for key, value in expected.items()}
+        probe = f"const expected = {json.dumps(expected_hashes)};\n" + """
+const seeded = ["ADMIN_USER", "ADMIN_PASSWORD"].filter(key => process.env[key] !== undefined);
+if (seeded.length) {
+    console.log("unexpected OpenFit admin seed keys:", seeded.join(", "));
+    process.exit(1);
+}
+const missing = Object.keys(expected).filter(key => process.env[key] === undefined);
+if (missing.length) {
+    console.log("missing OpenFit required keys:", missing.join(", "));
+    process.exit(42);
+}
+const mismatched = Object.entries(expected).filter(([key, digest]) =>
+    Bun.CryptoHasher.hash("sha256", process.env[key], "hex") !== digest);
+if (mismatched.length) {
+    console.log("incorrect OpenFit required keys:", mismatched.map(([key]) => key).join(", "));
+    process.exit(1);
+}
+console.log("OpenFit credentials loaded");
+"""
+        # Use the image's Bun and working directory without starting the application.
+        service = {
+            "image": openfit["image"],
+            "entrypoint": ["/bin/sh", "-ec", 'exec env -i PATH="$$PATH" NODE_ENV=production bun -e "$$1"', "--"],
+            "command": [probe],
+            "network_mode": "none",
+            "healthcheck": {"disable": True},
+        }
+        fixture = work / "openfit-credential-probe.yml"
+
+        def run(*, mounted: bool) -> subprocess.CompletedProcess[str]:
+            model = {"services": {"openfit": service}}
+            if mounted:
+                model["services"]["openfit"] = {**service, "secrets": assignments}
+                model["secrets"] = {source: {**definition, "file": str(rendered)}}
+            fixture.write_text(yaml.safe_dump(model, sort_keys=False))
+            return subprocess.run(
+                ["docker", "compose", "--env-file", os.devnull, "--project-name", f"openfit-{work.name}",
+                 "-f", str(fixture), "run", "--rm", "--no-deps", "-T", "openfit"],
+                cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180,
+                env={key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")},
+            )
+
+        # The same Bun probe must run and report all keys missing without the secret.
+        without_secret = run(mounted=False)
+        self.assertEqual(without_secret.returncode, 42, without_secret.stdout + without_secret.stderr)
+        self.assertEqual(without_secret.stdout.strip(), "missing OpenFit required keys: " + ", ".join(expected))
+        with_secret = run(mounted=True)
+        self.assertEqual(with_secret.returncode, 0, with_secret.stdout + with_secret.stderr)
+        self.assertEqual(with_secret.stdout.strip(), "OpenFit credentials loaded")
+
+    def test_credential_rendering_and_openfit_delivery(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-credential-test-") as directory:
             work = Path(directory)
             uid, gid = str(os.getuid()), str(os.getgid())
             credentials = copy.deepcopy(BINDINGS)
+            rendered_paths = {}
             for item in credentials["files"]:
-                item.update(path=str(work / Path(item["path"]).name), owner=uid, group=gid)
+                source_path = item["path"]
+                rendered_paths[source_path] = work / Path(source_path).name
+                item.update(path=str(rendered_paths[source_path]), owner=uid, group=gid)
             production = _synthetic_production()
             oidc_secrets = {
                 "schemaVersion": 2,
@@ -141,23 +211,6 @@ class NativeFileRendering(unittest.TestCase):
             self.assertEqual(livesync_ini["admins"]["admin"], production["LIVESYNC_ADMIN_PASSWORD"])
             self.assertEqual(livesync_ini["chttpd_auth"]["secret"], production["LIVESYNC_AUTH_SECRET"])
 
-            bun_bin = shutil.which("bun")
-            if bun_bin:
-                bun_work = work / "bun-check"
-                bun_work.mkdir()
-                shutil.copyfile(work / "openfit.env", bun_work / ".env")
-                bun_out = subprocess.run(
-                    [bun_bin, "-e", "console.log(JSON.stringify([process.env.BETTER_AUTH_SECRET, process.env.OIDC_1_CLIENT_ID, process.env.OIDC_1_CLIENT_SECRET, process.env.ADMIN_USER ?? null, process.env.ADMIN_PASSWORD ?? null]))"],
-                    cwd=bun_work,
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout
-                self.assertEqual(
-                    json.loads(bun_out),
-                    [production["OPENFIT_SECRET"], desired["oauthProviders"]["openfit"]["client_id"], "o" * 64, None, None],
-                )
-
             config_env_keys = set(re.findall(r"(?m)^([A-Za-z_][A-Za-z0-9_]*)=", (ROOT / "services/config.env").read_text()))
             env_lines = dict(
                 line.split("=", 1)
@@ -183,6 +236,12 @@ class NativeFileRendering(unittest.TestCase):
             out = render(bad_wg, expected_status=2)
             self.assertIn("invalid_wireguard_credential", out)
             self.assertEqual((work / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
+
+            self._assert_openfit_credential_delivery(work, rendered_paths, {
+                "BETTER_AUTH_SECRET": production["OPENFIT_SECRET"],
+                "OIDC_1_CLIENT_ID": desired["oauthProviders"]["openfit"]["client_id"],
+                "OIDC_1_CLIENT_SECRET": oidc_secrets["oauthProviders"]["openfit"]["client_secret"],
+            })
 
     def test_community_sops_end_to_end_decryption_and_compose_validation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-sops-e2e-") as directory:

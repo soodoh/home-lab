@@ -7,7 +7,7 @@ resource "omada_wireless_network" "ssid" {
 
   site                   = local.site_name
   wlan_group_id          = each.value.wlan_group_id
-  name                   = local.inventory.ssid_names[each.key]
+  name                   = each.value.name
   band                   = each.value.band
   security               = each.value.security
   broadcast              = each.value.broadcast

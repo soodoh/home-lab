@@ -2,11 +2,20 @@ locals {
   desired = jsondecode(file("${path.module}/desired.json"))
   # The source is private in Git. Keep the provider's prior state marking so
   # the move to SOPS alone doesn't trigger writes to live network settings.
-  inventory         = nonsensitive(var.omada_inventory)
-  site_name         = local.inventory.site_name
-  wireless_networks = local.desired.wireless_networks
-  reservations      = { for entry in local.inventory.reservations : entry.mac => entry }
-  port_forwards     = local.desired.port_forwards
+  inventory = nonsensitive(var.omada_inventory)
+  site_name = local.inventory.site_name
+
+  # Keep key values out of validation diagnostics, not out of resource addresses.
+  wireless_network_policy_keys = sensitive(toset(keys(local.desired.wireless_networks)))
+
+  # Let inventory validation report missing names instead of indexing a missing key.
+  wireless_networks = {
+    for key, policy in local.desired.wireless_networks : key => merge(policy, {
+      name = local.inventory.ssid_names[key]
+    }) if contains(keys(local.inventory.ssid_names), key)
+  }
+  reservations  = { for entry in local.inventory.reservations : entry.mac => entry }
+  port_forwards = local.desired.port_forwards
 }
 
 provider "omada" {
