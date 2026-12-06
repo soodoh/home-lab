@@ -1,0 +1,50 @@
+---
+- name: Confirm authenticated non-admin LiveSync session
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/_session"
+    method: GET
+    url_username: "{{ livesync_user.username }}"
+    url_password: "{{ livesync_user.password }}"
+    force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+    status_code: [200]
+  register: livesync_verified_session
+  changed_when: false
+  failed_when: >-
+    livesync_verified_session.status != 200
+    or livesync_verified_session.json.ok | default(false) is not true
+    or livesync_verified_session.json.userCtx.name | default(none) != livesync_user.username
+    or livesync_verified_session.json.userCtx.roles | default(none) != []
+  no_log: true
+
+- name: Confirm effective LiveSync vault read or authorization denial
+  ansible.builtin.uri:
+    url: "{{ livesync_couchdb_url }}/{{ livesync_verify_db.name | urlencode }}/_all_docs?limit=0"
+    method: GET
+    url_username: "{{ livesync_user.username }}"
+    url_password: "{{ livesync_user.password }}"
+    force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+    status_code: [200, 403]
+  loop: "{{ livesync_databases }}"
+  loop_control:
+    loop_var: livesync_verify_db
+  register: livesync_vault_read
+  changed_when: false
+  # The pinned CouchDB distinguishes a database ACL refusal from failed authentication (401).
+  failed_when: >-
+    not (
+      (livesync_vault_read.status == 200
+       and livesync_vault_read.json.total_rows | default(none) is integer
+       and livesync_vault_read.json.total_rows >= 0
+       and livesync_vault_read.json.rows | default(none) == [])
+      if livesync_user.username in livesync_verify_db.users else
+      (livesync_vault_read.status == 403
+       and livesync_vault_read.json.error | default('') == 'forbidden'
+       and livesync_vault_read.json.reason | default('') == 'You are not allowed to access this db.')
+    )
+  no_log: true

@@ -291,6 +291,9 @@ jobs:
       - name: Test Nextcloud OIDC convergence
         run: python scripts/test-nextcloud-oidc-convergence.py
 
+      - name: Test LiveSync account and vault convergence
+        run: python scripts/test-livesync-convergence.py
+
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
     if: ${{ always() }}
