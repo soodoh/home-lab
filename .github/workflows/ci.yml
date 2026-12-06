@@ -65,7 +65,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.3
+          version: 2026.12.4
           install_args: "--locked"
 
       - name: Install source-validation system tools
@@ -204,7 +204,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.3
+          version: 2026.12.4
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
@@ -274,7 +274,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.3
+          version: 2026.12.4
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
