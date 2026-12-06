@@ -17,46 +17,31 @@
   ansible.builtin.set_fact:
     compose_native_working_dirs: "{{ compose_native_working_dir_labels.stdout_lines | map('from_json') | unique(case_sensitive=true) | list }}"
 
-- name: Inspect the committed publication record and unfinished journal
-  ansible.builtin.stat:
-    path: "{{ item }}"
-    follow: false
-    get_checksum: false
-  loop:
-    - /var/lib/home-lab/publication/active.json
-    - /var/lib/home-lab/publication/journal
-  register: compose_native_publication_paths
-  become: true
-  check_mode: false
-
-- name: Require observed Komodo ownership and no interrupted publication
+- name: Require a single approved Komodo Compose working directory
   ansible.builtin.assert:
     that:
-      - not compose_native_publication_paths.results[1].stat.exists
-      - compose_native_working_dirs | length > 0
-      - compose_native_working_dirs | difference(['/etc/komodo/stacks/home-lab', '/var/lib/home-lab/publication/current']) | length == 0
-      - compose_native_publication_paths.results[0].stat.exists or compose_native_working_dirs == ['/etc/komodo/stacks/home-lab']
-    fail_msg: Unrecognized Komodo Compose ownership or unfinished publication; inspect and resolve it before other host mutations.
+      - compose_native_working_dirs | length == 1
+      - compose_native_working_dirs[0].startswith('/etc/komodo/')
+      - not compose_native_working_dirs[0].endswith('/')
+      - "'//' not in compose_native_working_dirs[0]"
+      - "'.' not in compose_native_working_dirs[0].split('/')"
+      - "'..' not in compose_native_working_dirs[0].split('/')"
+    fail_msg: Running Compose containers must share a single Komodo working directory under /etc/komodo/.
 
-- name: Select the active Komodo Compose working directory
+- name: Select the active Komodo Compose working directory and CLI
   ansible.builtin.set_fact:
-    compose_native_observed_dir: >-
-      {{ '/var/lib/home-lab/publication/current' if compose_native_publication_paths.results[0].stat.exists
-         else '/etc/komodo/stacks/home-lab' }}
-
-- name: Select the active Komodo Compose CLI
-  ansible.builtin.set_fact:
+    compose_native_observed_dir: "{{ compose_native_working_dirs[0] }}"
     compose_native_observed_cli:
       - /usr/bin/docker
       - compose
       - --project-name
       - "{{ compose_native_project_name }}"
       - --project-directory
-      - "{{ compose_native_observed_dir }}"
+      - "{{ compose_native_working_dirs[0] }}"
       - --env-file
       - "{{ compose_native_runtime_env_path }}"
       - --file
-      - "{{ compose_native_observed_dir }}/docker-compose.yml"
+      - "{{ compose_native_working_dirs[0] }}/docker-compose.yml"
 
 - name: List declared Compose services
   ansible.builtin.command:

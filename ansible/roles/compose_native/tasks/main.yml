@@ -1,4 +1,4 @@
 ---
 - name: Refuse an implicit Compose role action
   ansible.builtin.fail:
-    msg: Import compose_native with tasks_from=observe, tasks_from=provision, tasks_from=credentials or tasks_from=runtime-paths.
+    msg: Import compose_native with tasks_from=observe, tasks_from=provision, tasks_from=credentials, tasks_from=recreate or tasks_from=runtime-paths.

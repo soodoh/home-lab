@@ -25,8 +25,8 @@ Replacement of deployment-owned application configuration and credentials,
 including refreshing the running consumers affected by those replacements.
 
 **Host lock**:
-The single exclusive lock on the Docker host that serializes managed Compose
-mutations, Nextcloud OIDC commands, Borgmatic captures, and image pruning.
+The single exclusive lock on the Docker host that serializes Compose mutations,
+database-password recreations, Borgmatic captures, and image pruning.
 _Avoid_: deploy lock, mutex file
 
 **Mutation admission**:

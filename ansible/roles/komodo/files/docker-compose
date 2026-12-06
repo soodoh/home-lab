@@ -1,8 +1,0 @@
-#!/bin/sh
-# Periphery's legacy Compose executable selector supplies argv without evaluating it here.
-set -eu
-umask 077
-printf '%s\0' "$(pwd -P)" "$@" | exec /usr/bin/curl -q --noproxy '*' \
-    --unix-socket /run/home-lab-publication/compose.sock --http1.0 \
-    --connect-timeout 2 --max-time 2420 --silent --show-error --fail-with-body \
-    --header 'Content-Type: application/octet-stream' --data-binary @- http://localhost/compose

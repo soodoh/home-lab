@@ -1,9 +1,12 @@
 ---
-nextcloud_oidc_publication_command: /usr/local/libexec/home-lab/publication/managed-publication.py
+nextcloud_oidc_docker_bin: /usr/bin/docker
+nextcloud_oidc_container: nextcloud
 nextcloud_oidc_occ_path: /var/www/html/occ
+nextcloud_oidc_host_secret_file: /etc/docker-compose/credentials/nextcloud-oidc-client-secret
 nextcloud_oidc_container_secret_file: /run/secrets/nextcloud_oidc_client_secret
 nextcloud_oidc_provider_identifier: authentik
-nextcloud_oidc_authentik_desired_file: "{{ (home_lab_controller_root | default(playbook_dir ~ '/../..')) }}/infrastructure/tofu/authentik/desired.json"
+nextcloud_oidc_client_id: nextcloud
+nextcloud_oidc_discovery_uri: https://auth.diloreto.com/application/o/nextcloud/.well-known/openid-configuration
 nextcloud_oidc_post_logout_uri: https://nextcloud.diloreto.com
 nextcloud_oidc_scope: openid email profile
 nextcloud_oidc_mapping_uid: preferred_username

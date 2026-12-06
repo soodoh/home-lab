@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native Ansible Compose credential rendering and runtime-path behavior."""
+"""Exercise native Ansible Compose credential rendering, pruning, and runtime-path behavior."""
 
 import configparser
 import copy
@@ -21,8 +21,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # noqa: E402
 
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
-AUTHENTIK_DESIRED = Path("infrastructure/tofu/authentik/desired.json")
-OPENFIT_DOTENV = "/etc/docker-compose/credentials/openfit.env"
 
 
 def _synthetic_production() -> dict[str, str]:
@@ -68,15 +66,6 @@ class NativeFileRendering(unittest.TestCase):
         rendered = rendered_paths[definition["file"]]
         self.assertTrue(rendered.is_file(), "Ansible did not render the OpenFit secret source")
 
-        self.assertTrue(Path("/var/run/docker.sock").is_socket(), "Pinned Bun probe requires a local Docker fixture socket")
-        docker_config = work / "docker"
-        docker_config.mkdir(exist_ok=True)
-        (docker_config / "config.json").write_text('{"auths":{"https://index.docker.io/v1/":{}}}')
-        docker_env = {
-            "PATH": os.environ["PATH"], "HOME": str(work), "TMPDIR": str(work),
-            "DOCKER_CONFIG": str(docker_config), "DOCKER_HOST": "unix:///var/run/docker.sock",
-        }
-
         # Keep expected values out of container arguments and probe output.
         expected_hashes = {key: hashlib.sha256(value.encode()).hexdigest() for key, value in expected.items()}
         probe = f"const expected = {json.dumps(expected_hashes)};\n" + """
@@ -116,9 +105,9 @@ console.log("OpenFit credentials loaded");
             fixture.write_text(yaml.safe_dump(model, sort_keys=False))
             return subprocess.run(
                 ["docker", "compose", "--env-file", os.devnull, "--project-name", f"openfit-{work.name}",
-                 "-f", str(fixture), "run", "--pull", "never", "--rm", "--no-deps", "-T", "openfit"],
+                 "-f", str(fixture), "run", "--rm", "--no-deps", "-T", "openfit"],
                 cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180,
-                env=docker_env,
+                env={key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")},
             )
 
         # The same Bun probe must run and report all keys missing without the secret.
@@ -158,11 +147,6 @@ console.log("OpenFit credentials loaded");
             oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
             cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
             environment_path = work / "production.env"
-            selected_source = work / "source"
-            desired_file = selected_source / AUTHENTIK_DESIRED
-            desired_file.parent.mkdir(parents=True)
-            (selected_source / "services").symlink_to(ROOT / "services", target_is_directory=True)
-            shutil.copyfile(ROOT / AUTHENTIK_DESIRED, desired_file)
             playbook = [{
                 "name": "Exercise native credential rendering",
                 "hosts": "localhost",
@@ -171,7 +155,6 @@ console.log("OpenFit credentials loaded");
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
                     "home_lab_controller_root": str(ROOT),
-                    "compose_native_selected_root": str(selected_source),
                     "compose_native_credentials_dir": str(work),
                     "compose_native_credentials": credentials,
                     "sops_authority_production_file": str(prod_sops),
@@ -194,7 +177,7 @@ console.log("OpenFit credentials loaded");
                 self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
                 return result.stdout + result.stderr
 
-            desired = json.loads(desired_file.read_text())
+            desired = json.loads((ROOT / "infrastructure/tofu/authentik/desired.json").read_text())
             first = render(production)
             self.assertNotRegex(first, r"changed=0\s")
             for item in credentials["files"]:
@@ -254,47 +237,11 @@ console.log("OpenFit credentials loaded");
             self.assertIn("invalid_wireguard_credential", out)
             self.assertEqual((work / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
 
-            dotenv = rendered_paths[OPENFIT_DOTENV]
-            baseline = work / "openfit-baseline.env"
-            baseline.write_bytes(dotenv.read_bytes())
-            self.assertIn("OIDC_1_CLIENT_ID='openfit'\n", baseline.read_text())
-            self.assertIn("OIDC_1_ISSUER='https://auth.diloreto.com/application/o/openfit'\n", baseline.read_text())
-            for collection, field, value, assertion in (
-                ("applications", "provider_id", "nextcloud", "application link and slug"),
-                ("applications", "slug", "unsafe?slug", "application link and slug"),
-                ("oauthProviders", "issuer_mode", "global", "OAuth client ID and per-provider issuer"),
-                ("oauthProviders", "client_id", "two\nlines", "OAuth client ID and per-provider issuer"),
-            ):
-                with self.subTest(field=field):
-                    invalid = copy.deepcopy(desired)
-                    invalid[collection]["openfit"][field] = value
-                    desired_file.write_text(json.dumps(invalid))
-                    out = render({**production, "SONARR_API_KEY": "must-not-write"}, expected_status=2)
-                    self.assertIn(assertion, out)
-                    self.assertEqual(dotenv.read_bytes(), baseline.read_bytes())
-                    self.assertEqual((work / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
-
-            client_id = "fixture-$HOME'quote\\tail"
-            issuer = "https://auth.diloreto.com/application/o/openfit-fixture-issuer"
-            desired["applications"]["openfit"]["slug"] = "openfit-fixture-issuer"
-            desired["oauthProviders"]["openfit"]["client_id"] = client_id
-            desired_file.write_text(json.dumps(desired))
-            self.assertRegex(render(production), r"changed=1\s")
-            self.assertRegex(render(production), r"changed=0\s")
-            self.assertIn("OIDC_1_CLIENT_ID=`fixture-\\$HOME'quote\\tail`\n", dotenv.read_text())
-            self.assertIn(f"OIDC_1_ISSUER='{issuer}'\n", dotenv.read_text())
-
-            for dotenv_path, expected_id, expected_issuer in (
-                (baseline, "openfit", "https://auth.diloreto.com/application/o/openfit"),
-                (dotenv, client_id, issuer),
-            ):
-                with self.subTest(reader=dotenv_path.name):
-                    self._assert_openfit_credential_delivery(work, {**rendered_paths, OPENFIT_DOTENV: dotenv_path}, {
-                        "BETTER_AUTH_SECRET": production["OPENFIT_SECRET"],
-                        "OIDC_1_CLIENT_ID": expected_id,
-                        "OIDC_1_CLIENT_SECRET": oidc_secrets["oauthProviders"]["openfit"]["client_secret"],
-                        "OIDC_1_ISSUER": expected_issuer,
-                    })
+            self._assert_openfit_credential_delivery(work, rendered_paths, {
+                "BETTER_AUTH_SECRET": production["OPENFIT_SECRET"],
+                "OIDC_1_CLIENT_ID": desired["oauthProviders"]["openfit"]["client_id"],
+                "OIDC_1_CLIENT_SECRET": oidc_secrets["oauthProviders"]["openfit"]["client_secret"],
+            })
 
     def test_community_sops_end_to_end_decryption_and_compose_validation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-sops-e2e-") as directory:
@@ -361,14 +308,9 @@ console.log("OpenFit credentials loaded");
                 cwd=ROOT, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(compose.returncode, 0, compose.stderr)
-            services = json.loads(compose.stdout)["services"]
-            openfit = services["openfit"]
-            self.assertNotIn("env_file", openfit)
-            self.assertFalse({"BETTER_AUTH_SECRET", "OIDC_1_CLIENT_ID", "OIDC_1_CLIENT_SECRET", "OIDC_1_ISSUER",
-                              "ADMIN_USER", "ADMIN_PASSWORD"} & openfit["environment"].keys())
             camera_mounts = {
                 mount["source"]: mount["target"]
-                for mount in services["frigate"]["secrets"]
+                for mount in json.loads(compose.stdout)["services"]["frigate"]["secrets"]
                 if mount["source"].startswith("FRIGATE_CAMERA_")
             }
             expected_mounts = {}
@@ -484,6 +426,39 @@ console.log("OpenFit credentials loaded");
                 self.assertIn("Require a single safe Wolf profile path component", output)
                 self.assertNotIn(profile, output)
 
+    def test_prunes_only_retired_regular_credential_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:
+            work = Path(directory)
+            cred_dir = work / "credentials"
+            cred_dir.mkdir(mode=0o700)
+            declared = cred_dir / "prowlarr-api-key"
+            declared.write_text("synthetic-declared", encoding="utf-8")
+            retired = cred_dir / "mam-initial-id"
+            retired.write_text("synthetic-retired", encoding="utf-8")
+            external = work / "external-target"
+            external.write_text("keep-me", encoding="utf-8")
+            link = cred_dir / "unexpected-link"
+            link.symlink_to(external)
+
+            result = _run_play(work, [{
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_credentials_dir": str(cred_dir),
+                    "compose_native_credentials": {"files": [{"path": str(declared)}]},
+                },
+                "tasks": [
+                    {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "prune-credentials"}},
+                ],
+            }])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(declared.is_file())
+            self.assertFalse(retired.exists())
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(external.read_text(encoding="utf-8"), "keep-me")
+
     def test_runtime_paths_initializes_without_overwriting_certificates(self) -> None:
         with tempfile.TemporaryDirectory(prefix="compose-runtime-test-") as directory:
             work = Path(directory)
@@ -555,7 +530,77 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
             self.assertRegex(res2.stdout, r"changed=0\s")
 
+    def test_locked_recreate_serializes_via_host_lock(self) -> None:
+        import fcntl
+        import sys
+
+        with tempfile.TemporaryDirectory(prefix="compose-recreate-test-") as directory:
+            work = Path(directory)
+            lock_path = work / "host.lock"
+            lock_path.write_text("", encoding="utf-8")
+            captured = work / "compose-args.json"
+
+            fake_compose = work / "fake-compose"
+            fake_compose.write_text(
+                f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+Path({str(captured)!r}).write_text(json.dumps(sys.argv[1:]))
+""",
+                encoding="utf-8",
+            )
+            fake_compose.chmod(0o755)
+
+            flock_bin = shutil.which("flock")
+            if not flock_bin:
+                fake_flock = work / "fake-flock"
+                fake_flock.write_text(
+                    f"""#!{sys.executable}
+import fcntl, sys
+fd = int(sys.argv[-1])
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(1)
+""",
+                    encoding="utf-8",
+                )
+                fake_flock.chmod(0o755)
+                flock_bin = str(fake_flock)
+
+            play = [{
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {
+                    "ansible_become": False,
+                    "ansible_python_interpreter": shutil.which("python3"),
+                    "compose_native_home": str(work),
+                    "host_primitives_lock_path": str(lock_path),
+                    "compose_native_flock_bin": flock_bin,
+                    "compose_native_flock_timeout": 1,
+                    "compose_native_observed_cli": [str(fake_compose), "--project-name", "docker-compose"],
+                    "compose_native_recreate_services": ["nextcloud-db", "nextcloud", "nextcloud-db"],
+                },
+                "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "recreate"}}],
+            }]
+
+            # Contended lock must fail without running compose
+            with lock_path.open("rb") as holder:
+                fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    blocked = _run_play(work, play)
+                finally:
+                    fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertFalse(captured.exists())
+
+            # Uncontended lock runs force-recreate with deduplicated services
+            ok = _run_play(work, play)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            argv = json.loads(captured.read_text(encoding="utf-8"))
+            self.assertIn("--force-recreate", argv)
+            self.assertEqual(argv[-2:], ["nextcloud-db", "nextcloud"])
+
 
 if __name__ == "__main__":
-    os.umask(0o077)
     unittest.main()
