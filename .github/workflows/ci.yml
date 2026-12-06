@@ -172,6 +172,9 @@ jobs:
       - name: Validate Authentik foundation inventory
         run: python scripts/controller/test-authentik-tofu-foundation.py
 
+      - name: Test Compose credential source matching
+        run: python scripts/controller/test-compose-credential-inputs.py
+
       - name: Syntax-check retained playbooks
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg

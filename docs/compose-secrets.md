@@ -5,7 +5,7 @@
 This catalogs credential inputs in the committed root Compose project and the
 file-delivery interfaces of its pinned images. It is design guidance, **not** a
 host observation receipt or deployment approval. Reobserve with
-[`observe-compose.yml`](../ansible/playbooks/observe-compose.yml) and inspect
+[`observe.yml --tags compose`](../ansible/playbooks/observe.yml) and inspect
 only credential names, source compatibility and protected file metadata before
 activation. Never print resolved Compose, container environment values or
 application configuration containing credentials.
@@ -30,7 +30,9 @@ decrypts SOPS inputs natively via `community.sops`, validates all bindings and
 values before writing, and renders templates via Ansible `copy`/`template`. Vaultwarden's secret
 retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
 is removed, but its encrypted source is neither deleted nor revoked.
-`production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
+`production.env` is protected CLI interpolation, not a blanket service `env_file`.
+It still supplies protected values to native Compose model resolution (including
+Hermes's OIDC client secret and upstream API key).
 
 BookOrbit reads native `POSTGRES_PASSWORD_FILE`, `JWT_SECRET_FILE`,
 `SETUP_BOOTSTRAP_TOKEN_FILE` and `BOOK_REQUEST_ENCRYPTION_KEY_FILE` inputs from
@@ -239,17 +241,13 @@ These are not included as additional passwords/API keys in the count:
    Mindwtr is an explicit exception for **entrypoint** startup: its upstream root
    handoff copies the file and then drops the server to `bun:bun`.
    Adjust the observer's current root:root/0600-only assertion accordingly. [D2, M2]
-4. **Recreate on changed secret-file contents.** Ansible's atomic file replacement
-   can leave an existing bind mount pointing at the old inode. An unchanged file
-   path is not a changed Compose environment, so do not rely on `recreate: auto`
-   to propagate a new value. Register protected file changes and explicitly
-   recreate consumers through native Compose convergence without exposing secret
-   digests. The deployment interface observes live managed bind-mount
-   inode/metadata changes and recreates only their declared consumers. Native
-   rsync preserves unchanged source mounts, including directory mounts; native
-   Compose handles image/model/environment changes with `recreate: auto`.
-   Approval must cover affected consumers and any native dependency recreation,
-   not an unconditional project-wide restart.
+4. **Refresh and verify affected readers.** Ansible's atomic replacement can
+   leave an existing file bind on the old inode even when Docker reports the same
+   mount source. Changing an opaque, non-secret generation label on affected
+   services lets native Compose recreate them selectively. A label or a new
+   container ID is not app readback. Approve affected consumers and any native
+   dependency recreation, not a project-wide restart. This mechanism has been
+   exercised in the isolated fixture below, not installed on the stack.
 5. **Resolve recovery before removing dotenv copies.** The Borgmatic
    `source_directories` list now declares both `production.env`
    and `/etc/docker-compose/credentials`. Recyclarr's read-only `secrets.yml` is
@@ -265,6 +263,44 @@ These are not included as additional passwords/API keys in the count:
    Frigate MQTT/cameras, Arr APIs, Unpackerr and Recyclarr. Preserve Arr/OpenTofu
    ownership and existing backup/host-lock admission; use fresh observations and
    approved convergence, not ad hoc production `docker exec` changes.
+
+## Credential publication boundary
+
+The repository's input matcher is a read-only building block, not deployment
+admission. Run it from trusted controller code using the controller Python
+with PyYAML and both Git objects available locally. Exact mode refuses any
+selected SHA other than the reviewed one, even if its tree is compatible.
+`--allow-image-only` compares a settled baseline, not an approved pending
+credential change. It compares all tracked paths and permits
+same-repository version/digest changes at pinned image leaves in the reviewed
+root's direct includes (including the isolated Nextcloud image anchor). It does
+not consult the checkout, SOPS, credential bytes, or a registry, and it does not
+approve major releases or downgrades. It does not prove that Ansible actually
+rendered those bytes or that Periphery used that same immutable view for `up`.
+
+```sh
+python3 scripts/controller/compose_credential_inputs.py . "$reviewed_sha" "$selected_sha"
+python3 scripts/controller/test-compose-credential-inputs.py
+```
+
+The [offline Compose fixture](../scripts/controller/test-compose-credential-refresh.py)
+uses a local Unix Docker socket, two pre-cached `python` slim images
+(`3.13-slim`, `3.12-slim`), and a unique project and input volume. Two ordered
+`-f` files merge an included reader service with an opaque generation label.
+Native `up` demonstrates a stale mount after atomic replacement, reads from the
+startup consumer after the selective refresh, changes only the peer for an
+image-only update, and preserves the last verified before-image through an
+unhealthy `up`. It prints no resolved model or fixture values. Set
+`HOME_LAB_COMPOSE_FIXTURE_HOST` to an explicitly selected local test socket.
+
+Neither tool is deployment admission or a deployed publication guarantee.
+Komodo publication is blocked: its pinned Core and Periphery have not qualified
+`file_paths` merge behavior, an exact revision through `up` and readback, or
+exclusion of the morning schedule and other writers during pending work. Native
+Compose resolves protected interpolation today. There is no private proof that
+Komodo's merged config, errors, Update/API data and Core backups do not retain
+it. Checkout-backed app configs, live consumer proof and retirement are outside
+these fixtures.
 
 ## Primary sources
 

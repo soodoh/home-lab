@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native Ansible Compose credential rendering, pruning, and runtime-path behavior."""
+"""Exercise native Ansible Compose credential rendering and runtime-path behavior."""
 
 import configparser
 import copy
@@ -249,9 +249,14 @@ class NativeFileRendering(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(compose.returncode, 0, compose.stderr)
+            model = json.loads(compose.stdout)
+            hermes = model["services"]["hermes"]["environment"]
+            self.assertTrue(hermes["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"] == "h" * 64)
+            self.assertTrue(hermes["OPENAI_API_KEY"] == cli_proxy["API_KEY"])
+
             camera_mounts = {
                 mount["source"]: mount["target"]
-                for mount in json.loads(compose.stdout)["services"]["frigate"]["secrets"]
+                for mount in model["services"]["frigate"]["secrets"]
                 if mount["source"].startswith("FRIGATE_CAMERA_")
             }
             expected_mounts = {}
@@ -366,39 +371,6 @@ class NativeFileRendering(unittest.TestCase):
                 self.assertEqual(result.returncode, status, output)
                 self.assertIn("Require a single safe Wolf profile path component", output)
                 self.assertNotIn(profile, output)
-
-    def test_prunes_only_retired_regular_credential_files(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="native-credential-prune-test-") as directory:
-            work = Path(directory)
-            cred_dir = work / "credentials"
-            cred_dir.mkdir(mode=0o700)
-            declared = cred_dir / "prowlarr-api-key"
-            declared.write_text("synthetic-declared", encoding="utf-8")
-            retired = cred_dir / "mam-initial-id"
-            retired.write_text("synthetic-retired", encoding="utf-8")
-            external = work / "external-target"
-            external.write_text("keep-me", encoding="utf-8")
-            link = cred_dir / "unexpected-link"
-            link.symlink_to(external)
-
-            result = _run_play(work, [{
-                "hosts": "localhost",
-                "gather_facts": False,
-                "vars": {
-                    "ansible_become": False,
-                    "ansible_python_interpreter": shutil.which("python3"),
-                    "compose_native_credentials_dir": str(cred_dir),
-                    "compose_native_credentials": {"files": [{"path": str(declared)}]},
-                },
-                "tasks": [
-                    {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "prune-credentials"}},
-                ],
-            }])
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue(declared.is_file())
-            self.assertFalse(retired.exists())
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(external.read_text(encoding="utf-8"), "keep-me")
 
     def test_runtime_paths_initializes_without_overwriting_certificates(self) -> None:
         with tempfile.TemporaryDirectory(prefix="compose-runtime-test-") as directory:

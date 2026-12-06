@@ -701,21 +701,14 @@ never revoke it based on removal of an old ingress route.
 
 ## Converge managed hosts
 
-[`site.yml`](../ansible/playbooks/site.yml) owns the complete Docker-host
-convergence: it observes active Compose, makes a fresh backup and checks strict
-backup freshness, checks Tailscale identity and GOST DNS, converges locale and
-SSH access, backup tools and units, Docker maintenance and the complete committed
-Compose project, then observes the result. Source publication uses native rsync
-with checksums, delayed updates and deletion. Publication is **not** atomic across
-the whole tree. Only consumers of changed managed file mounts are explicitly
-recreated; native Compose's `recreate: auto` handles model/image/environment
-changes and removes orphans (returning from Komodo to native Compose uses
-`recreate: always` across the project so every container moves cleanly onto
-`/srv/docker-compose/current`).
-Mutable application-state mounts are excluded, not a restart signal. Unchanged
-services are not restarted just because another image changed. Check mode
-validates active state; do not apply after a refused observation or check.
-Do not claim a changed artifact is backed up until strict admission succeeds.
+[`site.yml`](../ansible/playbooks/site.yml) owns Docker-host prerequisites:
+it observes active Compose, makes a fresh backup and checks strict backup
+freshness, checks Tailscale identity and GOST DNS, and converges locale, SSH
+access, backup tools and units, Docker maintenance, and host-side Compose
+inputs. It does not update the application's Komodo checkout or recreate its
+Compose containers. Check mode validates active state; do not apply after a
+refused observation or check. Do not claim a changed artifact is backed up
+until strict admission succeeds.
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --check
@@ -750,22 +743,31 @@ use the installed configuration; they do not decrypt this inventory.
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and the Borgmatic systemd units define recurring capture, pruning, integrity
 checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
-stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
-SOPS credentials, provision runtime paths, and prune retired credential files
-before triggering a Komodo deploy. If a Compose change adds or changes SOPS
-bindings, render from the same revision before Komodo can deploy that revision:
+stack convergence from `main`. Use `site.yml` (or `--tags compose`) to render
+SOPS credentials and provision runtime paths before a reviewed manual Komodo
+deploy. If a Compose change adds or changes SOPS bindings, render from the same
+reviewed revision that Komodo will deploy. If the revisions cannot be kept
+aligned, defer the change. Provision leaves unlisted files in place; retirement
+requires separate live consumer and recovery review.
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check
 ansible-playbook ansible/playbooks/site.yml --tags compose
 ```
 
-After pushing reviewed changes to `main`, trigger a Compose deploy through the
-Komodo Web UI (`https://komodo.ts.diloreto.com`), let the scheduled
-`morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use the
-pinned `km` CLI (`km deploy stack home-lab`, authenticated via
-`KOMODO_CLI_HOST`, `KOMODO_CLI_KEY`, and `KOMODO_CLI_SECRET`), then observe live
-Compose health on `docker-host`.
+Trigger the reviewed deploy through the Komodo Web UI
+(`https://komodo.ts.diloreto.com`) or the pinned `km deploy stack home-lab` CLI
+(authenticated via `KOMODO_CLI_HOST`, `KOMODO_CLI_KEY`, and `KOMODO_CLI_SECRET`),
+then verify the deployed revision and observe affected consumers and live Compose
+health on `docker-host`. If credential bytes change at an unchanged mount path,
+include explicit recreation of affected consumers and application readback in the
+approved change; defer if either cannot be verified. Ordinary image updates still
+run at 06:00 Pacific through
+`morning-compose-deploy`. The current schedule does **not** defer on unpublished
+credential inputs. Keep a credential-binding change out of reach of that schedule
+until its manual review and render are coordinated. Neither ordinary provision nor
+the backup stamp enforces revision matching or proves credential refresh; see the
+[credential publication boundary](compose-secrets.md#credential-publication-boundary).
 
 After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently

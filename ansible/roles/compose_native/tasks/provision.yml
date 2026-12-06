@@ -19,10 +19,6 @@
 - name: Admit and provision managed application directories and certificate stores
   ansible.builtin.include_tasks: runtime-paths.yml
 
-- name: Prune retired credential files no longer declared in services/credentials.json
-  ansible.builtin.include_tasks: prune-credentials.yml
-  when: not ansible_check_mode
-
 - name: Ensure shared host flock file exists for deploy/backup serialization
   ansible.builtin.include_role:
     name: host_primitives
