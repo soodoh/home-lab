@@ -6,6 +6,9 @@
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200, 404]
     return_content: true
   register: livesync_user_doc
@@ -19,6 +22,9 @@
     url_username: "{{ livesync_user.username }}"
     url_password: "{{ livesync_user.password }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200, 401]
   register: livesync_user_session
   changed_when: false
@@ -40,6 +46,9 @@
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     body_format: json
     body: >-
       {{ {

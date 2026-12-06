@@ -82,6 +82,21 @@ binding is `App Operators` (`operators`). OpenFit runs with
 `OIDC_1_ALLOW_ACCOUNT_CREATION=false`, no `ADMIN_USER`/`ADMIN_PASSWORD` local
 seeding, and a Traefik `openfit-deny-local-auth` rule blocking local email
 sign-in/sign-up/registration endpoints on public ingress.
+
+The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
+checks Nextcloud's discovery URL and OpenFit's issuer against each Authentik
+application's `slug` and its linked per-provider OAuth client in the same
+checkout. It also checks Nextcloud's configured client ID, both apps' strict
+redirects, and that Compose does not override OpenFit's client ID. `authentik`
+in the Nextcloud backchannel logout and OpenFit callback paths is the app-local
+identifier, not the public issuer slug. The [credential-rendering test](../scripts/controller/test-compose-credential-files.py)
+verifies that OpenFit's rendered dotenv client ID matches Authentik's public
+desired client ID when Bun is on `PATH`.
+
+These tests do not compare live Authentik or deployed application state. Review
+provider and consumer changes together and verify live sign-in separately after
+deployment.
+
 Every username must resolve to a distinct user. Managed application groups carry
 no Authentik RBAC roles; administrator/break-glass memberships remain independently
 administered. Group updates send a complete membership list:

@@ -87,6 +87,9 @@
   ansible.builtin.uri:
     url: "{{ livesync_couchdb_url }}/_up"
     method: GET
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200]
   register: livesync_up_check
   until: livesync_up_check.status == 200
@@ -103,6 +106,9 @@
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200, 404]
   register: livesync_users_db_head
   changed_when: false
@@ -117,6 +123,9 @@
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [201, 202]
   changed_when: true
   when:
@@ -137,5 +146,13 @@
   loop: "{{ livesync_databases }}"
   loop_control:
     loop_var: livesync_db
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Verify effective access for each LiveSync user
+  ansible.builtin.include_tasks: verify-user.yml
+  loop: "{{ livesync_users }}"
+  loop_control:
+    loop_var: livesync_user
   no_log: true
   when: not ansible_check_mode

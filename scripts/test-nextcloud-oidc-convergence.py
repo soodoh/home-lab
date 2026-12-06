@@ -221,10 +221,19 @@ class NextcloudOidcConvergenceTests(unittest.TestCase):
         self.assertIn("user_oidc", state["apps"]["enabled"])
         self.assertEqual(state["system_config"]["user_oidc"], {"auto_provision": True, "soft_auto_provision": False})
         self.assertEqual(state["app_config"]["allow_multiple_user_backends"], "0")
-        self.assertEqual(state["providers"]["authentik"]["_secret"], initial_secret)
-        self.assertFalse(state["providers"]["authentik"]["settings"]["uniqueUid"])
-        self.assertFalse(state["providers"]["authentik"]["settings"]["groupProvisioning"])
-        self.assertTrue(state["providers"]["authentik"]["settings"]["restrictLoginToGroups"])
+        provider = state["providers"]["authentik"]
+        defaults = yaml.safe_load((ROOT / "ansible/roles/nextcloud_oidc/defaults/main.yml").read_text())
+        discovery = defaults["nextcloud_oidc_discovery_uri"]
+        self.assertEqual(provider["identifier"], "authentik")
+        self.assertEqual(provider["clientId"], defaults["nextcloud_oidc_client_id"])
+        self.assertEqual(provider["discoveryEndpoint"], discovery)
+        self.assertEqual(provider["postLogoutUri"], defaults["nextcloud_oidc_post_logout_uri"])
+        self.assertIn(["curl", discovery], state["calls"])
+        self.assertEqual(provider["_secret"], initial_secret)
+        self.assertFalse(provider["settings"]["uniqueUid"])
+        self.assertFalse(provider["settings"]["groupProvisioning"])
+        self.assertEqual(provider["settings"]["groupWhitelistRegex"], "/^Nextcloud Users$/")
+        self.assertTrue(provider["settings"]["restrictLoginToGroups"])
 
         # 2. Second run is completely idempotent (changed=0)
         second = self._run_role()

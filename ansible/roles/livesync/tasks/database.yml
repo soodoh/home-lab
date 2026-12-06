@@ -1,11 +1,14 @@
 ---
 - name: Check existence of LiveSync database
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name | urlencode }}"
     method: HEAD
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200, 404]
   register: livesync_db_head
   changed_when: false
@@ -13,11 +16,14 @@
 
 - name: Create missing LiveSync database
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name | urlencode }}"
     method: PUT
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [201, 202]
   changed_when: true
   when: livesync_db_head.status == 404
@@ -25,11 +31,14 @@
 
 - name: Read _security policy for LiveSync database
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name | urlencode }}/_security"
     method: GET
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     status_code: [200]
     return_content: true
   register: livesync_db_security
@@ -46,14 +55,18 @@
         names: "{{ livesync_db.users | unique | sort }}"
         roles: []
     cacheable: false
+  no_log: true
 
 - name: Enforce per-database _security policy
   ansible.builtin.uri:
-    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name }}/_security"
+    url: "{{ livesync_couchdb_url }}/{{ livesync_db.name | urlencode }}/_security"
     method: PUT
     url_username: "{{ livesync_admin_user }}"
     url_password: "{{ sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD }}"
     force_basic_auth: true
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
     body_format: json
     body: "{{ livesync_db_desired_security }}"
     status_code: [200]
