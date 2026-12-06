@@ -955,6 +955,27 @@ mirror is pending. Komodo always requires the mirror, does not use the Host back
 capture stamp, and cannot request Ansible's explicit Proton observation override.
 A standalone observation is not authorization to mutate later.
 
+The dispatcher needs `docker compose config --no-env-resolution` and
+`--no-interpolate`. The Debian 13 Compose package (`2.26.1-4`) does not provide
+`--no-env-resolution`. With deployments paused, preview and separately approve
+installation of the checksum-pinned [Compose v5.8.1 release](https://github.com/docker/compose/releases/tag/v5.8.1):
+
+```sh
+ansible-playbook ansible/playbooks/configure-docker-compose-cli.yml --check
+# After reviewing the preview and obtaining separate host approval:
+ansible-playbook ansible/playbooks/configure-docker-compose-cli.yml -e docker_compose_cli_confirmed=true
+```
+
+This installs only the system-wide CLI override at
+`/usr/local/lib/docker/cli-plugins/docker-compose`. It leaves Debian's plugin,
+Docker Engine, and running containers alone, and verifies the effective plugin
+for root and the Compose observer. Review upstream signed provenance and the
+checksum for each architecture before changing the pin. A check-mode preview
+does not download the plugin. After installation, validate the selected Compose
+configuration privately before authorizing a deployment; do not dump resolved
+configuration. A change to this playbook still changes the reviewed application
+source tree, so stage the exact reviewed revision before activating it.
+
 Because Komodo cannot recreate its own `komodo-core` and `komodo-periphery`
 containers mid-deploy, updates to the standalone Komodo stack
 (`komodo/compose.yml` and `komodo/resources.toml`), bootstrap, and Komodo OIDC
@@ -995,8 +1016,9 @@ schedule disabled:
    exists, save, and reopen the Procedure to verify it is off. Verify no
    deployment is running. Do not run the unfiltered `home-lab-sync`: its final
    procedure settings would enable the schedule.
-2. Review `ansible-playbook ansible/playbooks/configure-backup-admission.yml --check`
-   and separately apply without `--check`. This installs the checker and socket
+2. Review and separately install the pinned Compose CLI as above before
+   previewing Komodo. Review `configure-backup-admission.yml --check` and
+   separately apply without `--check`. This installs the checker and socket
    without backing up or rendering credentials. Do this before first use of the
    new observer, including full `site.yml` (which observes first). Confirm socket
    activation, then converge the Komodo bootstrap stack. The new `selected`
