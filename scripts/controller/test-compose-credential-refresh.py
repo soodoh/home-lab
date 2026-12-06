@@ -16,8 +16,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLICATION = runpy.run_path(str(ROOT / 'ansible/roles/komodo/files/managed-publication.py'))
+ARCHIVE_TREE = PUBLICATION['archive_tree']
 BIND_MATCHES = PUBLICATION['bind_matches']
 OBSERVE_CONTAINERS = PUBLICATION['containers']
+TREE_SYNC = PUBLICATION['tree_sync']
 LABEL = "io.home-lab.credential-generation"
 OLD = b"synthetic-predecessor"
 NEW = b"synthetic-candidate"
@@ -166,6 +168,52 @@ raise SystemExit((p.parent.stat().st_mode & 0o777) != 0o700 or
         pid, mounts = state.split(b' ', 1)
         return BIND_MATCHES((container, None, None, None, int(pid), True, None, json.loads(mounts)),
                             Path(self.source), '/run/secrets/credential')
+
+    def test_uid_1000_can_read_a_directory_bind_after_source_recovery(self):
+        repo = self.work / 'repo'
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.run(['git', '-C', str(repo), *args], env=self.env, capture_output=True,
+                                  check=True, text=True, timeout=20).stdout.strip()
+
+        git('init', '--quiet')
+        relative = Path('services/data/recyclarr/configs')
+        fixture = relative / 'nested' / 'fixture.yml'
+        (repo / fixture.parent).mkdir(parents=True)
+        (repo / fixture).write_text('synthetic: true\n')
+        git('add', '--', str(fixture))
+        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+            '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture')
+
+        snapshot = self.work / 'selected'
+        current = self.work / 'current'
+        snapshot.mkdir(mode=0o700)
+        current.mkdir(mode=0o700)
+        previous_umask = os.umask(0o077)
+        try:
+            ARCHIVE_TREE(repo, git('rev-parse', 'HEAD'), snapshot)
+            # Model a directory already mounted from an interrupted publication.
+            (current / fixture.parent).mkdir(parents=True)
+            (current / fixture).write_text('synthetic: true\n')
+        finally:
+            os.umask(previous_umask)
+        mounted = current / relative
+        directory_before = mounted.stat()
+        container = self.docker('run', '--detach', '--pull', 'never', '--network', 'none', '--read-only',
+                                '--cap-drop', 'ALL', '--user', '1000:1000', '--mount',
+                                f'type=bind,source={mounted},target=/config,readonly', IMAGES[0], 'sleep', '3600')
+        cid = container.stdout.decode().strip()
+        self.addCleanup(self.docker, 'rm', '-f', cid)
+        read_config = ('exec', cid, 'python', '-c',
+                       'from pathlib import Path; import os; assert os.getuid() == 1000; '
+                       'assert Path("/config/nested/fixture.yml").read_bytes() == b"synthetic: true\\n"')
+        denied = self.docker(*read_config, status=1)
+        self.assertIn(b'PermissionError', denied.stderr)
+        TREE_SYNC(snapshot, current)
+        self.assertTrue(os.path.samestat(directory_before, mounted.stat()))
+        self.docker(*read_config)
+        self.assertEqual(current.stat().st_mode & 0o777, 0o700)
 
     def test_native_merge_refresh_and_readback_preserve_predecessors(self):
         self.store("""

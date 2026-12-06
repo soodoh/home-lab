@@ -234,6 +234,12 @@ def archive_tree(repo, revision, destination):
         if digest != blob.decode():
             raise InputRefusal('source_tree_mismatch')
         path.chmod(0o755 if mode == b'100755' else 0o644)
+    # tarfile's data filter leaves directory modes to the caller's umask.
+    # Keep the private root unchanged, but let non-root consumers traverse
+    # source directories that Compose explicitly bind-mounts into containers.
+    for directory in destination.rglob('*'):
+        if not directory.is_symlink() and directory.is_dir():
+            directory.chmod(0o755)
 
 
 def fields(node):

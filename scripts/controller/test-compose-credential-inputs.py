@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Test immutable input matching without executing any selected tree's code."""
 
+import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -71,6 +73,22 @@ class ComposeCredentialInputs(unittest.TestCase):
         git(fixture, 'update-ref', 'refs/remotes/origin/main', revision)
         git(fixture, 'remote', 'add', 'origin', 'https://github.com/soodoh/home-lab')
         return fixture, revision
+
+    def test_archive_tree_preserves_private_root_and_searchable_subdirectories(self):
+        reviewed = self.commit(self.reviewed)
+        snapshot = self.repo / 'export'
+        snapshot.mkdir(mode=0o700)
+        previous_umask = os.umask(0o077)
+        try:
+            archive_tree(self.repo, reviewed, snapshot)
+        finally:
+            os.umask(previous_umask)
+        self.assertEqual(stat.S_IMODE(snapshot.stat().st_mode), 0o700)
+        for relative in ('services', 'services/data', 'services/data/credentials'):
+            with self.subTest(relative=relative):
+                self.assertEqual(stat.S_IMODE((snapshot / relative).stat().st_mode), 0o755)
+        credential_template = snapshot / 'services/data/credentials/production.env.j2'
+        self.assertEqual(stat.S_IMODE(credential_template.stat().st_mode), 0o644)
 
     def test_exact_commit_never_accepts_an_image_only_revision(self):
         reader = "services/reader.yml"
