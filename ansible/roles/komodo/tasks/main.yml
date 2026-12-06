@@ -1,4 +1,25 @@
 ---
+- name: Read native Compose config capabilities as used by the dispatcher
+  ansible.builtin.command:
+    argv: [/usr/bin/docker, --host, 'unix:///var/run/docker.sock', compose, config, --help]
+  become: true
+  environment:
+    HOME: /root
+    DOCKER_CONFIG: /root/.docker
+  register: komodo_compose_config_help
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Require Compose config flags before previewing or changing Komodo
+  ansible.builtin.assert:
+    that:
+      - komodo_compose_config_help.rc | default(-1) == 0
+      - "'--no-env-resolution' in komodo_compose_config_help.stdout | default('')"
+      - "'--no-interpolate' in komodo_compose_config_help.stdout | default('')"
+    fail_msg: Install the reviewed host plugin with configure-docker-compose-cli.yml before configuring Komodo.
+    quiet: true
+
 - name: Require the installed backup admission endpoint before converging Komodo
   become: true
   when: not ansible_check_mode
