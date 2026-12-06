@@ -154,9 +154,11 @@ ansible-playbook ansible/playbooks/observe.yml --tags hosts,compose,backups,prox
 ```
 
 Run the relevant observer afresh before **each** plan or host apply. Backup
-observation never creates a backup. The observer checks archive freshness for
-both `games` and `nfs` (24 hours in strict mode, 48 in routine mode by default)
-and the Proton mirror success timestamp (48 hours). For routine observation use
+observation never creates a backup. The installed Backup admission checker
+checks the newest `games` archive (strict 24 hours, routine 48), the newest
+`nfs` archive (48 hours in either class), and the Proton mirror success stamp
+(48 hours in either class). Limits are inclusive after rounding ages to two
+decimal places, with up to 0.5 hours of future clock skew. For routine observation use
 `ansible-playbook ansible/playbooks/observe.yml --tags backups -e borgmatic_backup_observe_admission=routine`.
 
 Before data-class Compose changes, the deployment playbook makes a fresh
@@ -614,19 +616,13 @@ and reloads Mosquitto via `SIGHUP`.
 
 PostgreSQL (`authentik-postgres`, `bookorbit-db`) and MariaDB (`nextcloud-db`)
 ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
-its DB password into `config.php` at bootstrap. After rotating a database
-password in `secrets/production.sops.yaml`, run the approval-gated playbook
-(never routine `site.yml` alone):
-
-```sh
-ansible-playbook ansible/playbooks/rotate-db-passwords.yml --check
-ansible-playbook ansible/playbooks/rotate-db-passwords.yml -e db_password_rotation_confirmed=true
-```
-
-It rotates out-of-sync in-database roles via local Unix-socket / mounted-root
-auth over stdin (and updates Nextcloud `config.php` atomically via PHP before
-verifying `occ status`), then re-renders Compose credential files and recreates
-only the affected database and application containers.
+its DB password into `config.php` at bootstrap. Use
+`ansible-playbook ansible/playbooks/rotate-db-passwords.yml --check` for read-only
+probes. Applying it refuses before SQL or credential writes. Managed publication
+also refuses changed database bindings and values. Do not change these SOPS
+passwords or rotate them ad hoc: a separately reviewed recovery plan and a
+qualified, owner-bound SQL, Nextcloud configuration, and publication operation
+are required.
 
 ### VPN transport and torrent connectability
 
@@ -702,20 +698,12 @@ never revoke it based on removal of an old ingress route.
 ## Converge managed hosts
 
 [`site.yml`](../ansible/playbooks/site.yml) owns the complete Docker-host
-convergence: it observes active Compose, makes a fresh backup and checks strict
-backup freshness, checks Tailscale identity and GOST DNS, converges locale and
-SSH access, backup tools and units, Docker maintenance and the complete committed
-Compose project, then observes the result. Source publication uses native rsync
-with checksums, delayed updates and deletion. Publication is **not** atomic across
-the whole tree. Only consumers of changed managed file mounts are explicitly
-recreated; native Compose's `recreate: auto` handles model/image/environment
-changes and removes orphans (returning from Komodo to native Compose uses
-`recreate: always` across the project so every container moves cleanly onto
-`/srv/docker-compose/current`).
-Mutable application-state mounts are excluded, not a restart signal. Unchanged
-services are not restarted just because another image changed. Check mode
-validates active state; do not apply after a refused observation or check.
-Do not claim a changed artifact is backed up until strict admission succeeds.
+prerequisites: it observes active Compose, makes a fresh backup and checks strict
+Backup admission, checks Tailscale identity and GOST DNS, and converges locale,
+SSH access, backup tools and units, Docker maintenance and declared runtime paths.
+It does not activate Compose source or sweep the live credential directory.
+Check mode validates active state; do not apply after a refused observation or
+check. Do not claim a changed artifact is backed up until strict admission succeeds.
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --check
@@ -749,27 +737,121 @@ root-only Borgmatic configuration. Scheduled captures and read-only observations
 use the installed configuration; they do not decrypt this inventory.
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and the Borgmatic systemd units define recurring capture, pruning, integrity
-checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
-stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
-SOPS credentials, provision runtime paths, and prune retired credential files
-before triggering a Komodo deploy. If a Compose change adds or changes SOPS
-bindings, render from the same revision before Komodo can deploy that revision:
+checks, and offsite mirroring. Komodo (`komodo/resources.toml`) alone owns
+Compose convergence from `main`. Ansible is the sole SOPS renderer, and stages
+without changing the live files. Provision runtime paths separately with
+`site.yml --tags compose` when required.
+
+### Managed publication
+
+For a reviewed nonroutine change, quiesce the scheduled deployment during review,
+fetch reviewed `main` on the controller, and select the exact full Git commit.
+Use the installed Ansible logic, not scripts from the Selected application source:
 
 ```sh
-ansible-playbook ansible/playbooks/site.yml --tags compose --check
-ansible-playbook ansible/playbooks/site.yml --tags compose
+ansible-playbook ansible/playbooks/stage-compose-publication.yml --check -e compose_publication_revision="$revision"
+ansible-playbook ansible/playbooks/stage-compose-publication.yml -e compose_publication_revision="$revision" -e compose_publication_confirmed=true
 ```
 
-After pushing reviewed changes to `main`, trigger a Compose deploy through the
-Komodo Web UI (`https://komodo.ts.diloreto.com`), let the scheduled
-`morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use the
-pinned `km` CLI (`km deploy stack home-lab`, authenticated via
-`KOMODO_CLI_HOST`, `KOMODO_CLI_KEY`, and `KOMODO_CLI_SECRET`), then observe live
-Compose health on `docker-host`.
+Check mode only validates and exports the immutable source privately. Applying
+renders a complete private candidate and records readiness last; staging does not
+authorize stale Backup evidence at activation. A new ready candidate supersedes
+the previous one. A candidate for a different revision never authorizes the
+current checkout. A clean descendant of the active render may converge without
+a new candidate only if the whole tree is unchanged except for supported pinned
+image versions from the same repositories; other changes (including docs and host
+automation) conservatively require an exact approved rebind. Review image majors
+and migrations independently even if their pinned syntax is compatible.
 
-After an interrupted deployment, inspect live Compose state and preserve any
-recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
+Once the [pre-rollout gate](#automatic-compose-updates) is satisfied, use full
+**Deploy** in the Komodo UI (`https://komodo.ts.diloreto.com`) or
+`km deploy stack home-lab` with the protected CLI credentials. Do not use a
+service-only deploy to publish. The same command runs from the independent
+06:00 Pacific schedule. Monitor current project ownership, affected consumers
+and Compose health before opening the schedule again.
+
+The installed dispatcher runs native Compose under one Host lock from decisive
+observation and Backup admission through image pull, source/file replacement,
+`up --wait`, mount readback and precise retirement. Each request has a 2370-second
+worker deadline; systemd stops the service and its children at 40 minutes plus
+its three-second stop grace, and the launcher waits up to 2420 seconds. The worker
+reserves bounded preparation, install, native mutation and postcheck time before
+pulling or changing live files or containers; insufficient time refuses instead
+of attempting a shortened mutation. After preparation and pull, the worker checks
+that the invocation socket is still connected before starting live installation.
+An observed disconnect at that boundary refuses installation and preserves the
+journal and before-images. Once live mutation begins, a disconnect does not
+cancel or roll it back: daemon-side work can outlive the client or a hard service
+stop. Inspect interruption evidence before retrying. Only changed file consumers
+receive a new opaque generation so Compose can reconcile image and inode changes
+in one invocation. Unchanged peers and generations are preserved. Mutable
+application state is not a managed file input. A full direct **Restart** uses the
+active installed source under strict Backup admission; it does not install a
+pending render or change generations. Direct start/stop/pause, service-only
+operations, run, Down/Destroy, and implicit teardown are refused. Use native
+application observations where needed; the dispatcher exposes a service/image
+config projection and project listing, not resolved Compose or application logs.
+
+On interruption, keep the schedule and other writers idle. The protected
+`/var/lib/home-lab/publication/journal` contains the exact revision, pending
+service generations, and necessary before-images. Do not remove the journal or
+replace `host.lock`. Inspect container IDs, mounts, health, the current source,
+and changed files privately under Host lock. If the same transaction can safely
+resume and `main` has advanced, pin the journal's exact revision on the Stack and
+read back the pin. Wait more than five seconds after the last unpinned Deploy
+attempt: Periphery 2.3.4 can reuse its previous Git pull for the same checkout.
+Do not edit the checkout to force the pin. If `active.json` does not identify the
+journal's transaction, explicitly authorize the inspected transaction with
+`/usr/bin/python3 /usr/local/libexec/home-lab/publication/managed-publication.py authorize-resume "$revision"`.
+Release the inspection lock before running the authorization command or deploying.
+Invoke full Deploy again; Backup admission and readback are repeated with the
+same pending generations.
+
+If `active.json` identifies the transaction in `journal/transaction.json` or
+in the `committed-<transaction>` directory name, live readback already passed.
+Keep that record and any remaining before-images. Full Deploy of that exact
+revision completes cleanup under Host lock without a new live mutation or
+`authorize-resume`. It consumes only the ready slot paired with that transaction.
+Once both journal and terminal marker are gone, cleanup is complete even if its
+response was lost; inspect active state before requesting another Deploy. Clear
+any temporary commit pin and verify active Resource Sync before resuming the
+schedule. For an unsafe retry, keep the evidence for independently reviewed
+restoration; reverting Git is not SQL/data rollback. After verified completion,
+remove only abandoned private slots or preparation directories under Host lock
+after confirming no ready record, journal or live consumer references them. [Recovery](../recovery/README.md)
 supports private staging, not production activation.
+
+### Nextcloud OIDC convergence
+
+After the reviewed Git revision has completed Managed publication, use the
+controller source containing that reviewed Authentik identity and pass the exact
+active publication commit explicitly:
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags nextcloud-oidc --check -e nextcloud_oidc_publication_revision="$revision"
+# Apply only after review, with the schedule and other Nextcloud writers idle.
+ansible-playbook ansible/playbooks/site.yml --tags nextcloud-oidc -e nextcloud_oidc_publication_revision="$revision"
+```
+
+The role compares its selected client ID and application slug to the exact active
+publication, checks the running web container's read-only secret mount and inode,
+and refuses a ready candidate or pending publication even when secret bytes match.
+The guard rejects native client ID, discovery URI or secret-path arguments that
+disagree with the verified identity and mount.
+Missing or stale credentials require completing or recovering the guarded Managed
+publication, not `site.yml --tags compose`, hand-editing the host file, or manually
+recreating the container. Check mode does the same gate and read-only application
+observations without `occ` writes. Each command holds Host lock and rechecks the
+active publication before addressing the observed container by ID. Observation
+and the local Docker exec wait share a 120-second budget after lock acquisition;
+a timeout releases the lock and refuses the command (status 125), not an absent
+setting. Ansible tasks are not one transaction: keep other Nextcloud/Authentik
+configuration writers and the schedule quiescent for the whole run. A changed
+publication between tasks refuses the next command; it does not roll back any
+earlier `occ` writes. After interruption, inspect application state before
+retrying: a local Docker timeout or disconnect does not prove that an `occ`
+process stopped. The lock does not serialize out-of-band Docker or application
+administrators.
 
 ### Wolf startup and memory containment
 
@@ -856,9 +938,22 @@ the Komodo UI.
 The 05:00 host-local Pacific Borgmatic timer runs backups independently of
 Compose deployments. Komodo's `morning-compose-deploy` procedure runs daily at
 06:00 Pacific (`schedule_enabled = true` in `komodo/resources.toml`).
-A successful backup does not trigger a deploy. The Komodo stack command checks
-Borgmatic's success stamp and takes `host.lock` for Compose `pull` and `up`; it
-does not reproduce the manual Ansible admission and credential rendering.
+A successful backup does not trigger a deploy. The installed Komodo dispatcher
+requests fresh routine Backup admission inside `host.lock` for convergence from
+compatible active source, or strict admission when activating an approved ready
+render. Its guarded native pull is inside the `up` ownership window; a separately
+requested full Pull repeats the gate and never publishes. The root-only Backup
+systemd socket runs the same checker used by the Ansible observer. The guarded
+interface mounts the launcher and invocation socket, not credential, journal,
+lock, Borgmatic or Proton state. Periphery's existing raw Docker socket is
+root-equivalent and can bypass this normal Komodo path; see the
+[security boundary](security.md#automatic-compose-deployment-credentials).
+Missing, invalid, stale or out-of-
+tolerance future evidence, or a failed socket exchange, stops the command.
+A still-fresh Proton mirror from a prior capture qualifies even while the current
+mirror is pending. Komodo always requires the mirror, does not use the Host backup
+capture stamp, and cannot request Ansible's explicit Proton observation override.
+A standalone observation is not authorization to mutate later.
 
 Because Komodo cannot recreate its own `komodo-core` and `komodo-periphery`
 containers mid-deploy, updates to the standalone Komodo stack
@@ -872,13 +967,64 @@ ansible-playbook ansible/playbooks/configure-komodo.yml --check
 ansible-playbook ansible/playbooks/configure-komodo.yml
 ```
 
-Check mode does not start Komodo or decrypt its OIDC credential. Use the
-manual Compose interface for independently reviewed major, data or
-configuration changes. Do not schedule `site.yml` or OpenTofu applies.
+Check mode does not start Komodo or decrypt its OIDC credential.
+
+**Pre-rollout gate: keep both the schedule and manual deployment path inactive
+until the exact pinned Periphery, host systemd units and native Docker Compose
+path have passed qualification together on disposable Linux.** Use synthetic
+source, credentials, services and Backup evidence, not the production socket,
+checkout or provider. Upstream v2.3.4 commit
+[`3e2c675d43ffd80f9d4eaab3da3887cc7dab5a05`](https://github.com/moghtech/komodo/tree/3e2c675d43ffd80f9d4eaab3da3887cc7dab5a05)
+selects the legacy executable in `bin/periphery/src/docker/compose.rs`;
+`ComposeUp` and `ComposeExecution` in `bin/periphery/src/api/compose.rs` explain
+why a stack command wrapper alone cannot redact returned config or block
+teardown. `write_stack` conditionally supplies an env-file argument, and the
+Git clone path implements a commit pin with a hard reset; observe the actual
+worktree/argv in both normal and pinned recovery runs rather than allowing extra
+arguments or files speculatively. Verify executable path, UID/GID, socket
+activation, clean checkout, exact argv/CWD, scheduled and manual Deploy,
+standalone Restart, direct/implicit teardown refusals, real mount-namespace
+readback, deadline/journal behavior and exact-revision recovery. Source review,
+fake transports and daemonless Compose are not this qualification. If the
+observed contract differs or qualification is unavailable, stop rollout.
+
+After the gate passes, keep other manual writers idle and bootstrap with the
+schedule disabled:
+
+1. In Komodo, disable **Schedule Enabled** on `morning-compose-deploy` if it
+   exists, save, and reopen the Procedure to verify it is off. Verify no
+   deployment is running. Do not run the unfiltered `home-lab-sync`: its final
+   procedure settings would enable the schedule.
+2. Review `ansible-playbook ansible/playbooks/configure-backup-admission.yml --check`
+   and separately apply without `--check`. This installs the checker and socket
+   without backing up or rendering credentials. Do this before first use of the
+   new observer, including full `site.yml` (which observes first). Confirm socket
+   activation, then converge the Komodo bootstrap stack. The new `selected`
+   clone path leaves legacy mounts untouched during the first fetch; do not
+   remove or modify the old checkout while any container uses it.
+3. Apply only the guarded Stack settings with
+   `km execute run-sync home-lab-sync stack home-lab` after reviewing the sync
+   diff. `managed = false` means Git alone does not apply these settings. In the
+   Procedure editor, set up `morning-compose-deploy` with the single `DeployStack`
+   action for `home-lab` and cron `0 0 6 * * *` in `America/Los_Angeles`, but
+   leave **Schedule Enabled** off when saving (create it disabled if absent).
+   Reopen the Stack and Procedure and read back the guarded Stack settings,
+   exact target and cron/timezone, and disabled schedule before any Deploy.
+4. Manually request full Deploy and confirm it refuses missing readiness. Stage
+   the reviewed exact ready render, then manually Deploy again. Verify fresh
+   strict Backup admission, active revision, new working directory, consumer
+   mounts and health, and completed journal cleanup. Installed files alone do
+   not prove provenance. Leave the schedule disabled on any refusal or mismatch.
+5. After the manual verification and separate approval to enable the schedule,
+   review the procedure diff and sync only it with
+   `km execute run-sync home-lab-sync procedure morning-compose-deploy`.
+   Read back **Schedule Enabled** on, the next 06:00 Pacific run, and the
+   unchanged `DeployStack` target. This schedule remains independent of
+   Borgmatic. Do not schedule `site.yml` or OpenTofu applies.
 
 ### Backup runtime and downtime
 
-The complete recovery set is defined by
+The managed Borgmatic capture is defined by
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and executed by `home-lab-borgmatic-daily.service` (scheduled daily at 05:00)
 against two local Borg repositories: `/mnt/games/borg` (`games`) and
@@ -912,10 +1058,19 @@ All services except Nextcloud remain online during capture:
     archive creation (`create` runs before `prune compact check` so maintenance
     mode exits as soon as archival finishes).
 - **Live state and media paths** (Nextcloud data, public Uchiyomi downloads,
-  Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores, Compose
-  source and credentials) are read directly by Borg. Mindwtr's `.locks`
-  directory, emulator caches/Steam binaries, and backup repository directories
-  themselves are excluded. Live emulator saves are best-effort.
+  Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores), the rendered
+  Compose `/etc/docker-compose/production.env` and `/etc/docker-compose/credentials`,
+  and `/etc/komodo/secrets` are read directly by Borg. Mindwtr's `.locks` directory,
+  emulator caches/Steam binaries, and backup repository directories themselves
+  are excluded. Live emulator saves are best-effort.
+
+The managed capture omits the installed Compose tree and publication records
+under `/var/lib/home-lab/publication`, including the active record, journal, and
+before-images. Recover reviewed source and SOPS ciphertext from Git and the
+SOPS age identity from independent offline custody. Preserve protected
+nonterminal journals and before-images on the host until live inspection
+resolves the transaction. Archives alone cannot reconstruct exact publication
+state or prove the active revision.
 
 `home-lab-borgmatic-daily.service` runs as `root:root` and holds
 `/var/lib/home-lab/host.lock` exclusively via native `flock` (verified regular
@@ -1038,12 +1193,13 @@ nor an old adoption report is permission to repeat an import.
 ## Operation ownership and cleanup
 
 `/var/lib/home-lab/host.lock` provides live `flock` exclusion for the Borgmatic
-backup commands, Docker image prune and Komodo's Compose `up`. A lock releases
-when the holding processes exit; the file remaining on disk is normal. Never
-remove or replace it to interrupt a writer: a new inode would not share the
-existing lock. This does not serialize Ansible's other changes or record failed
-operations. Keep other writers idle during reviewed changes and inspect live
-state, journals and before-images before retrying a failed operation.
+backup commands, Docker image prune, readiness publication, and Komodo's
+managed Compose mutations. A lock releases when the holding processes exit;
+the file remaining on disk is normal. Never remove or replace it: a new inode
+would not share the existing lock. Managed publication journals survive lock
+release after failure. This lock does not serialize unrelated Ansible changes;
+keep other writers idle during reviewed changes and use the journal workflow
+before retrying.
 
 Controller caches and `.local/` / `.reconcile/` are scratch, not evidence. Before
 removing ignored state, confirm no live owner/journal remains, every active

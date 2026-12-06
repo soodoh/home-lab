@@ -1,0 +1,11 @@
+---
+- name: Install backup admission without rendering credentials or running a backup
+  hosts: docker-host
+  gather_facts: false
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: Converge the installed backup admission boundary
+      ansible.builtin.import_role:
+        name: borgmatic_backup
+        tasks_from: admission

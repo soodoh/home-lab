@@ -30,11 +30,15 @@ A digest in Git identifies desired bytes. It does not prove those bytes are live
 A controller checkout and its caches are disposable. A valid workflow works from a
 fresh clone with current credentials and network access. `.local/`, `.reconcile/`,
 provider caches and captured browser output are never inputs to another run.
-The Docker host also has a root-owned, manually installed controller software
-release: its pinned implementation and dependencies are managed host software,
-not a mutable per-run checkout or a historical observation. Each scheduled run
-fetches application source into fresh disposable scratch and executes only the
-installed implementation.
+The Docker host's root-owned implementation and pinned dependencies are managed
+host software, separate from mutable application checkouts and historical observations.
+Komodo fetches application source into its stack checkout; the installed host
+dispatcher admits and publishes reviewed Git objects into a stable project path.
+It reads the fetched objects in a private Git repository, not through the
+Periphery clone's mutable Git configuration or worktree filters. Neither the
+dispatcher nor Backup admission executes from the Selected application source.
+Periphery's pre-existing raw Docker socket is root-equivalent; the guard covers
+normal Komodo Compose invocations, not a compromised Periphery.
 
 ### Managed hosts
 
@@ -58,13 +62,20 @@ credentials and encrypted bundles live outside Git.
 
 - The existing hosts are adopted through Tailscale SSH and Ansible privilege
   escalation; there is no custom controller state machine or native deployment key.
-  Scheduled Compose convergence runs locally on the Docker host; GitHub Actions
-  validates source but holds no deployment secrets or host-access identity.
-  The existing 05:00 timer composes native backup units followed by routine
-  deployment. Manual backup units have no deployment completion hook.
-- Compose convergence archives committed Git source and reconciles the complete
-  project with the native Compose module. Git revert followed by convergence is
-  configuration rollback.
+  Komodo schedules Compose convergence at 06:00 Pacific on the Docker host;
+  GitHub Actions validates source but holds no deployment secrets or host-access
+  identity. The 05:00 Host backup capture timer runs independently; neither
+  scheduled nor manual capture triggers deployment. Komodo holds the Host lock
+  through Backup admission, native Compose pull and convergence, Mount readback
+  and precise retirement. Routine image-only convergence uses the active render;
+  a newly approved render requires strict Backup admission.
+- Ansible renders a complete candidate without changing live Compose inputs.
+  Komodo publishes only a compatible Selected application source and remains
+  the sole Compose stack owner. It retains a protected nonterminal journal and
+  before-images on interruption. Git revert followed by convergence is
+  configuration rollback, not data rollback. Nextcloud OIDC is separate native
+  `occ` convergence: it checks the exact active publication, selected identity
+  and mounted credential under Host lock for each command.
 - Omada remote state owns the default LAN, its DHCP reservations and all
   port-forwarding rules in the selected site. Reviewed `desired.json` supplies
   their settings; a fresh private controller export supplies import identities and

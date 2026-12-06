@@ -18,25 +18,34 @@ project_name = "docker-compose"
 git_provider = "github.com"
 repo = "soodoh/home-lab"
 branch = "main"
+commit = ""
+clone_path = "selected"
+run_directory = "."
+linked_repo = ""
+files_on_host = false
 file_paths = ["docker-compose.yml"]
-auto_pull = true
+# The installed Compose dispatcher performs pull within the admitted up window.
+auto_pull = false
+auto_update = false
+webhook_enabled = false
+destroy_before_deploy = false
+run_build = false
+skip_secret_interp = true
+environment = ""
+env_file_path = ".komodo-unused.env"
+additional_env_files = []
 extra_args = ["--remove-orphans"]
-# Link Ansible-rendered production.env and serialize Compose pull/up against Borgmatic and image prune via host.lock.
-compose_cmd_wrapper = "ln -sfn /etc/docker-compose/production.env .env && exec 9</var/lib/home-lab/host.lock && flock --exclusive --timeout 300 9 && [[COMPOSE_COMMAND]]"
-compose_cmd_wrapper_include = ["pull", "up"]
+compose_cmd_wrapper = ""
+compose_cmd_wrapper_include = []
 
 [stack.config.pre_deploy]
 path = "."
 shell_mode = true
-command = '''
-set -eu
-ln -sfn /etc/docker-compose/production.env .env
-test -n "$(find /var/lib/borgmatic/last-success.json -maxdepth 0 -mmin -2880 2>/dev/null)" || { echo "Borgmatic backup missing or stale" >&2; exit 1; }
-'''
+command = ""
 
 [[procedure]]
 name = "morning-compose-deploy"
-description = "Daily morning Compose convergence from main after the 05:00 Borgmatic backup window"
+description = "Independent 06:00 Pacific Compose convergence from main"
 tags = ["home-lab"]
 [procedure.config]
 schedule_format = "Cron"

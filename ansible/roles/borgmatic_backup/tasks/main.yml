@@ -200,6 +200,9 @@
   no_log: true
   when: not ansible_check_mode
 
+- name: Converge the installed backup admission boundary
+  ansible.builtin.import_tasks: admission.yml
+
 - name: Install Borgmatic and Proton mirror systemd units
   ansible.builtin.template:
     src: "{{ item }}.j2"

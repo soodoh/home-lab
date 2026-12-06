@@ -56,32 +56,62 @@
   loop: "{{ livesync_databases }}"
   no_log: true
 
-- name: Resolve LiveSync container IP on internal bridge
-  ansible.builtin.command:
-    argv:
-      - /usr/bin/docker
-      - inspect
-      - --format
-      - "{% raw %}{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}{% endraw %}"
-      - "{{ livesync_container_name }}"
-  become: true
-  register: livesync_container_ip_cmd
-  changed_when: false
-  check_mode: false
+- name: Observe and verify the LiveSync private Docker endpoint
   when: not ansible_check_mode
+  vars:
+    livesync_observed_networks: "{{ livesync_container_info.container.NetworkSettings.Networks }}"
+    livesync_observed_bridge: "{{ livesync_network_info.network }}"
+    livesync_observed_endpoint: "{{ livesync_observed_networks[livesync_ingress_network_name] }}"
+    livesync_observed_membership: "{{ livesync_observed_bridge.Containers[livesync_container_info.container.Id] | default({}) }}"
+    livesync_ipv4_re: >-
+      ^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\Z
+  block:
+    - name: Inspect LiveSync container on the local Docker engine
+      community.docker.docker_container_info:
+        docker_host: unix:///var/run/docker.sock
+        name: "{{ livesync_container_name }}"
+      become: true
+      register: livesync_container_info
+      no_log: true
 
-- name: Validate resolved LiveSync container IP and set admin URL
-  ansible.builtin.set_fact:
-    livesync_couchdb_url: "http://{{ livesync_container_ip_cmd.stdout | trim }}:5984"
-    cacheable: false
-  when: not ansible_check_mode
+    - name: Inspect the named LiveSync bridge on the local Docker engine
+      community.docker.docker_network_info:
+        docker_host: unix:///var/run/docker.sock
+        name: "{{ livesync_ingress_network_name }}"
+      become: true
+      register: livesync_network_info
+      no_log: true
 
-- name: Assert LiveSync container IP is on the internal livesync-ingress bridge
-  ansible.builtin.assert:
-    that:
-      - livesync_container_ip_cmd.stdout | trim is match('^172\.26\.31\.[0-9]+\Z')
-    fail_msg: LiveSync container must expose an IPv4 address on the internal livesync-ingress bridge.
-  when: not ansible_check_mode
+    - name: Require LiveSync to run exclusively on the named internal bridge
+      ansible.builtin.assert:
+        that:
+          - livesync_container_info.exists is true
+          - livesync_container_info.container.State.Running is true
+          - livesync_network_info.exists is true
+          - livesync_observed_bridge.Name == livesync_ingress_network_name
+          - livesync_observed_bridge.Driver == 'bridge'
+          - livesync_observed_bridge.Internal is true
+          - livesync_observed_networks.keys() | list == [livesync_ingress_network_name]
+        quiet: true
+        fail_msg: LiveSync must run on exactly the named internal Docker bridge.
+
+    - name: Require Docker to agree on the LiveSync bridge endpoint identity and IPv4 address
+      ansible.builtin.assert:
+        that:
+          - livesync_observed_bridge.Id is string and livesync_observed_bridge.Id | length > 0
+          - livesync_observed_endpoint.NetworkID == livesync_observed_bridge.Id
+          - livesync_observed_endpoint.EndpointID is string and livesync_observed_endpoint.EndpointID | length > 0
+          - livesync_observed_endpoint.IPAddress is string and livesync_observed_endpoint.IPAddress is match(livesync_ipv4_re)
+          - livesync_observed_membership.get('EndpointID') == livesync_observed_endpoint.EndpointID
+          - livesync_observed_membership.IPv4Address is match('^[0-9.]+/(?:3[0-2]|[12]?[0-9])\Z')
+          - livesync_observed_membership.IPv4Address.split('/')[0] == livesync_observed_endpoint.IPAddress
+        quiet: true
+        fail_msg: Docker did not verify the LiveSync IPv4 endpoint on the named bridge.
+
+    - name: Set the verified LiveSync CouchDB admin URL
+      ansible.builtin.set_fact:
+        livesync_couchdb_url: "http://{{ livesync_observed_endpoint.IPAddress }}:5984"
+        cacheable: false
 
 - name: Wait for CouchDB internal endpoint to become ready
   ansible.builtin.uri:
