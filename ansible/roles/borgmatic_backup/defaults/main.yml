@@ -63,15 +63,3 @@ borgmatic_backup_observe_strict_max_age_hours: 24
 borgmatic_backup_observe_routine_max_age_hours: 48
 borgmatic_backup_observe_proton_max_age_hours: 48
 borgmatic_backup_observe_require_proton: true
-
-borgmatic_backup_cache_dir: /var/cache/borgmatic
-borgmatic_backup_admission_inputs:
-  borgmatic: "{{ borgmatic_backup_bin }}"
-  config: "{{ borgmatic_backup_config_path }}"
-  cache: "{{ borgmatic_backup_cache_dir }}"
-  games: "{{ borgmatic_backup_games_repository_path }}"
-  nfs: "{{ borgmatic_backup_nfs_repository_path }}"
-  proton: "{{ borgmatic_backup_proton_last_sync_path }}"
-  strict_max: "{{ borgmatic_backup_observe_strict_max_age_hours }}"
-  routine_max: "{{ borgmatic_backup_observe_routine_max_age_hours }}"
-  proton_max: "{{ borgmatic_backup_observe_proton_max_age_hours }}"

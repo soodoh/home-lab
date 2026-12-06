@@ -54,8 +54,9 @@ see [Authentik ownership](authentik-ownership.md).
 
 Compose deployment decrypts SOPS inputs through `community.sops` on the controller; provide
 the age identity through `SOPS_AGE_KEY_FILE`. The identity is never copied into Git
-or to deployment artifacts. Komodo receives rendered candidates, not an age identity.
-For a local controller, separate plan/apply provider identities may be exported from a mode-0600 gitignored `.env` or a protected
+or to deployment artifacts. For scheduled local deployment the approved Docker-host
+controller receives a separately protected root-only age file through systemd credentials. For a local controller, separate plan/apply provider
+identities may be exported from a mode-0600 gitignored `.env` or a protected
 credential store. The local file is persistent plaintext: protect it independently,
 never commit or log it, and rotate credentials if it is exposed. The dedicated
 tailnet Traefik ACME access key is held as ciphertext in
@@ -63,10 +64,9 @@ tailnet Traefik ACME access key is held as ciphertext in
 credentials file. Only private Traefik mounts it; public ingress must never
 inherit it. [`services/credentials.json`](../services/credentials.json) declares
 raw/structured credential files, actual host reader permissions and the explicit
-remaining interpolation inputs. OpenFit reads its mounted `/app/.env` with Bun: the
-OIDC identity and both runtime secrets are absent from `production.env` and Docker
-`Config.Env`, but the process still loads them. Migrated inputs use existing
-application/image file interfaces, not custom entrypoints.
+remaining interpolation inputs. Openfit is excluded: its two secrets remain in
+the protected `production.env` and its container environment. Other migrated
+inputs use existing application/image file interfaces, not custom entrypoints.
 LinuxServer and PostgreSQL still export file contents inside the process tree;
 file delivery is not universal memory or log redaction. Host files are plaintext,
 individually mounted read-only and included in encrypted backup/recovery scope.
@@ -139,29 +139,42 @@ of this network boundary and revoke it as described below.
 
 ## Automatic Compose deployment credentials
 
-The scheduled and manual Komodo full Deploy paths invoke the same installed
-host-root guard. The guard uses reviewed Git objects, not executable code from
-the Periphery checkout. Its local Git commands run in a private bare repository
-with no clone-local configuration, checkout attributes, object alternates or
-network loads. The only config input is an origin URL parsed with includes off;
-branch, index and exact regular-file checks refuse a different or dirty checkout.
-Git provenance in this path is local to the trusted Periphery fetch plus branch
-protection; it is not an independent GitHub or CI attestation.
+The scheduled Docker-host controller is privileged installed software, not a
+container or a mutable checkout of main. Its Ansible implementation, collection
+versions and SOPS binary change only through separately approved installation.
+Each run selects application source into a new private disposable checkout and
+requires successful main-push CI for its exact immutable SHA and independently
+reviewed numeric repository, owner and workflow identities. Candidate playbooks,
+scripts and inventory are never executed. Source classification still refuses
+configuration, secret, major and other non-routine changes.
 
-**Periphery already has a raw, root-equivalent Docker socket.** A compromised
-Periphery or another caller with access to that rootful daemon can bypass the
-launcher, Host lock and Backup admission. The guard constrains the normal Komodo
-Compose invocation path; it does not isolate Periphery from the host or widen its
-authority. Omitting direct credential, journal, lock and Backup mounts reduces
-accidental access and is not capability isolation. Qualify the exact pinned
-runtime before enabling the guarded schedule or manual path.
+The approved age identity lives at `/etc/home-lab/compose-deploy/age-key`, root-owned
+mode 0400 inside a mode-0700 directory. Systemd `LoadCredential` supplies a private
+per-service copy through `SOPS_AGE_KEY_FILE`; neither key bytes nor resolved Compose
+enter arguments, logs, Git or container mounts. This explicitly grants the host
+controller decryption authority for **every** ciphertext covered by that identity;
+a runtime secret set is not equivalent to this grant. Preserve independent custody.
+Deleting a GitHub secret is not key rotation or approval to revoke a shared identity.
 
-Ansible on the approved controller separately decrypts and stages an exact
-reviewed render. Neither scheduled deployment nor the host guard needs an age
-identity, GitHub or provider credentials. Keep the ready render, credential files
-and nonterminal journal/before-images protected as root-owned host state. A
-backup or image pin is not rollback authorization. See
-[local deployment access](deployment-access.md#host-local-scheduled-deployment).
+The root controller retains `CAP_SETUID` ambiently so the observer can switch to
+the existing unprivileged Proton identity under `NoNewPrivileges=true`. The
+explicit root user/group and private-temp, home and kernel protections remain in
+place; this does not add Proton credentials or provider authority. Native scheduled
+qualification exercises the actual root-to-unprivileged transition rather than
+assuming a root stand-in can open the repository.
+
+The source repository is public. Anonymous HTTPS Git and GitHub API reads require
+no GitHub token, deploy key or dispatch permission. API unavailability, rate limits,
+unknown identities or unqualified CI refuse deployment rather than bypassing checks.
+GitHub Actions validates source without deployment secrets or Tailscale federation.
+The observer admits the scheduled timer's own `running` state only for the known
+morning target under exact validated production ownership and routine admission;
+this never admits another owner's lock, an active local capture or an interruption
+journal. Independent replica transfers may run during deployment; verified replica
+capture age and ancestry matter, not the last copy-unit exit. Systemd removes
+controller scratch and its credential/runtime scope on exit; failed production
+ownership, journals and source before-images remain for inspection.
+See [local deployment access](deployment-access.md#host-local-scheduled-deployment).
 
 ## SSH and privilege
 
@@ -170,7 +183,7 @@ MagicDNS names, `ansible-deploy` users, host-key aliases and credential-free Ope
 client policy. Tailscale authenticates the source identity and Tailscale SSH maps it
 to the local account; native authorized keys remain absent. Host changes use Ansible
 become. See [deployment access](deployment-access.md) for the manual controller
-path and the separate Komodo deployment boundary.
+path and the protected host-local scheduled controller.
 
 Observe independent console access before work that can change Tailscale, networking,
 firewall, storage or boot behavior.

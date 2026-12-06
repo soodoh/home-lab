@@ -26,16 +26,11 @@ authority is explicitly declared. Vaultwarden and Uchiyomi OIDC secrets come fro
 [`credentials.json`](../services/credentials.json) declares native file
 delivery, actual host permissions and remaining SOPS interpolation inputs.
 [`ansible/roles/compose_native/tasks/credentials.yml`](../ansible/roles/compose_native/tasks/credentials.yml)
-decrypts SOPS inputs natively via `community.sops` and renders via Ansible
-`copy`/`template` into a private candidate. Komodo alone publishes and verifies
-consumers from the compatible Selected application source; see
-[managed publication](operations.md#managed-publication). Vaultwarden's secret
+decrypts SOPS inputs natively via `community.sops`, validates all bindings and
+values before writing, and renders templates via Ansible `copy`/`template`. Vaultwarden's secret
 retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
 is removed, but its encrypted source is neither deleted nor revoked.
-`production.env` contains private CLI interpolation inputs, not a blanket
-service `env_file`. Existing interpolated app values can still enter Compose
-container configuration; the publication generation is random, not derived
-from these values or any credential payload.
+`production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
 
 BookOrbit reads native `POSTGRES_PASSWORD_FILE`, `JWT_SECRET_FILE`,
 `SETUP_BOOTSTRAP_TOKEN_FILE` and `BOOK_REQUEST_ENCRYPTION_KEY_FILE` inputs from
@@ -72,9 +67,9 @@ Docker's environment metadata. [D1, D2]
 ## Native file-delivery candidates
 
 Paths below describe supported container interfaces, not instructions to create
-plaintext files manually. Compose declares these interfaces. Ansible stages
-raw values or the format the native reader requires from the same authoritative
-encrypted sources.
+plaintext files manually. The Compose declarations use these interfaces except
+Openfit's intentionally deferred dotenv candidate. Ansible renders exact raw
+values from the same authoritative encrypted sources.
 
 | Service(s) | Source → legacy container variable | Supported file interface | Notes / evidence |
 | --- | --- | --- | --- |
@@ -88,7 +83,7 @@ encrypted sources.
 | `gluetun`, `gluetun-comics` | `WIREGUARD_*_PRIVATE_KEY`, `WIREGUARD_*_ADDRESSES` | `WIREGUARD_PRIVATE_KEY_SECRETFILE=/run/secrets/wireguard*_private_key`, `WIREGUARD_ADDRESSES_SECRETFILE=/run/secrets/wireguard*_addresses` | Native readers; each VPN container uses its own Proton WireGuard keypair. Generate the `gluetun` Arr key with NAT-PMP enabled and moderate NAT disabled; `gluetun-comics` does not require port forwarding. Keep resolved values out of Docker's stored environment. [G1] |
 | `traefik-tailnet` | `TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID` → `AWS_ACCESS_KEY_ID`; `TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY` → `AWS_SECRET_ACCESS_KEY` | `AWS_SHARED_CREDENTIALS_FILE=/run/secrets/traefik_tailnet_aws_credentials` | Render an AWS INI credentials file with a `[default]` profile. Remove both direct AWS credential variables, which take precedence. Lego's Route 53 provider **does not support** `AWS_ACCESS_KEY_ID_FILE` or `AWS_SECRET_ACCESS_KEY_FILE`. Keep region/zone as nonsecret env configuration; grant this file only to private Traefik. [T1] |
 | `nextcloud`, `nextcloud-cron` | `NEXTCLOUD_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/nextcloud_smtp_password` | Native PHP SMTP config reads the file on configuration load. Both containers need the mount; cron overrides the image entrypoint, so do not rely on an entrypoint export. The PHP/cron service user must be able to read the file. [N1] |
-| `nextcloud` | Authentik `nextcloud` OAuth provider `client_secret` | `/run/secrets/nextcloud_oidc_client_secret` (read via `occ user_oidc:provider --clientsecret-file`) | Preserve the Authentik SOPS authority; readable by `www-data` (group 33, mode `0440`). Managed publication recreates affected consumers and verifies the mounted inode. Converge `nextcloud_oidc` only against the [exact active publication](operations.md#nextcloud-oidc-convergence). |
+| `nextcloud` | Authentik `nextcloud` OAuth provider `client_secret` | `/run/secrets/nextcloud_oidc_client_secret` (read via `occ user_oidc:provider --clientsecret-file`) | Preserve the Authentik SOPS authority; readable by `www-data` (group 33, mode `0440`). Recreate `nextcloud` after host credential updates so the bind mount exposes the updated inode before converging `nextcloud_oidc`. |
 | `frigate` | `FRIGATE_MQTT_PASSWORD` | File `/run/secrets/FRIGATE_MQTT_PASSWORD`; remove the value from `environment` | Frigate discovers files by their **exact uppercase names**, populating its substitution dictionary. Retain `{FRIGATE_MQTT_PASSWORD}` in app config. It does not require `FRIGATE_MQTT_PASSWORD_FILE`. [F1] |
 | `frigate` | `FRIGATE_CAMERA_*_PASSWORD` | Exact `/run/secrets/` names supplied by encrypted target bindings | Neutral Compose source names preserve the filenames Frigate and go2rtc already read. Inspect app-owned camera config separately for any inline URL credentials. [F1, F2] |
 | `unpackerr` | `SONARR_API_KEY` → `UN_SONARR_0_API_KEY`; `RADARR_API_KEY` → `UN_RADARR_0_API_KEY` | Keep each container variable; replace the value with `filepath:/run/secrets/<corresponding key>` | Version 0.16.1 recursively resolves `filepath:` strings **after** environment parsing. No custom wrapper or plaintext TOML file is necessary. Do not invent `UN_*_API_KEY_FILE`. [U1, U2] |
@@ -140,9 +135,9 @@ Its pinned source uses Bun for both seeding and server startup, with working
 directory `/app`; Bun has a native dotenv file loader. Compose mounts the
 protected rendered `/etc/docker-compose/credentials/openfit.env` file at
 `/app/.env` via `secrets:` without replacing the image entrypoint.
-Bun loads `BETTER_AUTH_SECRET`, `OIDC_1_ISSUER`, `OIDC_1_CLIENT_ID` and
-`OIDC_1_CLIENT_SECRET` into `process.env` while keeping them absent from
-`production.env` and Docker's stored `Config.Env`. [O1–O5]
+Bun loads `BETTER_AUTH_SECRET`, `OIDC_1_CLIENT_ID` and `OIDC_1_CLIENT_SECRET`
+directly into `process.env` while keeping them absent from `production.env` and
+Docker's stored `Config.Env`. [O1–O5]
 
 Direct credential variables are removed from `services/openfit.yml`, and the
 pinned image contains no `.env.production.local`, `.env.local` or
@@ -153,7 +148,7 @@ backticks if a value contains `'`). The [credential-delivery test](../scripts/co
 uses native Compose and Bun in the pinned image to load the exact Ansible-rendered
 fixture via the declared secret target. It verifies the required values and
 absence of admin seed keys without starting Openfit. With the mount removed, the
-same probe must report the required keys missing, not just a startup error.
+same probe must report all three required keys missing, not just a startup error.
 Do not copy the existing Compose dotenv serialization blindly. Openfit's
 Dockerfile does not freeze its separate runtime dependency install, so build-lock
 inspection alone does not prove the installed Better Auth version. [O3–O5]
@@ -200,12 +195,9 @@ These are not included as additional passwords/API keys in the count:
 - [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
   CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,
   group `5984`, mode `0440`) directly under `/opt/couchdb/etc/local.d/` with no
-  Compose environment secrets. `secrets/production.sops.yaml` supplies the
-  administrator password and cookie auth secret for that INI. Per-user non-admin
-  CouchDB passwords and vault memberships come from `secrets/livesync.sops.json`.
-  The `ansible/roles/livesync` role converges accounts in CouchDB's `_users`
-  database and vault access via the verified private `livesync-ingress` bridge
-  IPv4, not loopback or public ingress.
+  Compose environment secrets. Per-user non-admin CouchDB passwords stay in
+  `secrets/production.sops.yaml` and are converged into CouchDB's `_users`
+  database over loopback by `ansible/roles/livesync`.
 - Home Assistant OIDC `!secret`, qBittorrent credentials, DDNS provider
   credentials, Mosquitto password files and application database secrets are
   separate owners. This inventory does not imply those systems are secret-free.
@@ -230,7 +222,7 @@ These are not included as additional passwords/API keys in the count:
    changing its transport. Parse SOPS data and render raw values for per-value
    files, not dotenv quoting or interpolation escapes. Traefik/Recyclarr's native
    structured files need format-specific serialization and exact-value tests.
-   OpenFit's mounted dotenv has its own Bun-specific serialization and test.
+   Openfit's combined dotenv candidate is not adopted.
 2. **Separate interpolation from credential files.** Replace the entire-SOPS
    dotenv export with an explicit set of still-required interpolation fields.
    Migrating Compose declarations while leaving plaintext credential duplicates

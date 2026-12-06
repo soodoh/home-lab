@@ -259,13 +259,6 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             nfs_repo = str(tmp / "nfs")
             proton_sync = tmp / "last-sync.json"
             payload_file = tmp / "borgmatic-list.json"
-            checker = tmp / "backup-admission"
-            checker.write_text(
-                f"#!/bin/sh\nexec {shlex.quote(sys.executable)} "
-                f"{shlex.quote(str(ROLE / 'files/backup-admission.py'))} \"$@\"\n",
-                encoding="utf-8",
-            )
-            checker.chmod(0o700)
 
             fake_borgmatic = tmp / "borgmatic"
             fake_borgmatic.write_text(
@@ -306,7 +299,7 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                 ]
                 payload_file.write_text(json.dumps(entries), encoding="utf-8")
 
-            def run_observe(admission: str, require_proton: bool = True, *, check_mode: bool = False) -> subprocess.CompletedProcess[str]:
+            def run_observe(admission: str, require_proton: bool = True) -> subprocess.CompletedProcess[str]:
                 play = tmp / "observe.yml"
                 play.write_text(
                     yaml.safe_dump(
@@ -317,7 +310,6 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                                 "vars": {
                                     "ansible_become": False,
                                     "ansible_python_interpreter": sys.executable,
-                                    "borgmatic_backup_libexec_dir": str(tmp),
                                     "borgmatic_backup_bin": str(fake_borgmatic),
                                     "borgmatic_backup_config_path": str(tmp / "config.yaml"),
                                     "borgmatic_backup_cache_dir": str(tmp / "cache"),
@@ -342,7 +334,7 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                     encoding="utf-8",
                 )
                 return subprocess.run(
-                    [ansible_playbook, "-i", "localhost,", "-c", "local", *(["--check"] if check_mode else []), str(play)],
+                    [ansible_playbook, "-i", "localhost,", "-c", "local", str(play)],
                     cwd=ROOT,
                     env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"},
                     capture_output=True,
@@ -359,25 +351,23 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             # 30h old games archive fails strict (24h) but passes routine (48h)
             strict = run_observe("strict")
             self.assertNotEqual(strict.returncode, 0)
-            self.assertIn('"status": "stale"', strict.stdout)
-            self.assertIn("Borgmatic backup admission refused", strict.stdout)
+            self.assertIn("Borgmatic repository freshness failed", strict.stdout + strict.stderr)
 
-            routine = run_observe("routine", check_mode=True)
+            routine = run_observe("routine")
             self.assertEqual(routine.returncode, 0, routine.stdout + routine.stderr)
-            self.assertIn('"status": "fresh"', routine.stdout)
 
             # Future-skewed Proton stamp (>0.5h ahead) fails proton freshness guard
             future_epoch = time.time() + 2 * 3600
             os.utime(proton_sync, (future_epoch, future_epoch))
             skewed_p = run_observe("routine", require_proton=True)
             self.assertNotEqual(skewed_p.returncode, 0)
-            self.assertIn('"status": "future"', skewed_p.stdout)
+            self.assertIn("Proton mirror sync freshness failed", skewed_p.stdout + skewed_p.stderr)
 
             # Missing Proton stamp fails unless require_proton is false
             proton_sync.unlink()
             missing_p = run_observe("routine", require_proton=True)
             self.assertNotEqual(missing_p.returncode, 0)
-            self.assertIn('"status": "missing"', missing_p.stdout)
+            self.assertIn("Proton mirror sync freshness failed", missing_p.stdout + missing_p.stderr)
 
             skip_p = run_observe("routine", require_proton=False)
             self.assertEqual(skip_p.returncode, 0, skip_p.stdout + skip_p.stderr)
@@ -386,13 +376,13 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             write_archives(games_delta_hours=-2, nfs_delta_hours=6)
             skewed_repo = run_observe("routine", require_proton=False)
             self.assertNotEqual(skewed_repo.returncode, 0)
-            self.assertIn('"status": "future"', skewed_repo.stdout)
+            self.assertIn("Borgmatic repository freshness failed", skewed_repo.stdout + skewed_repo.stderr)
 
             # Missing archives fail repository freshness guard
             write_archives(games_delta_hours=None, nfs_delta_hours=6)
             empty_repo = run_observe("routine", require_proton=False)
             self.assertNotEqual(empty_repo.returncode, 0)
-            self.assertIn('"status": "missing"', empty_repo.stdout)
+            self.assertIn("Borgmatic repository freshness failed", empty_repo.stdout + empty_repo.stderr)
 
 
 class BorgmaticFreshCaptureBehaviorTest(unittest.TestCase):

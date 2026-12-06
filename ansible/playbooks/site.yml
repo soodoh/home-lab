@@ -69,7 +69,7 @@
             name: prowlarr_mam_keepalive
           tags: [prowlarr-keepalive]
 
-        - name: Provision protected directories, runtime paths, and shared ingress network
+        - name: Provision Compose credentials, runtime paths, and shared ingress network
           ansible.builtin.import_role:
             name: compose_native
             tasks_from: provision

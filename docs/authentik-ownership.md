@@ -83,19 +83,16 @@ binding is `App Operators` (`operators`). OpenFit runs with
 seeding, and a Traefik `openfit-deny-local-auth` rule blocking local email
 sign-in/sign-up/registration endpoints on public ingress.
 
-From the selected application source, Nextcloud's `occ` role and OpenFit's
-credential renderer read the application `slug` and the client ID of its linked
-per-provider OAuth client. They refuse links that do not match the reviewed SOPS
-credential binding. Nextcloud refuses `occ` convergence against a pending or
-different publication even when the mounted secret bytes match; see [Nextcloud
-OIDC convergence](operations.md#nextcloud-oidc-convergence). The slug determines
-Nextcloud's discovery URL and OpenFit's issuer, not the app-local `authentik`
-identifier in the backchannel logout and callback paths. The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
-checks the pairings, strict redirects and access bindings. The
-[credential-delivery test](../scripts/controller/test-compose-credential-files.py)
-uses Bun from the pinned OpenFit image and the declared `/app/.env` mount to
-verify that the dotenv supplies the issuer, client ID and both synthetic secrets
-without local admin seed keys or Compose environment overrides.
+The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
+checks Nextcloud's discovery URL and OpenFit's issuer against each Authentik
+application's `slug` and its linked per-provider OAuth client in the same
+checkout. It also checks Nextcloud's configured client ID, both apps' strict
+redirects, and that Compose does not override OpenFit's client ID. `authentik`
+in the Nextcloud backchannel logout and OpenFit callback paths is the app-local
+identifier, not the public issuer slug. The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
+uses the declared Compose secret assignment and Bun from the pinned OpenFit
+image to verify that the Ansible-rendered dotenv supplies Authentik's public
+desired client ID and both synthetic secrets, without any local admin seed keys.
 
 These tests do not compare live Authentik or deployed application state. Review
 provider and consumer changes together and verify live sign-in separately after

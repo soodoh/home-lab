@@ -5,13 +5,13 @@ db_passwords_postgres_targets:
     user: authentik
     database: authentik
     sops_key: AUTHENTIK_DB_PASSWORD
-    affected_services: [postgres, authentik-server, authentik-worker]
+    recreate_services: [postgres, authentik-server, authentik-worker]
   - name: bookorbit
     container: bookorbit-db
     user: bookorbit
     database: bookorbit
     sops_key: BOOKORBIT_DB_PASSWORD
-    affected_services: [bookorbit-db, bookorbit]
+    recreate_services: [bookorbit-db, bookorbit]
 
 db_passwords_mariadb_target:
   name: nextcloud
@@ -19,4 +19,5 @@ db_passwords_mariadb_target:
   app_user: nextcloud
   app_sops_key: NEXTCLOUD_DB_PASSWORD
   root_sops_key: NEXTCLOUD_DB_ROOT_PASSWORD
-  affected_services: [nextcloud-db, nextcloud, nextcloud-cron]
+  root_secret_path: /run/secrets/nextcloud_mariadb_root_password
+  recreate_services: [nextcloud-db, nextcloud, nextcloud-cron]
