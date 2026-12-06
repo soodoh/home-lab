@@ -169,7 +169,7 @@ jobs:
       - name: Compile retained Python helpers
         run: python -m compileall -q scripts infrastructure ansible/roles
 
-      - name: Validate Authentik foundation inventory
+      - name: Validate Authentik foundation and app OIDC pairings
         run: python scripts/controller/test-authentik-tofu-foundation.py
 
       - name: Syntax-check retained playbooks
