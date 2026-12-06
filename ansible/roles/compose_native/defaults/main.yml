@@ -6,11 +6,9 @@ compose_native_runtime_env_owner: root
 compose_native_runtime_env_group: root
 compose_native_credentials_dir: /etc/docker-compose/credentials
 compose_native_credentials_env_only: false
-compose_native_flock_bin: /usr/bin/flock
-compose_native_flock_timeout: 300
 compose_native_required_healthy_containers: []
-compose_native_wait_timeout: 600
-compose_native_authentik_desired_file: "{{ (home_lab_controller_root | default(playbook_dir ~ '/../..')) }}/infrastructure/tofu/authentik/desired.json"
+compose_native_selected_root: "{{ home_lab_controller_root | default(playbook_dir ~ '/../..') }}"
+compose_native_authentik_desired_file: "{{ compose_native_selected_root }}/infrastructure/tofu/authentik/desired.json"
 # Existing paths must already have this identity; never repair unknown app state.
 compose_native_runtime_paths:
   - {path: /srv/home-lab-state/bookorbit-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
@@ -39,4 +37,4 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/traefik-tailnet-data, kind: directory, uid: 0, gid: 0, mode: '0700'}
   - {path: /srv/home-lab-state/traefik-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600'}
   - {path: /srv/home-lab-state/traefik-tailnet-data/acme.json, kind: file, uid: 0, gid: 0, mode: '0600'}
-compose_native_credentials: "{{ lookup('ansible.builtin.file', (home_lab_controller_root | default(playbook_dir ~ '/../..')) ~ '/services/credentials.json') | from_json }}"
+compose_native_credentials: "{{ lookup('ansible.builtin.file', compose_native_selected_root ~ '/services/credentials.json') | from_json }}"

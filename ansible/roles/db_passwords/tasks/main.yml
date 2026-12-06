@@ -1,7 +1,9 @@
 ---
-# Converge live PostgreSQL and MariaDB passwords against secrets/production.sops.yaml,
-# then re-render Compose credential files and recreate only affected DB/app services
-# under the shared host lock.
+- name: Refuse database-password writes outside owner-bound publication
+  ansible.builtin.assert:
+    that: ansible_check_mode
+    fail_msg: Database password convergence is read-only until an owner-bound rotation is qualified.
+
 - name: Load production SOPS authority for database passwords
   ansible.builtin.include_role:
     name: sops_authority
@@ -9,9 +11,9 @@
   vars:
     sops_authority_names: [production]
 
-- name: Initialize database-password recreate list
+- name: Initialize the database password probe result
   ansible.builtin.set_fact:
-    db_passwords_recreate_services: []
+    db_passwords_out_of_sync_services: []
     cacheable: false
 
 - name: Require non-empty single-line desired database passwords in SOPS
@@ -42,22 +44,5 @@
 - name: Report database password convergence plan
   ansible.builtin.debug:
     msg:
-      services_requiring_recreate: "{{ db_passwords_recreate_services | unique }}"
-  changed_when: ansible_check_mode and (db_passwords_recreate_services | length > 0)
-
-- name: Re-render Compose credential files and recreate affected database/app containers
-  when:
-    - not ansible_check_mode
-    - db_passwords_recreate_services | length > 0
-  block:
-    - name: Render updated Compose credential files from SOPS
-      ansible.builtin.include_role:
-        name: compose_native
-        tasks_from: credentials
-
-    - name: Recreate affected database and application containers under host.lock
-      ansible.builtin.include_role:
-        name: compose_native
-        tasks_from: recreate
-      vars:
-        compose_native_recreate_services: "{{ db_passwords_recreate_services | unique }}"
+      out_of_sync_services: "{{ db_passwords_out_of_sync_services | unique }}"
+  changed_when: ansible_check_mode and (db_passwords_out_of_sync_services | length > 0)

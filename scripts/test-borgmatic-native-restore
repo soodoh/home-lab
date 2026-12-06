@@ -7,7 +7,7 @@ repositories and never touches host state or live backup destinations.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -17,16 +17,21 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 WOLF_PROFILE_DATA = Path("/mnt/games/wolf/profile-data")
+ROLE = ROOT / "ansible/roles/borgmatic_backup"
 
 
-def run(argv: list[str], *, env: dict[str, str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    argv: list[str], *, env: dict[str, str], cwd: Path | None = None, input_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         argv,
         cwd=str(cwd) if cwd else None,
         env=env,
+        input=input_text,
         capture_output=True,
         text=True,
         check=False,
@@ -113,9 +118,64 @@ def check_wolf_profile_projection(rendered: dict, profile_root: Path, fixture_pr
         raise AssertionError(f"Projection accepted a source bypassing the selected profile: {source}")
 
 
+def verify_native_admission(work, env, borg_env, checker, inputs, source):
+    policy = work / "backup-admission.json"
+    policy.write_text(json.dumps(inputs), encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    active_archives = {}
+
+    def replace_archive(key, age):
+        repo = inputs[key]
+        prior = active_archives.get(key)
+        if prior is None:
+            archives = json.loads(run(["borg", "list", "--json", repo], env=borg_env).stdout)["archives"]
+            prior = [archive["name"] for archive in archives]
+        for name in prior:
+            run(["borg", "delete", f"{repo}::{name}"], env=borg_env)
+        active_archives[key] = []
+        if age is not None:
+            timestamp = (now - timedelta(hours=age)).strftime("%Y-%m-%dT%H:%M:%S")
+            name = f"home-lab-{timestamp}"
+            run(["borg", "create", "--timestamp", timestamp, f"{repo}::{name}", str(source)], env=borg_env)
+            active_archives[key] = [name]
+
+    def compare(strict, routine, *, artifact=None, status=None):
+        for admission, expected in (("strict", strict), ("routine", routine)):
+            result = subprocess.run(
+                [checker, "observe", admission], env=env, input=policy.read_bytes(), capture_output=True, timeout=20,
+            )
+            assert result.returncode == (0 if expected else 1), result.stdout
+            if artifact:
+                assert json.loads(result.stdout)[artifact]["status"] == status, result.stdout
+        reply = run([checker, "serve", str(policy)], env=env, input_text="GET /admit HTTP/1.0\r\n\r\n")
+        assert reply.stdout.endswith("ADMITTED" if routine else "REFUSED"), reply.stdout
+
+    compare(True, True)
+    replace_archive("games", 30)
+    compare(False, True)
+    replace_archive("games", 3)
+    replace_archive("nfs", 30)
+    compare(True, True)
+    replace_archive("nfs", 3)
+    for artifact in ("games", "nfs", "proton"):
+        for age, status in ((49, "stale"), (None, "missing"), (-1, "future")):
+            if artifact == "proton":
+                stamp = Path(inputs["proton"])
+                stamp.unlink(missing_ok=True)
+                if age is not None:
+                    stamp.touch()
+                    epoch = (now - timedelta(hours=age)).timestamp()
+                    os.utime(stamp, (epoch, epoch))
+            else:
+                replace_archive(artifact, age)
+            compare(False, False, artifact=artifact, status=status)
+        if artifact != "proton":
+            replace_archive(artifact, 3)
+
+
 def main() -> None:
     os.umask(0o077)
-    for tool in ("ansible-playbook", "borg", "borgmatic", "sqlite3"):
+    for tool in ("ansible-playbook", "borg", "borgmatic", "sqlite3", "systemd-analyze"):
         if not shutil.which(tool):
             raise SystemExit(f"Required native tool missing: {tool}")
 
@@ -142,10 +202,9 @@ def main() -> None:
             "XDG_RUNTIME_DIR": str(runtime_dir),
         }
 
-        role = ROOT / "ansible/roles/borgmatic_backup"
-        defaults = yaml.safe_load((role / "defaults/main.yml").read_text(encoding="utf-8"))
+        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
         jenv = Environment(
-            loader=FileSystemLoader(str(role / "templates")),
+            loader=FileSystemLoader(str(ROLE / "templates")),
             keep_trailing_newline=True,
             undefined=StrictUndefined,
         )
@@ -241,6 +300,16 @@ def main() -> None:
             json.dumps({"status": "ok", "synced_at": datetime.now(timezone.utc).isoformat()}),
             encoding="utf-8",
         )
+        checker = str(work / "backup-admission")
+        shutil.copyfile(ROLE / "files/backup-admission.py", checker)
+        Path(checker).chmod(0o700)
+        units = []
+        for name in ("home-lab-backup-admission.socket", "home-lab-backup-admission@.service"):
+            unit = work / name
+            unit.write_text(jenv.get_template(f"{name}.j2").render(borgmatic_backup_libexec_dir=str(work)))
+            units.append(str(unit))
+        run(["systemd-analyze", "verify", "--man=no", *units], env=env)
+
         observe_play = work / "observe.json"
         observe_play.write_text(
             json.dumps(
@@ -251,6 +320,7 @@ def main() -> None:
                         "vars": {
                             "ansible_become": False,
                             "ansible_python_interpreter": sys.executable,
+                            "borgmatic_backup_libexec_dir": str(work),
                             "borgmatic_backup_bin": shutil.which("borgmatic"),
                             "borgmatic_backup_config_path": str(config_path),
                             "borgmatic_backup_cache_dir": str(cache_dir),
@@ -346,7 +416,17 @@ def main() -> None:
             rows = conn.execute("SELECT name FROM items").fetchall()
             assert rows == [("verified-row",)], rows
 
-        print("borgmatic_native_restore=verified")
+        # The disposable repositories are no longer needed for restore; replace their evidence in place.
+        old_stamp = time.time() - 36 * 3600
+        os.utime(proton_sync, (old_stamp, old_stamp))
+        verify_native_admission(work, env, borg_env, checker, {
+            "borgmatic": shutil.which("borgmatic"), "config": str(config_path), "cache": str(cache_dir),
+            "games": str(games_repo), "nfs": str(nfs_repo), "proton": str(proton_sync),
+            "strict_max": defaults["borgmatic_backup_observe_strict_max_age_hours"],
+            "routine_max": defaults["borgmatic_backup_observe_routine_max_age_hours"],
+            "proton_max": defaults["borgmatic_backup_observe_proton_max_age_hours"],
+        }, source / "included/config.txt")
+        print("borgmatic_native_restore_and_backup_admission=verified")
 
 
 if __name__ == "__main__":

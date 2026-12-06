@@ -46,51 +46,24 @@ browser routing.
 
 ## Host-local scheduled deployment
 
-The Docker host is both the scheduled executor and deployment destination. It does
-not use Tailscale SSH to itself, join an ephemeral CI identity, or receive provider
-plan/apply credentials. Systemd runs the pinned controller locally as root and
-reuses the existing Compose observation, ownership, backup admission, classification
-and convergence interface. See [automatic updates](operations.md#automatic-compose-updates).
+Komodo owns Compose convergence on the Docker host. The `morning-compose-deploy`
+procedure runs at 06:00 Pacific and invokes the same full `DeployStack` action
+as the UI/CLI. The independent 05:00 Borgmatic timer does not trigger deployment;
+manual backups do not trigger it either. The host-root dispatcher checks Backup
+admission and active ownership under Host lock before invoking native Compose.
+Routine convergence reuses the active render for the same source or a compatible
+pinned image-only change, with a still-fresh local capture and Proton mirror.
+Activation of a newly staged render requires strict admission. See [automatic updates](operations.md#automatic-compose-updates).
 
-The existing 05:00 daily backup timer uses the shared full timer renderer to select
-`home-lab-morning.target`. Backup reconfiguration preserves its installed target;
-only an explicitly approved scheduling change replaces the trigger dependency.
-That target waits for complete local capture, then routine deployment. NFS and
-Proton reconcile independently at boot/hourly and after local success, never as a
-deployment dependency. Manual backups never trigger deployment. Routine admission
-requires current-policy local coverage and a verified copy on each destination
-whose capture is no more than 48 hours old. Copy progress/failure alone does not
-block it; local failures, unresolved staging and journals do.
-There is no deployment clock cutoff, independent polling timer or missed-run alert.
-
-`configure-compose-schedule.yml` is an approval-gated installation interface. From
-clean reviewed committed source it installs:
-
-- native Git/Python prerequisites and the pinned controller commit at
-  `/opt/home-lab/compose-controller`;
-- pinned Ansible in `/opt/home-lab/compose-venv`, collections in
-  `/opt/home-lab/collections`, and checksum-verified SOPS in `/opt/home-lab/bin`;
-- the separately approved protected age identity at
-  `/etc/home-lab/compose-deploy/age-key`, supplied from independent controller custody
-  through `SOPS_AGE_KEY_FILE`, never Git or a command-line value;
-- native morning target, routine oneshot and the shared backup timer definition, without
-  starting a backup or deployment during installation.
-
-This installed controller is manually managed software. Fetching current main for
-application updates never changes its playbooks, scripts, inventory or toolchain.
-Each daily invocation uses one new private controller workspace. Systemd
-`LoadCredential` supplies the age identity and removes its per-service copy and
-runtime scratch on exit. Nonterminal production locks and before-images remain
-untouched. See the [decryption grant](security.md#automatic-compose-deployment-credentials).
-
-`soodoh/home-lab` is public. The controller uses anonymous HTTPS Git and GitHub API
-reads: no GitHub token, deploy key or dispatch permission is needed. The native Git
-module freezes fetched main; the newest CI run must be a successful completed push
-on main for that exact SHA, workflow ID and repository ID. Reviewed numeric owner,
-repository and workflow identities are in `controller/compose-updates.json`.
-A transfer, workflow replacement, visibility change, rate limit, API outage or
-incomplete/failed CI refuses deployment instead of adopting new identities or
-bypassing validation.
+Komodo fetches the public `soodoh/home-lab` application source. GitHub branch
+protection and source CI govern admission to `main`; the host guard checks local
+fetched immutable objects and exact active or ready provenance, not a GitHub API
+receipt. The scheduled path does not SSH to itself, need a GitHub deploy key,
+receive provider credentials, or decrypt SOPS. An approved controller renders
+and stages nonroutine revisions separately. Do not install a host age identity
+for scheduled deployment. See [Komodo's trust boundary](security.md#automatic-compose-deployment-credentials)
+and the [pre-rollout gate](operations.md#automatic-compose-updates) before
+activating the schedule or using the guard for manual Deploy.
 
 ## Native tailnet ownership
 
@@ -154,7 +127,6 @@ Provider applies and controller installation remain independently approved.
 Keep repository squash merge and auto-merge enabled.
 
 GitHub Actions validates source only. It requires no deployment environment,
-SOPS secret, OIDC deployment grant or Tailscale federation. Changes to host-local
-controller code and dependencies remain manually installed after their own review,
-even if their source pins automerge into main. The daily job still executes only
-the installed implementation; no CI job refreshes it or applies provider changes.
+SOPS secret, OIDC deployment grant or Tailscale federation. Changes to the installed host guard and its dependencies require separate review
+and installation, even if their source pins automerge into main. Neither Komodo
+convergence nor CI updates the guard or applies provider changes.

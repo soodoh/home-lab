@@ -1,5 +1,6 @@
 ---
 livesync_container_name: livesync
+livesync_ingress_network_name: docker-compose_livesync-ingress
 livesync_admin_user: admin
 livesync_users: "{{ sops_authority_data.livesync.users }}"
 livesync_databases: "{{ sops_authority_data.livesync.databases }}"

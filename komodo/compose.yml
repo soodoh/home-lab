@@ -113,22 +113,32 @@ services:
       PERIPHERY_CONNECT_AS: docker-host
       PERIPHERY_CORE_PUBLIC_KEYS: file:/config/keys/core.pub
       PERIPHERY_ROOT_DIRECTORY: /etc/komodo
+      PERIPHERY_LEGACY_COMPOSE_CLI: "true"
+      PATH: /usr/local/libexec/home-lab/publication-client:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PERIPHERY_DISABLE_TERMINALS: "true"
       PERIPHERY_DISABLE_CONTAINER_TERMINALS: "true"
       PERIPHERY_INCLUDE_DISK_MOUNTS: /etc/hostname
     volumes:
       - komodo-keys:/config/keys
+      # Existing root-equivalent authority; the Compose guard is not isolation from Periphery.
       - /var/run/docker.sock:/var/run/docker.sock
       # Keep /proc writable so runc can apply the AppArmor exec profile at container init.
       - /proc:/proc
       # Host and container paths must match so Docker resolves relative bind mounts identically.
       - /etc/komodo:/etc/komodo
-      # Read-only access to Ansible-rendered Compose env and secret files.
-      - /etc/docker-compose:/etc/docker-compose:ro
-      # Read-only access to Borgmatic last-success.json for pre-deploy freshness checks.
-      - /var/lib/borgmatic:/var/lib/borgmatic:ro
-      # Shared host.lock for flock serialization against Borgmatic and Docker prune.
-      - /var/lib/home-lab:/var/lib/home-lab:ro
+      # No direct mounts of managed Compose credentials, journals, Host lock or Backup state.
+      - type: bind
+        source: /usr/local/libexec/home-lab/publication-client
+        target: /usr/local/libexec/home-lab/publication-client
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/home-lab-publication
+        target: /run/home-lab-publication
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - komodo-internal
       - komodo-egress

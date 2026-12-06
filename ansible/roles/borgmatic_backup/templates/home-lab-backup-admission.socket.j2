@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Lab routine backup admission endpoint
+
+[Socket]
+ListenStream=/run/home-lab-backup-admission/admission.sock
+Accept=yes
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0700
+MaxConnections=2
+Backlog=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

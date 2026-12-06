@@ -1,4 +1,38 @@
 ---
+- name: Require the installed backup admission endpoint before converging Komodo
+  become: true
+  when: not ansible_check_mode
+  block:
+    - name: Confirm backup admission socket activation is listening
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, --quiet, home-lab-backup-admission.socket]
+      register: komodo_backup_admission_socket
+      changed_when: false
+      failed_when: false
+
+    - name: Inspect the backup admission socket directory and inode
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+      loop:
+        - /run/home-lab-backup-admission
+        - /run/home-lab-backup-admission/admission.sock
+      register: komodo_backup_admission_paths
+
+    - name: Require the active root-only backup admission endpoint
+      ansible.builtin.assert:
+        that:
+          - komodo_backup_admission_socket.rc | default(-1) == 0
+          - komodo_backup_admission_paths.results[0].stat.isdir | default(false)
+          - komodo_backup_admission_paths.results[0].stat.mode | default('') == '0700'
+          - komodo_backup_admission_paths.results[1].stat.issock | default(false)
+          - komodo_backup_admission_paths.results[1].stat.mode | default('') == '0600'
+          - komodo_backup_admission_paths.results | selectattr('stat.uid', 'defined') | selectattr('stat.uid', 'equalto', 0) | list | length == 2
+          - komodo_backup_admission_paths.results | selectattr('stat.gid', 'defined') | selectattr('stat.gid', 'equalto', 0) | list | length == 2
+        fail_msg: Install and verify the root-only backup admission endpoint with configure-backup-admission.yml first.
+        quiet: true
+
 - name: Create Komodo deployment, runtime, secrets, and state directories
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -19,6 +53,12 @@
   ansible.builtin.include_role:
     name: host_primitives
     tasks_from: host-lock
+
+- name: Install the owner-bound Compose dispatcher
+  ansible.builtin.include_tasks:
+    file: publication.yml
+    apply:
+      become: true
 
 - name: Provision durable internal Komodo secrets without replacing their contents
   vars:

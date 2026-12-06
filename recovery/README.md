@@ -19,13 +19,35 @@ Recover these from independent offline custody (never stored in Git):
 - Proton Drive `rclone.conf` (needed only when recovering from Proton Drive)
 - SOPS `age` identity (for decrypting tracked secrets in Git)
 
+## Managed Compose publication coverage
+
+Managed Borgmatic capture includes rendered `/etc/docker-compose/production.env`,
+`/etc/docker-compose/credentials`, and `/etc/komodo/secrets`. It does not include
+installed Compose source or the active record, journal, and before-images under
+`/var/lib/home-lab/publication`. Recover the reviewed Compose revision and SOPS
+ciphertext from Git, using the independently held age identity. If publication
+was interrupted, preserve nonterminal journals and before-images in protected
+storage on the host until [live inspection](../docs/operations.md#managed-publication)
+resolves the transaction. An archive alone cannot recover exact publication
+state or prove which revision was active.
+
 ## 1. Observe current backups
 
 ```sh
 ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/observe.yml --tags backups
 ```
 
-This checks the latest archive age on `games` and `nfs` (default max 24h strict / 48h routine) and the Proton mirror timestamp at `/var/lib/proton-backup/last-sync.json` (default max 48h).
+This uses the installed Backup admission checker: `games` must be at most 24h
+old in strict (the default) or 48h in routine, and both `nfs` and the Proton
+mirror stamp at `/var/lib/proton-backup/last-sync.json` must be at most 48h old
+in either class. Admission refuses missing, stale or invalid evidence, and
+timestamps more than the allowed 0.5h into the future after age rounding. The
+Komodo dispatcher requests a fresh decision under Host lock (routine for
+compatible active source, strict for a newly approved render). A still-fresh
+prior Proton mirror qualifies independently of
+whether today's mirror has run. This observation does not start a capture or
+prove restore integrity. See [operations](../docs/operations.md#automatic-compose-updates)
+for installation and Periphery qualification.
 
 ## 2. Stage a private restore from local or NFS
 

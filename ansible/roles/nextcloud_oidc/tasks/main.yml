@@ -1,64 +1,71 @@
 ---
 # Converge Nextcloud's user_oidc app and Authentik OIDC provider declaratively
 # using the Compose-mounted secret file populated from Authentik's SOPS authority.
-- name: Verify host OIDC secret file exists and compute its digest
-  ansible.builtin.stat:
-    path: "{{ nextcloud_oidc_host_secret_file }}"
-    checksum_algorithm: sha256
-    get_checksum: true
-    follow: false
-  become: true
-  register: nextcloud_oidc_host_secret_stat
-  check_mode: false
+- name: Resolve Nextcloud OIDC identity from selected Authentik desired state
+  vars:
+    nextcloud_oidc_desired: "{{ lookup('ansible.builtin.file', nextcloud_oidc_authentik_desired_file) | from_json }}"
+    nextcloud_oidc_application: "{{ nextcloud_oidc_desired.applications.nextcloud | default({}) }}"
+    nextcloud_oidc_provider: "{{ nextcloud_oidc_desired.oauthProviders[nextcloud_oidc_application.provider_id] | default({}) }}"
+  block:
+    - name: Require the reviewed Nextcloud Authentik application link and slug
+      ansible.builtin.assert:
+        that:
+          - nextcloud_oidc_application is mapping
+          - nextcloud_oidc_application.provider_type | default(none) == 'oauth2'
+          # The mounted secret is bound to oauthProviders.nextcloud in the credential manifest.
+          - nextcloud_oidc_application.provider_id | default(none) == 'nextcloud'
+          - nextcloud_oidc_application.slug | default(none) is string
+          - nextcloud_oidc_application.slug is match('^[A-Za-z0-9_-]+\Z')
+        fail_msg: Invalid Nextcloud Authentik application link or slug.
 
-- name: Refuse convergence when host OIDC secret file is absent
+    - name: Require a linked Nextcloud OAuth client ID and per-provider issuer
+      ansible.builtin.assert:
+        that:
+          - nextcloud_oidc_provider is mapping
+          - nextcloud_oidc_provider.issuer_mode | default(none) == 'per_provider'
+          - nextcloud_oidc_provider.client_id | default(none) is string
+          - nextcloud_oidc_provider.client_id | trim | length > 0
+          - nextcloud_oidc_provider.client_id is not search('[\r\n]')
+        fail_msg: Invalid linked Nextcloud Authentik OAuth provider or client ID.
+
+    - name: Set Nextcloud OIDC client ID and discovery URI
+      ansible.builtin.set_fact:
+        nextcloud_oidc_client_id: "{{ nextcloud_oidc_provider.client_id }}"
+        nextcloud_oidc_slug: "{{ nextcloud_oidc_application.slug }}"
+        nextcloud_oidc_discovery_uri: "https://auth.diloreto.com/application/o/{{ nextcloud_oidc_application.slug }}/.well-known/openid-configuration"
+        cacheable: false
+
+- name: Require the reviewed exact active Managed publication revision
   ansible.builtin.assert:
     that:
-      - nextcloud_oidc_host_secret_stat.stat.exists
-      - nextcloud_oidc_host_secret_stat.stat.isreg
-      - nextcloud_oidc_host_secret_stat.stat.size >= 32
-    fail_msg: >-
-      {{ nextcloud_oidc_host_secret_file }} is missing or too short; run
-      site.yml --tags compose first to render credentials from Authentik SOPS.
+      - nextcloud_oidc_publication_revision | default('') is match('^[0-9a-f]{40}\Z')
+    fail_msg: Supply the exact reviewed active nextcloud_oidc_publication_revision after Managed publication.
 
-- name: Compute digest of container-mounted OIDC secret file
+- name: Verify Nextcloud OIDC identity and mounted credential against the active publication
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
-      - php
-      - -r
-      - >-
-        $p = $argv[1];
-        if (!is_readable($p)) { exit(2); }
-        echo hash_file("sha256", $p);
-      - --
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
+      - verify
+      - "{{ nextcloud_oidc_discovery_uri }}"
       - "{{ nextcloud_oidc_container_secret_file }}"
   become: true
-  register: nextcloud_oidc_container_secret_sha256
   changed_when: false
   check_mode: false
 
-- name: Require container secret mount to match the rendered host credential inode
-  ansible.builtin.assert:
-    that:
-      - nextcloud_oidc_container_secret_sha256.stdout | trim == nextcloud_oidc_host_secret_stat.stat.checksum
-    fail_msg: >-
-      {{ nextcloud_oidc_container_secret_file }} inside {{ nextcloud_oidc_container }}
-      does not match {{ nextcloud_oidc_host_secret_file }}; recreate the Nextcloud
-      container so the Compose secret bind mount reflects the latest credential file.
-
 - name: Inspect installed Nextcloud apps
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - app:list
@@ -81,12 +88,13 @@
 
 - name: Install user_oidc app when absent
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - app:install
@@ -100,12 +108,13 @@
 
 - name: Enable user_oidc app when installed but disabled
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - app:enable
@@ -119,12 +128,13 @@
 
 - name: Read current user_oidc system configuration
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - config:system:get
@@ -132,7 +142,7 @@
       - --output=json
   become: true
   register: nextcloud_oidc_system_cfg_raw
-  failed_when: false
+  failed_when: nextcloud_oidc_system_cfg_raw.rc == 125
   changed_when: false
   check_mode: false
 
@@ -148,12 +158,13 @@
 
 - name: Converge user_oidc system provisioning flags
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - config:system:set
@@ -172,12 +183,13 @@
 
 - name: Read existing user_oidc provider configuration
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - user_oidc:provider
@@ -185,7 +197,7 @@
       - --output=json
   become: true
   register: nextcloud_oidc_provider_raw
-  failed_when: false
+  failed_when: nextcloud_oidc_provider_raw.rc == 125
   changed_when: false
   check_mode: false
 
@@ -221,38 +233,19 @@
 
 - name: Probe whether stored user_oidc provider secret matches mounted credential file
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
-      - php
-      - -r
-      - >-
-        $identifier = $argv[1];
-        $secretPath = $argv[2];
-        require "/var/www/html/lib/base.php";
-        $desired = trim((string)@file_get_contents($secretPath));
-        if ($desired === "") { exit(2); }
-        $db = \OC::$server->get(\OCP\IDBConnection::class);
-        $crypto = \OC::$server->get(\OCP\Security\ICrypto::class);
-        $qb = $db->getQueryBuilder();
-        $qb->select("client_secret")
-          ->from("user_oidc_providers")
-          ->where($qb->expr()->eq("identifier", $qb->createNamedParameter($identifier)));
-        $res = $qb->executeQuery();
-        $row = $res->fetch();
-        $res->closeCursor();
-        if (!is_array($row) || !isset($row["client_secret"])) { exit(1); }
-        try { $current = $crypto->decrypt((string)$row["client_secret"]); } catch (\Throwable $e) { exit(1); }
-        exit(hash_equals($current, $desired) ? 0 : 1);
-      - --
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
+      - probe-secret
       - "{{ nextcloud_oidc_provider_identifier }}"
       - "{{ nextcloud_oidc_container_secret_file }}"
   become: true
   register: nextcloud_oidc_secret_probe
-  failed_when: false
+  failed_when: nextcloud_oidc_secret_probe.rc == 125
   changed_when: false
   check_mode: false
   no_log: true
@@ -260,12 +253,13 @@
 
 - name: Upsert Nextcloud user_oidc Authentik provider from mounted secret file
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - user_oidc:provider
@@ -292,12 +286,13 @@
 
 - name: Read current user_oidc allow_multiple_user_backends setting
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - config:app:get
@@ -305,18 +300,19 @@
       - allow_multiple_user_backends
   become: true
   register: nextcloud_oidc_multi_backend_raw
-  failed_when: false
+  failed_when: nextcloud_oidc_multi_backend_raw.rc == 125
   changed_when: false
   check_mode: false
 
 - name: Converge user_oidc allow_multiple_user_backends setting
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - config:app:set
@@ -332,12 +328,13 @@
 
 - name: Read back converged user_oidc provider configuration
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - php
       - "{{ nextcloud_oidc_occ_path }}"
       - user_oidc:provider
@@ -371,12 +368,13 @@
 
 - name: Verify Nextcloud container can reach Authentik OIDC discovery endpoint
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
-      - "{{ nextcloud_oidc_docker_bin }}"
-      - exec
-      - -u
-      - www-data
-      - "{{ nextcloud_oidc_container }}"
+      - "{{ nextcloud_oidc_publication_command }}"
+      - nextcloud-oidc
+      - "{{ nextcloud_oidc_publication_revision }}"
+      - "{{ nextcloud_oidc_client_id }}"
+      - "{{ nextcloud_oidc_slug }}"
       - curl
       - --fail
       - --silent

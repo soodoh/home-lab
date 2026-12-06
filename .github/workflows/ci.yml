@@ -90,6 +90,7 @@ jobs:
       - name: Validate backup and recovery behavior
         run: |
           python scripts/test-borgmatic-backup.py
+          python scripts/test-backup-admission.py
           python scripts/test-wolf-start.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
@@ -213,10 +214,33 @@ jobs:
           sudo apt-get install --yes age rsync
 
       - name: Test Borgmatic backup helpers on the production Python line
-        run: python scripts/test-borgmatic-backup.py
+        run: |
+          python scripts/test-borgmatic-backup.py
+          python scripts/test-backup-admission.py
+
+      - name: Test immutable source and managed publication command sequencing
+        run: |
+          umask 077
+          for test in test-compose-credential-inputs.py test-managed-publication.py; do
+            TMPDIR=$(mktemp -d "$RUNNER_TEMP/publication.XXXXXXXX")
+            export TMPDIR
+            trap 'rm -rf "$TMPDIR"' EXIT
+            python "scripts/controller/$test"
+            rm -rf "$TMPDIR"
+            trap - EXIT
+          done
 
       - name: Test credential delivery once on the production Python line
-        run: python scripts/controller/test-compose-credential-files.py --durations=0
+        run: |
+          umask 077
+          TMPDIR=$(mktemp -d "$RUNNER_TEMP/openfit-fixture.XXXXXXXX")
+          export TMPDIR
+          trap 'rm -rf "$TMPDIR"' EXIT
+          printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}}}' > "$TMPDIR/config.json"
+          image=$(python -c 'import yaml; print(yaml.safe_load(open("services/openfit.yml"))["services"]["openfit"]["image"])')
+          [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
+          env -u DOCKER_CONTEXT DOCKER_CONFIG="$TMPDIR" docker --host unix:///var/run/docker.sock pull "$image"
+          python scripts/controller/test-compose-credential-files.py --durations=0
 
   native-recovery:
     runs-on: ubuntu-latest
@@ -245,7 +269,7 @@ jobs:
           borgmatic_version=$(python -c "import pathlib, yaml; print(yaml.safe_load(pathlib.Path('ansible/roles/borgmatic_backup/defaults/main.yml').read_text())['borgmatic_backup_version'])")
           pip install --quiet "borgmatic==${borgmatic_version}"
 
-      - name: Test native Borgmatic backup, check, and restore
+      - name: Test native Borgmatic backup, admission, and restore
         run: python scripts/test-borgmatic-native-restore
 
   application-integration:
@@ -280,7 +304,7 @@ jobs:
       - name: Install native controller system tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age
+          sudo apt-get install --yes age python3-requests
 
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
@@ -291,8 +315,31 @@ jobs:
       - name: Test Nextcloud OIDC convergence
         run: python scripts/test-nextcloud-oidc-convergence.py
 
+      - name: Test managed shared-file refresh on the disposable runner Docker daemon
+        run: |
+          umask 077
+          TMPDIR=$(mktemp -d "$RUNNER_TEMP/managed-compose-fixture.XXXXXXXX")
+          export TMPDIR
+          trap 'rm -rf "$TMPDIR"' EXIT
+          endpoint=unix:///var/run/docker.sock
+          mkdir "$TMPDIR/docker"
+          printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}}}' > "$TMPDIR/docker/config.json"
+          env -u DOCKER_CONTEXT DOCKER_CONFIG="$TMPDIR/docker" docker --host "$endpoint" pull python:3.13-slim
+          env -u DOCKER_CONTEXT DOCKER_CONFIG="$TMPDIR/docker" docker --host "$endpoint" pull python:3.12-slim
+          sudo env PATH="$PATH" TMPDIR="$TMPDIR" HOME_LAB_COMPOSE_FIXTURE_HOST="$endpoint" \
+            HOME_LAB_COMPOSE_FIXTURE_DISPOSABLE=yes "$(command -v python)" scripts/controller/test-compose-credential-refresh.py
+
       - name: Test LiveSync account and vault convergence
-        run: python scripts/test-livesync-convergence.py
+        run: |
+          umask 077
+          TMPDIR=$(mktemp -d "$RUNNER_TEMP/livesync-fixture.XXXXXXXX")
+          export TMPDIR
+          trap 'rm -rf "$TMPDIR"' EXIT
+          printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}}}' > "$TMPDIR/config.json"
+          image=$(python -c 'import yaml; print(yaml.safe_load(open("services/livesync.yml"))["services"]["livesync"]["image"])')
+          [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
+          env -u DOCKER_CONTEXT DOCKER_CONFIG="$TMPDIR" docker --host unix:///var/run/docker.sock pull "$image"
+          python scripts/test-livesync-convergence.py
 
   validate:
     # A failure, cancellation, skip or missing dependency must refuse admission.
