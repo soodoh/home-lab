@@ -8,6 +8,9 @@
     fail_msg: Borgmatic backup convergence requires the Debian amd64 Docker host.
     quiet: true
 
+- name: Load and validate the private Wolf backup profile
+  ansible.builtin.import_tasks: wolf-profile.yml
+
 - name: Install native BorgBackup, Python venv, and SQLite packages
   ansible.builtin.apt:
     name: "{{ borgmatic_backup_packages }}"
@@ -171,6 +174,8 @@
     owner: root
     group: root
     mode: "0600"
+  diff: false
+  no_log: true
   when: not ansible_check_mode or borgmatic_backup_etc_dir_stat.stat.exists
 
 - name: Report deferred Borgmatic configuration rendering during first-install check mode
@@ -192,6 +197,7 @@
       - --config
       - "{{ borgmatic_backup_config_path }}"
   changed_when: false
+  no_log: true
   when: not ansible_check_mode
 
 - name: Install Borgmatic and Proton mirror systemd units

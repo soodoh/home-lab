@@ -123,6 +123,7 @@ checks:
         defaults = yaml.safe_load((role / "defaults/main.yml").read_text(encoding="utf-8"))
         jenv = Environment(loader=FileSystemLoader(str(role / "templates")), keep_trailing_newline=True)
         prod_rendered = work / "prod-config.yaml"
+        defaults["sops_authority_data"] = {"wolf_backup": {"profile_name": "test-profile"}}
         prod_rendered.write_text(jenv.get_template("config.yaml.j2").render(**defaults), encoding="utf-8")
         prod_rendered.chmod(0o600)
         run(["borgmatic", "config", "validate", "--config", str(prod_rendered)], env=env)

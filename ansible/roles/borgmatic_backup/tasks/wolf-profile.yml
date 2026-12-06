@@ -1,0 +1,15 @@
+---
+- name: Load the Wolf backup profile from controller SOPS
+  ansible.builtin.include_role:
+    name: sops_authority
+    tasks_from: load
+  vars:
+    sops_authority_names: [wolf_backup]
+
+- name: Require a single safe Wolf profile path component
+  ansible.builtin.assert:
+    that:
+      - sops_authority_data.wolf_backup.profile_name is string
+      - sops_authority_data.wolf_backup.profile_name is match('^[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+    quiet: true
+  no_log: true

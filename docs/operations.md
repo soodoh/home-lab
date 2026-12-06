@@ -744,6 +744,9 @@ health; qualify a real Moonlight session before declaring streaming behavior ver
 Use `ansible-playbook ansible/playbooks/site.yml --tags backups --check` to
 preview Borgmatic packages, configuration, hooks, Proton sync, and systemd timers.
 Repeat without `--check` after approval. This does not select the fresh capture task.
+The controller decrypts `secrets/wolf-backup.sops.json` when rendering the
+root-only Borgmatic configuration. Scheduled captures and read-only observations
+use the installed configuration; they do not decrypt this inventory.
 [`config.yaml.j2`](../ansible/roles/borgmatic_backup/templates/config.yaml.j2)
 and the Borgmatic systemd units define recurring capture, pruning, integrity
 checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose

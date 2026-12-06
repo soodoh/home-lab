@@ -522,6 +522,7 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         env.filters["dirname"] = os.path.dirname
         defaults["borgmatic_backup_bin"] = env.from_string(defaults["borgmatic_backup_bin"]).render(**defaults)
 
+        defaults["sops_authority_data"] = {"wolf_backup": {"profile_name": "test-profile"}}
         rendered_cfg = env.get_template("config.yaml.j2").render(**defaults)
         self.assertIn("\numask: 27\n", rendered_cfg)
         cfg = yaml.safe_load(rendered_cfg)
@@ -568,6 +569,14 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/livesync-data", cfg["source_directories"])
         self.assertIn("/srv/home-lab-state/livesync-data/.delete", cfg["exclude_patterns"])
+        wolf_root = "/mnt/games/wolf/profile-data/test-profile/WolfES-DE"
+        wolf_sources = [path for path in cfg["source_directories"] if "/wolf/profile-data/" in path]
+        wolf_excludes = [path for path in cfg["exclude_patterns"] if "/wolf/profile-data/" in path]
+        self.assertEqual(len(wolf_sources), 6)
+        self.assertEqual(len(wolf_excludes), 14)
+        self.assertTrue(all(path.startswith(wolf_root + "/") for path in wolf_sources + wolf_excludes))
+        self.assertIn(wolf_root + "/ES-DE", wolf_sources)
+        self.assertIn(wolf_root + "/ES-DE/logs", wolf_excludes)
         self.assertEqual(cfg["encryption_passcommand"], "cat /etc/home-lab/borg/passphrase")
 
         rendered_units: dict[str, str] = {}

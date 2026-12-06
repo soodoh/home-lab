@@ -32,7 +32,7 @@ private temporary output when the current run ends.
 
 `secrets/production.sops.yaml` is the structured encrypted application source. The repo's production
 Nextcloud sender local part is encrypted there. Separate encrypted inventories
-for LiveSync, Omada, tailnet and Authentik keep personal values
+for LiveSync, Omada, tailnet, Authentik and the Wolf backup profile keep personal values
 out of current source. Omada inventory and the Tailscale ACL preserve their
 existing provider sensitivity markings so an encryption-only refactor does not
 trigger live resource writes. Treat all plans, state, backups and resolved

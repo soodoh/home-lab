@@ -1,3 +1,4 @@
+{% set wolf_profile_dir = '/mnt/games/wolf/profile-data/' ~ sops_authority_data.wolf_backup.profile_name ~ '/WolfES-DE' -%}
 ---
 # Managed by Ansible (ansible/roles/borgmatic_backup).
 # Native Borgmatic 2.x flat configuration for docker-host.
@@ -49,12 +50,12 @@ source_directories:
   - /srv/home-lab-state/livesync-data
   - /mnt/games/roms
   - /mnt/games/wolf/cfg
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/dolphin-emu
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/dolphin-emu
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/xemu
+  - {{ wolf_profile_dir }}/ES-DE
+  - {{ wolf_profile_dir }}/.config/retroarch
+  - {{ wolf_profile_dir }}/.config/dolphin-emu
+  - {{ wolf_profile_dir }}/.local/share/dolphin-emu
+  - {{ wolf_profile_dir }}/.config/rpcs3
+  - {{ wolf_profile_dir }}/.local/share/xemu
 
 repositories:
   - path: {{ borgmatic_backup_games_repository_path }}
@@ -123,20 +124,20 @@ exclude_patterns:
   - /srv/home-lab-state/radarr-data/logs.db*
   - /srv/home-lab-state/sonarr-data/logs.db*
   - /mnt/games/wolf/cfg/backtrace.*.dump
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/assets
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/cores
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/downloads
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/logs
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/retroarch/thumbnails
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/logs
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/scrapers
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/screensavers
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/ES-DE/themes
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/dolphin-emu/Logs
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_hdd0/game
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_hdd0/disc
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.config/rpcs3/dev_flash
-  - /mnt/games/wolf/profile-data/redacted-member-3/WolfES-DE/.local/share/xemu/**/xemu.log
+  - {{ wolf_profile_dir }}/.config/retroarch/assets
+  - {{ wolf_profile_dir }}/.config/retroarch/cores
+  - {{ wolf_profile_dir }}/.config/retroarch/downloads
+  - {{ wolf_profile_dir }}/.config/retroarch/logs
+  - {{ wolf_profile_dir }}/.config/retroarch/thumbnails
+  - {{ wolf_profile_dir }}/ES-DE/logs
+  - {{ wolf_profile_dir }}/ES-DE/scrapers
+  - {{ wolf_profile_dir }}/ES-DE/screensavers
+  - {{ wolf_profile_dir }}/ES-DE/themes
+  - {{ wolf_profile_dir }}/.local/share/dolphin-emu/Logs
+  - {{ wolf_profile_dir }}/.config/rpcs3/dev_hdd0/game
+  - {{ wolf_profile_dir }}/.config/rpcs3/dev_hdd0/disc
+  - {{ wolf_profile_dir }}/.config/rpcs3/dev_flash
+  - {{ wolf_profile_dir }}/.local/share/xemu/**/xemu.log
   - "**/.steam/steam/steamapps/common"
   - "**/.local/share/Steam"
   - "**/AppData/Local/Temp"
