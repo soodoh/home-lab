@@ -165,6 +165,14 @@
     group: root
     mode: "0755"
 
+- name: Install the backup admission command used by Komodo deploys
+  ansible.builtin.template:
+    src: backup-admission.j2
+    dest: "{{ borgmatic_backup_libexec_dir }}/backup-admission"
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Check whether /etc/borgmatic already exists before rendering in check mode
   ansible.builtin.stat:
     path: /etc/borgmatic

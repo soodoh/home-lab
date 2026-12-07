@@ -28,6 +28,8 @@ class MutationAdmissionTest(unittest.TestCase):
         self.archives = self.work / "archives.json"
         self.proton = self.work / "last-sync.json"
         self.proton.write_text("{}", encoding="utf-8")
+        self.last_success = self.work / "last-success.json"
+        self.last_success.write_text("{}", encoding="utf-8")
 
         borgmatic = self.work / "borgmatic"
         borgmatic.write_text(
@@ -75,6 +77,7 @@ class MutationAdmissionTest(unittest.TestCase):
                 "borgmatic_backup_games_repository_path": str(self.work / "games"),
                 "borgmatic_backup_nfs_repository_path": str(self.work / "nfs"),
                 "borgmatic_backup_proton_last_sync_path": str(self.proton),
+                "borgmatic_backup_last_success_path": str(self.last_success),
                 "compose_native_docker_bin": str(self.docker),
                 "compose_native_home": str(self.work),
                 **(extra_vars or {}),

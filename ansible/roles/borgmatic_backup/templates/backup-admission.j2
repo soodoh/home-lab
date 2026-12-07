@@ -1,0 +1,58 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Backup admission from stamp evidence: the last local Borgmatic success and the
+# last Proton mirror sync. Ansible observe runs this same template (adding
+# per-repository archive ages); Komodo's pre_deploy runs the installed copy.
+#
+#   backup-admission strict|routine   exit 0 admitted, 1 refused, 64 usage
+set -eu
+last_success={{ borgmatic_backup_last_success_path | quote }}
+proton_sync={{ borgmatic_backup_proton_last_sync_path | quote }}
+require_proton={{ 'yes' if borgmatic_backup_observe_require_proton | bool else 'no' }}
+strict_hours={{ borgmatic_backup_observe_strict_max_age_hours | int }}
+routine_hours={{ borgmatic_backup_observe_routine_max_age_hours | int }}
+proton_hours={{ borgmatic_backup_observe_proton_max_age_hours | int }}
+# Stamps more than this far in the future indicate clock skew, not freshness.
+max_skew_seconds=1800
+
+case "${1-}" in
+  strict) max_hours=$strict_hours ;;
+  routine) max_hours=$routine_hours ;;
+  *)
+    echo "usage: backup-admission strict|routine" >&2
+    exit 64
+    ;;
+esac
+class=$1
+now=$(date +%s)
+
+age_seconds() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  modified=$(stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1")
+  echo $((now - modified))
+}
+
+admit() {
+  name=$1 file=$2 limit=$(($3 * 3600))
+  if ! age=$(age_seconds "$file"); then
+    echo "backup-admission: $name stamp $file is missing or not a regular file" >&2
+    return 1
+  fi
+  if [ "$age" -lt "-$max_skew_seconds" ] || [ "$age" -gt "$limit" ]; then
+    echo "backup-admission: $name stamp age ${age}s is outside -${max_skew_seconds}..${limit}s" >&2
+    return 1
+  fi
+  echo "backup-admission: $name age=${age}s max=${limit}s"
+}
+
+status=0
+admit local-success "$last_success" "$max_hours" || status=1
+if [ "$require_proton" = yes ]; then
+  admit proton-mirror "$proton_sync" "$proton_hours" || status=1
+fi
+
+if [ "$status" -ne 0 ]; then
+  echo "backup-admission: $class admission refused" >&2
+  exit 1
+fi
+echo "backup-admission: $class admission granted"

@@ -249,7 +249,7 @@ Path({str(captured)!r}).write_text(json.dumps({{"argv": sys.argv[1:], "rclone_co
 
 
 class BorgmaticObserveBehaviorTest(unittest.TestCase):
-    def test_observe_strict_routine_proton_and_clock_skew(self) -> None:
+    def test_observe_strict_routine_archives_and_stamp_admission(self) -> None:
         ansible_playbook = shutil.which("ansible-playbook")
         if not ansible_playbook:
             self.skipTest("ansible-playbook is required to test native observe.yml")
@@ -258,6 +258,8 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             games_repo = str(tmp / "games")
             nfs_repo = str(tmp / "nfs")
             proton_sync = tmp / "last-sync.json"
+            last_success = tmp / "last-success.json"
+            last_success.touch()
             payload_file = tmp / "borgmatic-list.json"
 
             fake_borgmatic = tmp / "borgmatic"
@@ -316,6 +318,7 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
                                     "borgmatic_backup_games_repository_path": games_repo,
                                     "borgmatic_backup_nfs_repository_path": nfs_repo,
                                     "borgmatic_backup_proton_last_sync_path": str(proton_sync),
+                                    "borgmatic_backup_last_success_path": str(last_success),
                                     "borgmatic_backup_observe_admission": admission,
                                     "borgmatic_backup_observe_require_proton": require_proton,
                                 },
@@ -356,18 +359,11 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
             routine = run_observe("routine")
             self.assertEqual(routine.returncode, 0, routine.stdout + routine.stderr)
 
-            # Future-skewed Proton stamp (>0.5h ahead) fails proton freshness guard
-            future_epoch = time.time() + 2 * 3600
-            os.utime(proton_sync, (future_epoch, future_epoch))
-            skewed_p = run_observe("routine", require_proton=True)
-            self.assertNotEqual(skewed_p.returncode, 0)
-            self.assertIn("Proton mirror sync freshness failed", skewed_p.stdout + skewed_p.stderr)
-
-            # Missing Proton stamp fails unless require_proton is false
+            # Stamp evidence comes from the shared backup admission check
             proton_sync.unlink()
             missing_p = run_observe("routine", require_proton=True)
             self.assertNotEqual(missing_p.returncode, 0)
-            self.assertIn("Proton mirror sync freshness failed", missing_p.stdout + missing_p.stderr)
+            self.assertIn("backup-admission: proton-mirror stamp", missing_p.stdout + missing_p.stderr)
 
             skip_p = run_observe("routine", require_proton=False)
             self.assertEqual(skip_p.returncode, 0, skip_p.stdout + skip_p.stderr)
@@ -455,6 +451,90 @@ os.execvp(sys.argv[4], sys.argv[4:])
             self.assertEqual(calls[1][-2:], ["create", "--stats"])
             self.assertTrue(last_success.is_file() and not last_success.is_symlink())
             self.assertEqual(last_success.stat().st_mode & 0o777, 0o644)
+
+
+class BackupAdmissionCommandTest(unittest.TestCase):
+    """The installed backup-admission command, as Komodo's pre_deploy runs it."""
+
+    def setUp(self) -> None:
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.tmp = Path(self._dir.name)
+        self.last_success = self.tmp / "last-success.json"
+        self.proton = self.tmp / "last-sync.json"
+        values = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
+        values.update(
+            ansible_managed="test",
+            borgmatic_backup_last_success_path=str(self.last_success),
+            borgmatic_backup_proton_last_sync_path=str(self.proton),
+        )
+        env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)
+        env.filters["quote"] = shlex.quote
+        env.filters["bool"] = bool
+        self.command = self.tmp / "backup-admission"
+        self.command.write_text(env.get_template("backup-admission.j2").render(**values), encoding="utf-8")
+        self.command.chmod(0o755)
+
+    def stamp(self, path: Path, hours_ago: float) -> None:
+        path.touch()
+        epoch = time.time() - hours_ago * 3600
+        os.utime(path, (epoch, epoch))
+
+    def admit(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(self.command), *args], capture_output=True, text=True, check=False, timeout=10)
+
+    def test_classes_apply_their_local_success_windows(self) -> None:
+        self.stamp(self.proton, 5)
+        self.stamp(self.last_success, 30)
+        self.assertEqual(self.admit("strict").returncode, 1)
+        routine = self.admit("routine")
+        self.assertEqual(routine.returncode, 0, routine.stderr)
+        self.assertIn("routine admission granted", routine.stdout)
+        self.stamp(self.last_success, 50)
+        self.assertEqual(self.admit("routine").returncode, 1)
+
+    def test_routine_requires_a_fresh_proton_mirror(self) -> None:
+        self.stamp(self.last_success, 1)
+        self.stamp(self.proton, 49)
+        stale = self.admit("routine")
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn("proton-mirror stamp age", stale.stderr)
+        self.proton.unlink()
+        missing = self.admit("routine")
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("proton-mirror stamp", missing.stderr)
+
+    def test_refuses_future_skewed_and_symlinked_stamps(self) -> None:
+        self.stamp(self.proton, 1)
+        self.stamp(self.last_success, -2)
+        self.assertEqual(self.admit("routine").returncode, 1)
+        target = self.tmp / "real-stamp"
+        self.stamp(target, 1)
+        self.last_success.unlink()
+        self.last_success.symlink_to(target)
+        self.assertEqual(self.admit("routine").returncode, 1)
+
+    def test_rejects_unknown_class(self) -> None:
+        for args in ((), ("fresh",)):
+            self.assertEqual(self.admit(*args).returncode, 64)
+
+    def test_komodo_pre_deploy_runs_the_installed_routine_check(self) -> None:
+        import tomllib
+
+        defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8"))
+        command = f"{defaults['borgmatic_backup_libexec_dir']}/backup-admission"
+        resources = tomllib.loads((ROOT / "komodo/resources.toml").read_text(encoding="utf-8"))
+        pre_deploys = [stack["config"]["pre_deploy"]["command"] for stack in resources["stack"]
+                       if "pre_deploy" in stack.get("config", {})]
+        self.assertTrue(pre_deploys)
+        for script in pre_deploys:
+            self.assertIn(f"\n{command} routine\n", script)
+        mounts = yaml.safe_load((ROOT / "komodo/compose.yml").read_text(encoding="utf-8"))[
+            "services"]["komodo-periphery"]["volumes"]
+        for path in (defaults["borgmatic_backup_libexec_dir"],
+                     os.path.dirname(defaults["borgmatic_backup_last_success_path"]),
+                     os.path.dirname(defaults["borgmatic_backup_proton_last_sync_path"])):
+            self.assertIn(f"{path}:{path}:ro", mounts)
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):

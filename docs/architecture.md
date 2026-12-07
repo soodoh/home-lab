@@ -58,10 +58,10 @@ credentials and encrypted bundles live outside Git.
 
 - The existing hosts are adopted through Tailscale SSH and Ansible privilege
   escalation; there is no custom controller state machine or native deployment key.
-  Scheduled Compose convergence runs locally on the Docker host; GitHub Actions
-  validates source but holds no deployment secrets or host-access identity.
-  The existing 05:00 timer composes native backup units followed by routine
-  deployment. Manual backup units have no deployment completion hook.
+  Komodo's 06:00 procedure deploys `main` on the Docker host after routine backup
+  admission; GitHub Actions validates source but holds no deployment secrets or
+  host-access identity. The 05:00 Borgmatic timer runs independently and never
+  triggers a deploy.
 - Compose convergence archives committed Git source and reconciles the complete
   project with the native Compose module. Git revert followed by convergence is
   configuration rollback.

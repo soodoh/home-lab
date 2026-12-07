@@ -32,7 +32,9 @@ shell_mode = true
 command = '''
 set -eu
 ln -sfn /etc/docker-compose/production.env .env
-test -n "$(find /var/lib/borgmatic/last-success.json -maxdepth 0 -mmin -2880 2>/dev/null)" || { echo "Borgmatic backup missing or stale" >&2; exit 1; }
+# Routine backup admission: local Borgmatic success and Proton mirror stamps
+# (borgmatic_backup/templates/backup-admission.j2, the same check Ansible observe runs).
+/usr/local/libexec/home-lab/backup-admission routine
 '''
 
 [[procedure]]

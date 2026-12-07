@@ -884,9 +884,14 @@ the Komodo UI.
 The 05:00 host-local Pacific Borgmatic timer runs backups independently of
 Compose deployments. Komodo's `morning-compose-deploy` procedure runs daily at
 06:00 Pacific (`schedule_enabled = true` in `komodo/resources.toml`).
-A successful backup does not trigger a deploy. The Komodo stack command checks
-Borgmatic's success stamp and takes `host.lock` for Compose `pull` and `up`; it
-does not reproduce the manual Ansible admission and credential rendering.
+A successful backup does not trigger a deploy. Komodo's `pre_deploy` runs the
+installed `backup-admission routine` check, the same
+[template](../ansible/roles/borgmatic_backup/templates/backup-admission.j2)
+Ansible observation runs: the local Borgmatic success stamp and the Proton mirror
+sync stamp must both be within 48 hours. A stale Proton mirror therefore stops
+the scheduled deploy. Compose `pull` and `up` then run under the host lock.
+Komodo does not repeat the per-repository archive check or Ansible credential
+rendering.
 
 Because Komodo cannot recreate its own `komodo-core` and `komodo-periphery`
 containers mid-deploy, updates to the standalone Komodo stack

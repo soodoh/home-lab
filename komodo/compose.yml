@@ -125,10 +125,13 @@ services:
       - /etc/komodo:/etc/komodo
       # Read-only access to Ansible-rendered Compose env and secret files.
       - /etc/docker-compose:/etc/docker-compose:ro
-      # Read-only access to Borgmatic last-success.json for pre-deploy freshness checks.
+      # Read-only stamps for pre-deploy backup admission: Borgmatic last-success.json
+      # and the Proton mirror last-sync.json. The Proton state directory also holds
+      # rclone.conf; periphery already has root-equivalent docker.sock access.
       - /var/lib/borgmatic:/var/lib/borgmatic:ro
-      # Host lock file and the host lock command that serializes Compose pull/up
-      # against Borgmatic and Docker prune (host_primitives/tasks/host-lock.yml).
+      - /var/lib/proton-backup:/var/lib/proton-backup:ro
+      # Host lock file plus the installed host lock and backup admission commands
+      # (host_primitives/tasks/host-lock.yml, borgmatic_backup backup-admission).
       - /var/lib/home-lab:/var/lib/home-lab:ro
       - /usr/local/libexec/home-lab:/usr/local/libexec/home-lab:ro
     networks:

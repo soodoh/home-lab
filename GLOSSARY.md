@@ -59,7 +59,7 @@ _Avoid_: backup script, snapshot job
 **Backup admission**:
 A current-run decision that both local Borgmatic repositories and the offsite
 Proton Drive mirror satisfy the age window for the requested admission class
-(strict or routine).
+(strict or routine). Ansible observation and Komodo deploys share one stamp check.
 _Avoid_: freshness check, backup receipt
 
 **Offsite mirror**:
