@@ -5,7 +5,7 @@
   gather_subset: ["!all", min]
   any_errors_fatal: true
   vars:
-    site_full_run: "{{ ansible_run_tags == ['all'] }}"
+    site_full_run: "{{ ansible_run_tags | list == ['all'] }}"
     # Proxmox-only and verify-only selections change nothing on this host.
     site_docker_host_selected: >-
       {{ ansible_run_tags | difference(['proxmox-tailscale', 'proxmox-maintenance',

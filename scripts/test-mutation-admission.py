@@ -149,6 +149,18 @@ class MutationAdmissionTest(unittest.TestCase):
         self.assertIn("requires prior mutation admission", result.stdout)
         self.assertFalse(target.exists())
 
+    def test_site_selects_fresh_strict_admission_only_for_untagged_runs(self) -> None:
+        site_vars = yaml.safe_load((ROOT / "ansible/playbooks/site.yml").read_text(encoding="utf-8"))[0]["vars"]
+        report = {"ansible.builtin.debug": {
+            "msg": "full={{ site_full_run | bool }} docker={{ site_docker_host_selected | bool }}"}, "tags": ["always"]}
+        cases = [((), "full=True docker=True"), (("--tags", "borgmatic"), "full=False docker=True"),
+                 (("--tags", "proxmox-maintenance"), "full=False docker=False")]
+        for flags, expected in cases:
+            with self.subTest(flags=flags):
+                result = self.run_play([report], site_vars, *flags)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
