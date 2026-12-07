@@ -17,11 +17,20 @@ deny contains sprintf("traefik: docker provider must remain disabled in %s", [pa
 	"docker" in object.keys(object.get(files[path], "providers", {}))
 }
 
+# A deploy's git pull replaces route files with new inodes, which a single-file bind
+# mount never sees; Traefik must watch a mounted directory instead.
+deny contains sprintf("traefik: file provider in %s must watch a directory, not a single file", [path]) if {
+	some path in {"services/data/traefik/traefik.yml", "services/data/traefik-tailnet/traefik.yml"}
+	path in object.keys(files)
+	file_provider := object.get(object.get(files[path], "providers", {}), "file", {})
+	object.get(file_provider, "directory", "") == ""
+}
+
 reserved_private_subdomains := {"ts-control"}
 
 tailnet_ui_private_subdomains := {sub |
-	"services/data/traefik-tailnet/routes.yml" in object.keys(files)
-	routers := object.get(object.get(files["services/data/traefik-tailnet/routes.yml"], "http", {}), "routers", {})
+	"services/data/traefik-tailnet/dynamic/routes.yml" in object.keys(files)
+	routers := object.get(object.get(files["services/data/traefik-tailnet/dynamic/routes.yml"], "http", {}), "routers", {})
 	some router_name, route in routers
 	not endswith(router_name, "-api")
 	matches := regex.find_all_string_submatch_n("Host\\(`([a-z0-9-]+)\\.ts\\.diloreto\\.com`\\)", object.get(route, "rule", ""), -1)
@@ -42,8 +51,8 @@ forbidden_public_host_rule(rule) if {
 
 # Private/tailnet hosts must never appear in public Traefik routes.
 deny contains sprintf("traefik-public: forbidden private host in router %s", [name]) if {
-	"services/data/traefik/routes.yml" in object.keys(files)
-	routers := object.get(object.get(files["services/data/traefik/routes.yml"], "http", {}), "routers", {})
+	"services/data/traefik/dynamic/routes.yml" in object.keys(files)
+	routers := object.get(object.get(files["services/data/traefik/dynamic/routes.yml"], "http", {}), "routers", {})
 	some name, route in routers
 	forbidden_public_host_rule(object.get(route, "rule", ""))
 }
@@ -172,14 +181,14 @@ deny contains sprintf("credentials: Compose mounts undeclared credential file %s
 	"docker-compose.yml" in object.keys(files)
 	credentials_path in object.keys(files)
 	some path in compose_referenced_credential_paths
-	not (path in declared_credential_paths)
+	not path in declared_credential_paths
 }
 
 deny contains sprintf("credentials: declared credential file %s is not referenced by Compose", [path]) if {
 	"docker-compose.yml" in object.keys(files)
 	credentials_path in object.keys(files)
 	some path in declared_credential_paths
-	not (path in compose_referenced_credential_paths)
+	not path in compose_referenced_credential_paths
 }
 
 # Each manifest entry names exactly the Compose services that mount its file, so
@@ -243,7 +252,7 @@ deny contains sprintf("compose_hardening: %s (%s) must not run privileged", [nam
 deny contains sprintf("compose_hardening: %s (%s) must enable no-new-privileges:true", [name, path]) if {
 	some path in all_pinned_compose_paths
 	some name, svc in object.get(files[path], "services", {})
-	not (name in no_new_privileges_exempt_services)
+	not name in no_new_privileges_exempt_services
 	not has_no_new_privileges(svc)
 }
 
@@ -255,7 +264,7 @@ has_no_new_privileges(svc) if {
 deny contains sprintf("compose_hardening: %s (%s) must drop ALL capabilities", [name, path]) if {
 	some path in all_pinned_compose_paths
 	some name, svc in object.get(files[path], "services", {})
-	not (name in cap_drop_exempt_services)
+	not name in cap_drop_exempt_services
 	not drops_all_caps(svc)
 }
 
@@ -297,6 +306,6 @@ has_valid_pids_limit(svc) if {
 deny contains sprintf("compose_hardening: %s (%s) must not use host networking", [name, path]) if {
 	some path in all_pinned_compose_paths
 	some name, svc in object.get(files[path], "services", {})
-	not (name in host_network_allowed_services)
+	not name in host_network_allowed_services
 	object.get(svc, "network_mode", "") == "host"
 }

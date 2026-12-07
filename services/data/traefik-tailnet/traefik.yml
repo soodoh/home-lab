@@ -9,7 +9,7 @@ entryPoints:
 
 providers:
   file:
-    filename: /etc/traefik/routes.yml
+    directory: /etc/traefik/dynamic
 
 certificatesResolvers:
   tailnet:

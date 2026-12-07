@@ -46,9 +46,17 @@ test_traefik_docker_sock_volume_refused if {
 	"traefik: docker.sock must never be mounted into traefik-tailnet" in main.deny with input as [infra]
 }
 
+traefik_static(provider) := {"path": "services/data/traefik/traefik.yml", "contents": {"providers": {"file": provider}}}
+
+test_traefik_file_provider_requires_a_watched_directory if {
+	refusal := "traefik: file provider in services/data/traefik/traefik.yml must watch a directory, not a single file"
+	refusal in main.deny with input as [traefik_static({"filename": "/etc/traefik/routes.yml"})]
+	not refusal in main.deny with input as [traefik_static({"directory": "/etc/traefik/dynamic"})]
+}
+
 test_traefik_public_refuses_private_hosts if {
 	tailnet_routes := {
-		"path": "services/data/traefik-tailnet/routes.yml",
+		"path": "services/data/traefik-tailnet/dynamic/routes.yml",
 		"contents": {"http": {"routers": {
 			"prowlarr": {"rule": "Host(`prowlarr.ts.diloreto.com`)"},
 			"llm": {"rule": "Host(`llm.ts.diloreto.com`)"},
@@ -57,7 +65,7 @@ test_traefik_public_refuses_private_hosts if {
 		}}},
 	}
 	routes := {
-		"path": "services/data/traefik/routes.yml",
+		"path": "services/data/traefik/dynamic/routes.yml",
 		"contents": {"http": {"routers": {
 			"leak": {"rule": "Host(`omada.ts.diloreto.com`)"},
 			"arr-leak": {"rule": "Host(`prowlarr.diloreto.com`)"},
@@ -223,7 +231,6 @@ test_compose_hardening_invariants if {
 	count(main.deny) == 0 with input as [compose_root, exempt_wolf]
 }
 
-
 test_credential_consumers_must_match_compose_mounts if {
 	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
 	sample := {"path": "services/sample.yml", "contents": {
@@ -283,7 +290,7 @@ ingress_bundle(app_networks, routers, provider) := [
 			"edge": {"ipam": {"config": [{"subnet": "172.31.0.0/16"}]}},
 		},
 	}},
-	{"path": "services/data/traefik/routes.yml", "contents": {"http": {
+	{"path": "services/data/traefik/dynamic/routes.yml", "contents": {"http": {
 		"routers": routers,
 		"middlewares": {"app-auth": {"forwardAuth": {"address": "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"}}},
 		"services": {
@@ -292,7 +299,7 @@ ingress_bundle(app_networks, routers, provider) := [
 			"lan": {"loadBalancer": {"servers": [{"url": "https://192.168.0.10:8006"}]}},
 		},
 	}}},
-	{"path": "services/data/traefik-tailnet/routes.yml", "contents": {"http": {"routers": {}, "services": {}}}},
+	{"path": "services/data/traefik-tailnet/dynamic/routes.yml", "contents": {"http": {"routers": {}, "services": {}}}},
 	{"path": "infrastructure/tofu/authentik/desired.json", "contents": {"proxyProviders": {"app": provider}}},
 ]
 
