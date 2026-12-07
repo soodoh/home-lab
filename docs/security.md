@@ -139,42 +139,18 @@ of this network boundary and revoke it as described below.
 
 ## Automatic Compose deployment credentials
 
-The scheduled Docker-host controller is privileged installed software, not a
-container or a mutable checkout of main. Its Ansible implementation, collection
-versions and SOPS binary change only through separately approved installation.
-Each run selects application source into a new private disposable checkout and
-requires successful main-push CI for its exact immutable SHA and independently
-reviewed numeric repository, owner and workflow identities. Candidate playbooks,
-scripts and inventory are never executed. Source classification still refuses
-configuration, secret, major and other non-routine changes.
+Scheduled deployment holds no decryption authority. Komodo Periphery deploys
+public `main` using Compose credential files and `production.env` that an operator
+rendered earlier with Ansible; it mounts `/etc/docker-compose` read-only, never the
+age identity. Komodo's own OIDC client secret and database credentials are
+converged by `configure-komodo.yml` from SOPS on the controller.
 
-The approved age identity lives at `/etc/home-lab/compose-deploy/age-key`, root-owned
-mode 0400 inside a mode-0700 directory. Systemd `LoadCredential` supplies a private
-per-service copy through `SOPS_AGE_KEY_FILE`; neither key bytes nor resolved Compose
-enter arguments, logs, Git or container mounts. This explicitly grants the host
-controller decryption authority for **every** ciphertext covered by that identity;
-a runtime secret set is not equivalent to this grant. Preserve independent custody.
-Deleting a GitHub secret is not key rotation or approval to revoke a shared identity.
-
-The root controller retains `CAP_SETUID` ambiently so the observer can switch to
-the existing unprivileged Proton identity under `NoNewPrivileges=true`. The
-explicit root user/group and private-temp, home and kernel protections remain in
-place; this does not add Proton credentials or provider authority. Native scheduled
-qualification exercises the actual root-to-unprivileged transition rather than
-assuming a root stand-in can open the repository.
-
-The source repository is public. Anonymous HTTPS Git and GitHub API reads require
-no GitHub token, deploy key or dispatch permission. API unavailability, rate limits,
-unknown identities or unqualified CI refuse deployment rather than bypassing checks.
-GitHub Actions validates source without deployment secrets or Tailscale federation.
-The observer admits the scheduled timer's own `running` state only for the known
-morning target under exact validated production ownership and routine admission;
-this never admits another owner's lock, an active local capture or an interruption
-journal. Independent replica transfers may run during deployment; verified replica
-capture age and ancestry matter, not the last copy-unit exit. Systemd removes
-controller scratch and its credential/runtime scope on exit; failed production
-ownership, journals and source before-images remain for inspection.
-See [local deployment access](deployment-access.md#host-local-scheduled-deployment).
+Periphery has the Docker socket, so it is root-equivalent on the Docker host. Its
+other host mounts are read-only: the host lock and installed host commands, the
+Borgmatic and Proton mirror stamp directories used by backup admission (the Proton
+state directory also holds its rclone configuration), and the rendered Compose
+credentials. GitHub Actions validates source without deployment secrets or
+Tailscale federation. See [local deployment access](deployment-access.md#host-local-scheduled-deployment).
 
 ## SSH and privilege
 

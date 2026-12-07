@@ -46,51 +46,23 @@ browser routing.
 
 ## Host-local scheduled deployment
 
-The Docker host is both the scheduled executor and deployment destination. It does
-not use Tailscale SSH to itself, join an ephemeral CI identity, or receive provider
-plan/apply credentials. Systemd runs the pinned controller locally as root and
-reuses the existing Compose observation, ownership, backup admission, classification
-and convergence interface. See [automatic updates](operations.md#automatic-compose-updates).
+The Docker host is both the scheduled executor and deployment destination. Komodo
+Core and Periphery run there as the standalone stack in `komodo/compose.yml`;
+`komodo/resources.toml` declares the `home-lab` stack and the
+`morning-compose-deploy` procedure, which deploys public `main` daily at 06:00
+Pacific. Komodo does not use Tailscale SSH, hold provider credentials or decrypt
+SOPS: it reads the Ansible-rendered `production.env` and credential files through
+read-only Periphery mounts. See [automatic updates](operations.md#automatic-compose-updates).
 
-The existing 05:00 daily backup timer uses the shared full timer renderer to select
-`home-lab-morning.target`. Backup reconfiguration preserves its installed target;
-only an explicitly approved scheduling change replaces the trigger dependency.
-That target waits for complete local capture, then routine deployment. NFS and
-Proton reconcile independently at boot/hourly and after local success, never as a
-deployment dependency. Manual backups never trigger deployment. Routine admission
-requires current-policy local coverage and a verified copy on each destination
-whose capture is no more than 48 hours old. Copy progress/failure alone does not
-block it; local failures, unresolved staging and journals do.
-There is no deployment clock cutoff, independent polling timer or missed-run alert.
+Before each deploy, Komodo's `pre_deploy` runs routine backup admission (the
+installed `backup-admission routine` check), then Compose `pull` and `up` run under
+the host lock (`with-host-lock --wait 300`). The 05:00 Borgmatic timer runs
+independently; a backup never triggers a deploy and a manual backup is not a
+deployment step. There is no missed-run alert.
 
-`configure-compose-schedule.yml` is an approval-gated installation interface. From
-clean reviewed committed source it installs:
-
-- native Git/Python prerequisites and the pinned controller commit at
-  `/opt/home-lab/compose-controller`;
-- pinned Ansible in `/opt/home-lab/compose-venv`, collections in
-  `/opt/home-lab/collections`, and checksum-verified SOPS in `/opt/home-lab/bin`;
-- the separately approved protected age identity at
-  `/etc/home-lab/compose-deploy/age-key`, supplied from independent controller custody
-  through `SOPS_AGE_KEY_FILE`, never Git or a command-line value;
-- native morning target, routine oneshot and the shared backup timer definition, without
-  starting a backup or deployment during installation.
-
-This installed controller is manually managed software. Fetching current main for
-application updates never changes its playbooks, scripts, inventory or toolchain.
-Each daily invocation uses one new private controller workspace. Systemd
-`LoadCredential` supplies the age identity and removes its per-service copy and
-runtime scratch on exit. Nonterminal production locks and before-images remain
-untouched. See the [decryption grant](security.md#automatic-compose-deployment-credentials).
-
-`soodoh/home-lab` is public. The controller uses anonymous HTTPS Git and GitHub API
-reads: no GitHub token, deploy key or dispatch permission is needed. The native Git
-module freezes fetched main; the newest CI run must be a successful completed push
-on main for that exact SHA, workflow ID and repository ID. Reviewed numeric owner,
-repository and workflow identities are in `controller/compose-updates.json`.
-A transfer, workflow replacement, visibility change, rate limit, API outage or
-incomplete/failed CI refuses deployment instead of adopting new identities or
-bypassing validation.
+Credential, secret-binding and host-configuration changes are not part of the
+scheduled deploy: render them with `site.yml --tags compose -e mutation_confirmed=true`
+from the same revision before Komodo deploys it.
 
 ## Native tailnet ownership
 
