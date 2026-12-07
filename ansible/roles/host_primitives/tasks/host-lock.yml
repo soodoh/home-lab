@@ -1,10 +1,20 @@
 ---
+# Host lock module. Callers run commands through host_primitives_lock_command
+# (see templates/with-host-lock.j2); none of them open or create the lock file.
+- name: Require the shared host lock interface
+  ansible.builtin.assert:
+    that:
+      - host_primitives_lock_path is string and host_primitives_lock_path is abs
+      - host_primitives_lock_command is string and host_primitives_lock_command is abs
+    fail_msg: Define host_primitives_lock_path and host_primitives_lock_command (group_vars/home_lab.yml).
+    quiet: true
+
 - name: Ensure host lock directory exists with root-only permissions
   ansible.builtin.file:
     path: "{{ host_primitives_lock_path | dirname }}"
     state: directory
-    owner: root
-    group: root
+    owner: "{{ host_primitives_owner }}"
+    group: "{{ host_primitives_group }}"
     mode: "0700"
   become: true
 
@@ -12,10 +22,29 @@
   ansible.builtin.copy:
     content: ""
     dest: "{{ host_primitives_lock_path }}"
-    owner: root
-    group: root
+    owner: "{{ host_primitives_owner }}"
+    group: "{{ host_primitives_group }}"
     mode: "0600"
     force: false
     follow: false
   become: true
   when: not ansible_check_mode
+
+- name: Ensure the host lock command directory exists
+  ansible.builtin.file:
+    path: "{{ host_primitives_lock_command | dirname }}"
+    state: directory
+    owner: "{{ host_primitives_owner }}"
+    group: "{{ host_primitives_group }}"
+    mode: "0755"
+  become: true
+
+- name: Install the host lock command
+  ansible.builtin.template:
+    src: with-host-lock.j2
+    dest: "{{ host_primitives_lock_command }}"
+    owner: "{{ host_primitives_owner }}"
+    group: "{{ host_primitives_group }}"
+    mode: "0755"
+    follow: false
+  become: true

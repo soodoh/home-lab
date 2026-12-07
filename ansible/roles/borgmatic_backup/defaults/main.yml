@@ -31,8 +31,7 @@ borgmatic_backup_retention:
 borgmatic_backup_daily_calendar: "*-*-* 05:00:00"
 borgmatic_backup_proton_sync_calendar: "*-*-* 06:00:00"
 borgmatic_backup_proton_check_calendar: monthly
-borgmatic_backup_flock_bin: /usr/bin/flock
-borgmatic_backup_flock_timeout: 300
+borgmatic_backup_lock_timeout: 300
 
 # Unprivileged Proton sync account and rclone configuration.
 borgmatic_backup_proton_user: proton-backup

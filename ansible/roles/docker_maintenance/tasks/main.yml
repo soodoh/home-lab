@@ -23,7 +23,7 @@
 
       [Service]
       Type=oneshot
-      ExecStart=/usr/bin/flock --exclusive --nonblock --conflict-exit-code 0 {{ host_primitives_lock_path | default('/var/lib/home-lab/host.lock') }} \
+      ExecStart={{ host_primitives_lock_command }} --skip -- \
         /usr/bin/docker image prune --all --force
       UMask=0077
       NoNewPrivileges=true

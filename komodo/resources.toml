@@ -21,8 +21,9 @@ branch = "main"
 file_paths = ["docker-compose.yml"]
 auto_pull = true
 extra_args = ["--remove-orphans"]
-# Link Ansible-rendered production.env and serialize Compose pull/up against Borgmatic and image prune via host.lock.
-compose_cmd_wrapper = "ln -sfn /etc/docker-compose/production.env .env && exec 9</var/lib/home-lab/host.lock && flock --exclusive --timeout 300 9 && [[COMPOSE_COMMAND]]"
+# Link Ansible-rendered production.env and serialize Compose pull/up against Borgmatic
+# and image prune through the host lock command (host_primitives_lock_command).
+compose_cmd_wrapper = "ln -sfn /etc/docker-compose/production.env .env && exec /usr/local/libexec/home-lab/with-host-lock --wait 300 -- [[COMPOSE_COMMAND]]"
 compose_cmd_wrapper_include = ["pull", "up"]
 
 [stack.config.pre_deploy]

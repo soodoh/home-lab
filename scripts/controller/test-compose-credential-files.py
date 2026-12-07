@@ -618,18 +618,15 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
             self.assertRegex(res2.stdout, r"changed=0\s")
 
-    def test_locked_recreate_serializes_via_host_lock(self) -> None:
-        import fcntl
+    def test_locked_recreate_force_recreates_unique_services_under_host_lock(self) -> None:
         import sys
 
         with tempfile.TemporaryDirectory(prefix="compose-recreate-test-") as directory:
             work = Path(directory)
-            lock_path = work / "host.lock"
-            lock_path.write_text("", encoding="utf-8")
-            captured = work / "compose-args.json"
-
-            fake_compose = work / "fake-compose"
-            fake_compose.write_text(
+            captured = work / "argv.json"
+            # Host lock behavior has its own tests; record the interface and run through.
+            fake_lock = work / "with-host-lock"
+            fake_lock.write_text(
                 f"""#!{sys.executable}
 import json, sys
 from pathlib import Path
@@ -637,25 +634,7 @@ Path({str(captured)!r}).write_text(json.dumps(sys.argv[1:]))
 """,
                 encoding="utf-8",
             )
-            fake_compose.chmod(0o755)
-
-            flock_bin = shutil.which("flock")
-            if not flock_bin:
-                fake_flock = work / "fake-flock"
-                fake_flock.write_text(
-                    f"""#!{sys.executable}
-import fcntl, sys
-fd = int(sys.argv[-1])
-try:
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except OSError:
-    sys.exit(1)
-""",
-                    encoding="utf-8",
-                )
-                fake_flock.chmod(0o755)
-                flock_bin = str(fake_flock)
-
+            fake_lock.chmod(0o755)
             play = [{
                 "hosts": "localhost",
                 "gather_facts": False,
@@ -663,30 +642,18 @@ except OSError:
                     "ansible_become": False,
                     "ansible_python_interpreter": shutil.which("python3"),
                     "compose_native_home": str(work),
-                    "host_primitives_lock_path": str(lock_path),
-                    "compose_native_flock_bin": flock_bin,
-                    "compose_native_flock_timeout": 1,
-                    "compose_native_observed_cli": [str(fake_compose), "--project-name", "docker-compose"],
+                    "host_primitives_lock_command": str(fake_lock),
+                    "compose_native_lock_timeout": 9,
+                    "compose_native_observed_cli": ["docker", "compose", "--project-name", "docker-compose"],
                     "compose_native_recreate_services": ["nextcloud-db", "nextcloud", "nextcloud-db"],
                     "mutation_admission_admitted": True,
                 },
                 "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "recreate"}}],
             }]
-
-            # Contended lock must fail without running compose
-            with lock_path.open("rb") as holder:
-                fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                try:
-                    blocked = _run_play(work, play)
-                finally:
-                    fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
-            self.assertNotEqual(blocked.returncode, 0)
-            self.assertFalse(captured.exists())
-
-            # Uncontended lock runs force-recreate with deduplicated services
             ok = _run_play(work, play)
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             argv = json.loads(captured.read_text(encoding="utf-8"))
+            self.assertEqual(argv[:6], ["--wait", "9", "--", "docker", "compose", "--project-name"])
             self.assertIn("--force-recreate", argv)
             self.assertEqual(argv[-2:], ["nextcloud-db", "nextcloud"])
 

@@ -1,4 +1,7 @@
 ---
-host_primitives_lock_path: /var/lib/home-lab/host.lock
+# host_primitives_lock_path and host_primitives_lock_command are shared across
+# roles and Komodo, so they live only in group_vars/home_lab.yml.
+host_primitives_owner: root
+host_primitives_group: root
 host_primitives_komodo_ingress_name: komodo-ingress
 host_primitives_komodo_ingress_subnet: 172.26.25.0/29

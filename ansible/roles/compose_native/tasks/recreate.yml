@@ -1,6 +1,6 @@
 ---
 # Host-locked forced Compose container recreation for secret-inode updates.
-# Serializes against Borgmatic, Docker image prune, and Komodo via host.lock.
+# Serializes against Borgmatic, Docker image prune, and Komodo via the host lock.
 - name: Require mutation admission before recreating Compose containers
   ansible.builtin.include_role:
     name: mutation_admission
@@ -18,12 +18,7 @@
     argv: >-
       {{
         [
-          '/usr/bin/env', 'bash', '-ec',
-          'lock=$1; flock_bin=$2; timeout=$3; shift 3; test -f "$lock" && test ! -L "$lock" && exec 9<"$lock" && "$flock_bin" --exclusive --timeout "$timeout" 9 && exec "$@"',
-          '--',
-          host_primitives_lock_path | default('/var/lib/home-lab/host.lock'),
-          compose_native_flock_bin,
-          (compose_native_flock_timeout | string),
+          host_primitives_lock_command, '--wait', (compose_native_lock_timeout | string), '--',
         ]
         + compose_native_observed_cli
         + [

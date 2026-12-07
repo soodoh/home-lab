@@ -386,16 +386,14 @@ class BorgmaticObserveBehaviorTest(unittest.TestCase):
 
 
 class BorgmaticFreshCaptureBehaviorTest(unittest.TestCase):
-    def test_fresh_capture_enforces_lock_and_writes_atomic_stamp(self) -> None:
+    def test_fresh_capture_runs_under_host_lock_and_writes_stamp(self) -> None:
         ansible_playbook = shutil.which("ansible-playbook")
         if not ansible_playbook:
             self.skipTest("ansible-playbook is required to test native fresh.yml")
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
-            lock_path = tmp / "synthetic backup" / "host.lock"
-            lock_path.parent.mkdir(parents=True)
             last_success = tmp / "state/last-success.json"
-            calls_log = tmp / "borgmatic-calls.jsonl"
+            calls_log = tmp / "calls.jsonl"
 
             fake_borgmatic = tmp / "borgmatic"
             fake_borgmatic.write_text(
@@ -403,120 +401,65 @@ class BorgmaticFreshCaptureBehaviorTest(unittest.TestCase):
 import json, sys
 from pathlib import Path
 with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
-    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+    fh.write(json.dumps(["borgmatic", *sys.argv[1:]]) + "\\n")
 """,
                 encoding="utf-8",
             )
-            fake_borgmatic.chmod(0o755)
-
-            # Portable fcntl.flock shim matching /usr/bin/flock --exclusive --timeout N FD
-            fake_flock = tmp / "flock"
-            fake_flock.write_text(
+            # Host lock behavior has its own tests; record the lock interface and run through.
+            fake_lock = tmp / "with-host-lock"
+            fake_lock.write_text(
                 f"""#!{sys.executable}
-import argparse, errno, fcntl, sys, time
-parser = argparse.ArgumentParser()
-parser.add_argument("--exclusive", action="store_true")
-parser.add_argument("--timeout", type=float, default=0.0)
-parser.add_argument("fd", type=int)
-args = parser.parse_args()
-deadline = time.monotonic() + max(0.0, args.timeout)
-while True:
-    try:
-        fcntl.flock(args.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        sys.exit(0)
-    except OSError as err:
-        if err.errno not in (errno.EACCES, errno.EAGAIN):
-            sys.exit(1)
-        if time.monotonic() >= deadline:
-            sys.exit(1)
-        time.sleep(0.05)
+import json, os, sys
+from pathlib import Path
+with Path({str(calls_log)!r}).open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(["lock", *sys.argv[1:4]]) + "\\n")
+os.execvp(sys.argv[4], sys.argv[4:])
 """,
                 encoding="utf-8",
             )
-            fake_flock.chmod(0o755)
+            for tool in (fake_borgmatic, fake_lock):
+                tool.chmod(0o755)
 
-            def run_fresh(target_lock: Path, timeout: str = "0.2") -> subprocess.CompletedProcess[str]:
-                play = tmp / "fresh.yml"
-                play.write_text(
-                    yaml.safe_dump(
-                        [
-                            {
-                                "hosts": "localhost",
-                                "gather_facts": False,
-                                "vars": {
-                                    "ansible_become": False,
-                                    "ansible_python_interpreter": sys.executable,
-                                    "host_primitives_lock_path": str(target_lock),
-                                    "borgmatic_backup_flock_bin": str(fake_flock),
-                                    "borgmatic_backup_flock_timeout": timeout,
-                                    "borgmatic_backup_bin": str(fake_borgmatic),
-                                    "borgmatic_backup_config_path": str(tmp / "config.yaml"),
-                                    "borgmatic_backup_cache_dir": str(tmp / "cache"),
-                                    "borgmatic_backup_state_dir": str(tmp / "state"),
-                                    "borgmatic_backup_last_success_path": str(last_success),
-                                },
-                                "tasks": [
-                                    {
-                                        "ansible.builtin.include_role": {
-                                            "name": "borgmatic_backup",
-                                            "tasks_from": "fresh",
-                                            "apply": {"become": False},
-                                        }
-                                    }
-                                ],
-                            }
-                        ]
-                    ),
-                    encoding="utf-8",
-                )
-                return subprocess.run(
-                    [ansible_playbook, "-i", "localhost,", "-c", "local", str(play)],
-                    cwd=ROOT,
-                    env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=60,
-                )
-
-            # Missing host lock must fail without creating it
-            missing_res = run_fresh(lock_path)
-            self.assertNotEqual(missing_res.returncode, 0)
-            self.assertFalse(lock_path.exists())
-            self.assertFalse(calls_log.exists())
-
-            lock_path.write_text("", encoding="utf-8")
-
-            # Symlinked host lock must be refused
-            link_lock = tmp / "link.lock"
-            link_lock.symlink_to(lock_path)
-            sym_res = run_fresh(link_lock)
-            self.assertNotEqual(sym_res.returncode, 0)
-            self.assertFalse(calls_log.exists())
-
-            # Contended host lock times out without running borgmatic
-            with lock_path.open("rb") as holder:
-                fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                try:
-                    contended = run_fresh(lock_path, timeout="0.2")
-                finally:
-                    fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
-            self.assertNotEqual(contended.returncode, 0)
-            self.assertFalse(calls_log.exists())
-
-            # Uncontended host lock runs create --stats and updates 0644 freshness stamp
-            ok_res = run_fresh(lock_path)
-            self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
+            play = tmp / "fresh.yml"
+            play.write_text(
+                yaml.safe_dump([{
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {
+                        "ansible_become": False,
+                        "ansible_python_interpreter": sys.executable,
+                        "host_primitives_lock_command": str(fake_lock),
+                        "borgmatic_backup_lock_timeout": 7,
+                        "borgmatic_backup_bin": str(fake_borgmatic),
+                        "borgmatic_backup_config_path": str(tmp / "config.yaml"),
+                        "borgmatic_backup_cache_dir": str(tmp / "cache"),
+                        "borgmatic_backup_state_dir": str(tmp / "state"),
+                        "borgmatic_backup_last_success_path": str(last_success),
+                    },
+                    "tasks": [{"ansible.builtin.include_role": {
+                        "name": "borgmatic_backup", "tasks_from": "fresh", "apply": {"become": False},
+                    }}],
+                }]),
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [ansible_playbook, "-i", "localhost,", "-c", "local", str(play)],
+                cwd=ROOT,
+                env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"), "ANSIBLE_NOCOLOR": "1"},
+                capture_output=True, text=True, check=False, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(calls[0][-2:], ["create", "--stats"])
+            self.assertEqual(calls[0], ["lock", "--wait", "7", "--"])
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[1][-2:], ["create", "--stats"])
             self.assertTrue(last_success.is_file() and not last_success.is_symlink())
             self.assertEqual(last_success.stat().st_mode & 0o777, 0o644)
 
 
 class BorgmaticTemplatesTest(unittest.TestCase):
     def test_rendered_config_and_systemd_units(self) -> None:
-        defaults = yaml.safe_load((ROOT / "ansible/roles/host_primitives/defaults/main.yml").read_text(encoding="utf-8"))
+        defaults = yaml.safe_load((ROOT / "ansible/inventory/group_vars/home_lab.yml").read_text(encoding="utf-8"))
         defaults.update(yaml.safe_load((ROLE / "defaults/main.yml").read_text(encoding="utf-8")))
         env = Environment(loader=FileSystemLoader(str(ROLE / "templates")), keep_trailing_newline=True)
         env.filters["dirname"] = os.path.dirname
@@ -604,11 +547,7 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("\nUser=root\n", daily_unit)
         self.assertIn("\nGroup=root\n", daily_unit)
         self.assertIn("\nUMask=0027\n", daily_unit)
-        self.assertIn("\nExecStart=/bin/sh -ec '", daily_unit)
-        self.assertIn('test -f "$lock" && test ! -L "$lock"', daily_unit)
-        self.assertIn('exec 9<"$lock"', daily_unit)
-        self.assertIn('"$flock_bin" --exclusive --timeout "$timeout" 9', daily_unit)
-        self.assertIn("/usr/bin/flock", daily_unit)
+        self.assertIn("\nExecStart=/usr/local/libexec/home-lab/with-host-lock --wait 300 -- /bin/sh -ec '", daily_unit)
         self.assertIn("create --stats", daily_unit)
         self.assertIn("prune compact check", daily_unit)
         self.assertIn('touch -- "$last_success"', daily_unit)
@@ -623,9 +562,11 @@ class BorgmaticTemplatesTest(unittest.TestCase):
             for line in daily_parser["Service"]["ExecStart"].splitlines()
         )
         daily_tokens = shlex.split(daily_exec)
-        self.assertEqual(daily_tokens[:2], ["/bin/sh", "-ec"])
-        self.assertNotIn("\\", daily_tokens[2])
-        self.assertNotIn("%", daily_tokens[2])
+        self.assertEqual(daily_tokens[:6], [
+            "/usr/local/libexec/home-lab/with-host-lock", "--wait", "300", "--", "/bin/sh", "-ec",
+        ])
+        self.assertNotIn("\\", daily_tokens[6])
+        self.assertNotIn("%", daily_tokens[6])
 
         sync_unit = rendered_units["home-lab-borg-proton-sync.service"]
         self.assertIn("ExecStart=/usr/local/libexec/home-lab/borg-proton-sync", sync_unit)

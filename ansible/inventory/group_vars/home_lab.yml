@@ -2,4 +2,7 @@
 tailscale_deploy_access_user: ansible-deploy
 tailscale_deploy_access_sudoers_path: /etc/sudoers.d/ansible-deploy
 home_lab_controller_root: "{{ playbook_dir }}/../.."
+# Host lock interface shared by Ansible, systemd units and Komodo (komodo/resources.toml
+# and the periphery mount in komodo/compose.yml use the same command path).
 host_primitives_lock_path: /var/lib/home-lab/host.lock
+host_primitives_lock_command: /usr/local/libexec/home-lab/with-host-lock

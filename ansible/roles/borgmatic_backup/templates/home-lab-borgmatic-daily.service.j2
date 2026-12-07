@@ -18,22 +18,16 @@ CacheDirectoryMode=0700
 Environment="BORG_BASE_DIR=/var/cache/borgmatic"
 Environment="BORGMATIC_STATE_DIR={{ borgmatic_backup_state_dir }}"
 # Run create separately so Nextcloud maintenance mode exits before prune/compact/check,
-# while holding host.lock read-only (never creating it) across backup, maintenance,
-# and last-success.json stamp update. Games repo files inherit group proton-backup
+# while holding the host lock across backup, maintenance, and the last-success.json
+# stamp update. Games repo files inherit group proton-backup
 # via setgid (2750) + Borgmatic umask 0027 while the NFS repo remains root:root.
-ExecStart=/bin/sh -ec '\
-  lock=$1; flock_bin=$2; timeout=$3; borgmatic_bin=$4; config=$5; last_success=$6; \
-  test -f "$lock" && test ! -L "$lock"; \
-  exec 9<"$lock"; \
-  "$flock_bin" --exclusive --timeout "$timeout" 9; \
+ExecStart={{ host_primitives_lock_command }} --wait {{ borgmatic_backup_lock_timeout }} -- /bin/sh -ec '\
+  borgmatic_bin=$1; config=$2; last_success=$3; \
   "$borgmatic_bin" --config "$config" --verbosity 1 create --stats; \
   "$borgmatic_bin" --config "$config" --verbosity 1 prune compact check; \
   test ! -L "$last_success"; \
   touch -- "$last_success"; \
   chmod 0644 "$last_success"' -- \
-  {{ host_primitives_lock_path | default('/var/lib/home-lab/host.lock') }} \
-  {{ borgmatic_backup_flock_bin }} \
-  {{ borgmatic_backup_flock_timeout }} \
   {{ borgmatic_backup_bin }} \
   {{ borgmatic_backup_config_path }} \
   {{ borgmatic_backup_last_success_path }}
@@ -46,6 +40,6 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
-ReadOnlyPaths={{ (host_primitives_lock_path | default('/var/lib/home-lab/host.lock')) | dirname }} /etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
+ReadOnlyPaths={{ host_primitives_lock_path | dirname }} /etc/borgmatic {{ borgmatic_backup_passphrase_dir }} /etc/docker-compose
 # SQLite WAL databases need writable -shm sidecars during online .dump.
 ReadWritePaths={{ borgmatic_backup_state_dir }} {{ borgmatic_backup_games_repository_path }} {{ borgmatic_backup_nfs_repository_path }} /srv/home-lab-state /run/docker.sock

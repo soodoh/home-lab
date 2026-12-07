@@ -127,8 +127,10 @@ services:
       - /etc/docker-compose:/etc/docker-compose:ro
       # Read-only access to Borgmatic last-success.json for pre-deploy freshness checks.
       - /var/lib/borgmatic:/var/lib/borgmatic:ro
-      # Shared host.lock for flock serialization against Borgmatic and Docker prune.
+      # Host lock file and the host lock command that serializes Compose pull/up
+      # against Borgmatic and Docker prune (host_primitives/tasks/host-lock.yml).
       - /var/lib/home-lab:/var/lib/home-lab:ro
+      - /usr/local/libexec/home-lab:/usr/local/libexec/home-lab:ro
     networks:
       - komodo-internal
       - komodo-egress

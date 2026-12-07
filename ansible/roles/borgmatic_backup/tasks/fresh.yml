@@ -2,22 +2,20 @@
 - name: Create and record a fresh Borgmatic backup under the shared host lock
   ansible.builtin.command:
     argv:
+      - "{{ host_primitives_lock_command }}"
+      - --wait
+      - "{{ borgmatic_backup_lock_timeout | string }}"
+      - --
       - /bin/sh
       - -ec
       - >-
-        lock=$1; flock_bin=$2; timeout=$3; borgmatic_bin=$4; config=$5; last_success=$6;
-        test -f "$lock" && test ! -L "$lock";
-        exec 9<"$lock";
-        "$flock_bin" --exclusive --timeout "$timeout" 9;
+        borgmatic_bin=$1; config=$2; last_success=$3;
         "$borgmatic_bin" --config "$config" --verbosity 1 create --stats;
         mkdir -p -- "$(dirname "$last_success")";
         test ! -L "$last_success";
         touch -- "$last_success";
         chmod 0644 "$last_success"
       - --
-      - "{{ host_primitives_lock_path | default('/var/lib/home-lab/host.lock') }}"
-      - "{{ borgmatic_backup_flock_bin }}"
-      - "{{ borgmatic_backup_flock_timeout | string }}"
       - "{{ borgmatic_backup_bin }}"
       - "{{ borgmatic_backup_config_path }}"
       - "{{ borgmatic_backup_last_success_path }}"

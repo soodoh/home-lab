@@ -285,6 +285,9 @@ jobs:
       - name: Test mutation admission refusals and admission
         run: python scripts/test-mutation-admission.py
 
+      - name: Test the host lock command and its Komodo adapter
+        run: python scripts/test-host-lock.py
+
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 

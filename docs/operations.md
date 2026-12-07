@@ -827,9 +827,9 @@ not qualify a real Moonlight audio/video/input session.
 
 `home-lab-docker-image-prune.timer` runs weekly on Sunday at 04:00 host-local
 Pacific time, with up to 30 minutes of randomized delay and persistent catch-up.
-The unit uses `flock --exclusive --nonblock --conflict-exit-code 0 /var/lib/home-lab/host.lock`
-before running `docker image prune --all --force`. If another participant holds
-the lock, pruning defers cleanly with exit 0. All images unreferenced by any
+The unit runs `docker image prune --all --force` through
+`with-host-lock --skip`. If another participant holds the lock, pruning defers
+cleanly with exit 0. All images unreferenced by any
 container are eligible, regardless of age. Containers, volumes and build cache
 are not pruned. Missing deployment images are pulled by digest from their registry;
 unused images are not a rollback archive. Registry availability is required
@@ -945,15 +945,14 @@ All services except Nextcloud remain online during capture:
   directory, emulator caches/Steam binaries, and backup repository directories
   themselves are excluded. Live emulator saves are best-effort.
 
-`home-lab-borgmatic-daily.service` runs as `root:root` and holds
-`/var/lib/home-lab/host.lock` exclusively via native `flock` (verified regular
-non-symlink file opened on a read-only FD, 300s timeout) across separate
+`home-lab-borgmatic-daily.service` runs as `root:root` and holds the host lock
+through `with-host-lock --wait 300` across separate
 `create --stats` and `prune compact check` runs and `last-success.json`
 stamp update. Borgmatic's native `umask: 0027` combined with setgid (`2750
 root:proton-backup`) on `/mnt/games/borg/home-lab` keeps the local `games`
 repository group-readable for the Proton mirror while `/mnt/storage/borg/home-lab`
 remains `root:root`. Fresh Ansible capture (`tasks/fresh.yml`) takes the same
-`flock` lock through `last-success.json` stamp update.
+lock through `last-success.json` stamp update.
 Retention keeps 7 daily, 5 weekly, and 12 monthly archives, with weekly repository
 checks, biweekly archive checks, and monthly data checks (`check_last: 3`).
 
@@ -1065,8 +1064,13 @@ nor an old adoption report is permission to repeat an import.
 
 ## Operation ownership and cleanup
 
-`/var/lib/home-lab/host.lock` provides live `flock` exclusion for the Borgmatic
-backup commands, Docker image prune and Komodo's Compose `up`. A lock releases
+The host lock is one module: `/usr/local/libexec/home-lab/with-host-lock`
+([template](../ansible/roles/host_primitives/templates/with-host-lock.j2)) takes
+an exclusive `flock` on `/var/lib/home-lab/host.lock`, refuses a missing or
+symlinked lock file without creating it, and either waits (`--wait SECONDS`) or
+skips with exit 0 (`--skip`) before running its command. Borgmatic captures, Docker
+image prune, Ansible Compose recreation and Komodo's Compose `pull`/`up` (through
+periphery's read-only mount of the command) all use it. A lock releases
 when the holding processes exit; the file remaining on disk is normal. Never
 remove or replace it to interrupt a writer: a new inode would not share the
 existing lock. This does not serialize Ansible's other changes or record failed

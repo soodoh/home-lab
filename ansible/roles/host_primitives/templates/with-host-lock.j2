@@ -1,0 +1,51 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Host lock: the single exclusive lock that serializes Compose mutations,
+# database-password recreations, Borgmatic captures and image pruning.
+# It never creates the lock file and refuses anything but a regular file.
+#
+#   with-host-lock --wait SECONDS -- COMMAND [ARG...]  wait, then run COMMAND
+#   with-host-lock --skip -- COMMAND [ARG...]          exit 0 without running if held
+#
+# COMMAND inherits the lock and holds it until it and its children exit.
+set -eu
+lock={{ host_primitives_lock_path | quote }}
+
+usage() {
+  echo "usage: with-host-lock --wait SECONDS -- COMMAND [ARG...] | --skip -- COMMAND [ARG...]" >&2
+  exit 64
+}
+
+case "${1-}" in
+  --wait)
+    [ "$#" -ge 4 ] && [ "$3" = -- ] || usage
+    timeout=$2
+    case "$timeout" in '' | *[!0-9]*) usage ;; esac
+    mode="wait"
+    shift 3
+    ;;
+  --skip)
+    [ "$#" -ge 3 ] && [ "$2" = -- ] || usage
+    mode="skip"
+    shift 2
+    ;;
+  *) usage ;;
+esac
+
+if [ -L "$lock" ] || [ ! -f "$lock" ]; then
+  echo "with-host-lock: $lock must be an existing regular file" >&2
+  exit 70
+fi
+exec 9<"$lock"
+
+if [ "$mode" = wait ]; then
+  if ! flock --exclusive --timeout "$timeout" 9; then
+    echo "with-host-lock: timed out after ${timeout}s waiting for $lock" >&2
+    exit 75
+  fi
+elif ! flock --exclusive --nonblock 9; then
+  echo "with-host-lock: $lock is held; skipping $1" >&2
+  exit 0
+fi
+
+exec "$@"
