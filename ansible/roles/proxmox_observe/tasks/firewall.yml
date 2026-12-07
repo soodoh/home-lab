@@ -1,0 +1,38 @@
+---
+# Observe the live cluster firewall against the reviewed policy. OpenTofu owns it,
+# but the pinned provider cannot round-trip PVE's omitted default forward policy,
+# so this read-only check is that attribute's only enforcement.
+- name: Read live cluster firewall options and rules through the PVE API
+  ansible.builtin.command:
+    argv: ["{{ proxmox_observe_pvesh_bin }}", get, "/cluster/firewall/{{ item }}", --output-format, json]
+  loop: [options, rules]
+  register: proxmox_observe_firewall
+  changed_when: false
+  check_mode: false
+  timeout: 30
+
+- name: Require the reviewed firewall options, forward policy and ordered rules
+  vars:
+    proxmox_observe_firewall_live_options: "{{ proxmox_observe_firewall.results[0].stdout | from_json }}"
+    proxmox_observe_firewall_live_rules: >-
+      {{ proxmox_observe_firewall.results[1].stdout | from_json | sort(attribute='pos')
+         | map('dict2items') | map('selectattr', 'key', 'in', ['type', 'action', 'proto', 'dport', 'source'])
+         | map('items2dict') | list }}
+    proxmox_observe_firewall_desired_rules: >-
+      {%- set ns = namespace(rules=[]) -%}
+      {%- for rule in proxmox_observe_firewall_policy.rules -%}
+        {%- set ns.rules = ns.rules + [{'type': rule.direction | lower, 'action': rule.action,
+              'proto': rule.protocol, 'dport': rule.destination_port | string, 'source': rule.source}] -%}
+      {%- endfor -%}
+      {{ ns.rules }}
+  ansible.builtin.assert:
+    that:
+      - (proxmox_observe_firewall_live_options.enable | default(0) | int == 1) == proxmox_observe_firewall_policy.options.enable
+      - proxmox_observe_firewall_live_options.policy_in | default('DROP') == proxmox_observe_firewall_policy.options.policy_in
+      - proxmox_observe_firewall_live_options.policy_out | default('ACCEPT') == proxmox_observe_firewall_policy.options.policy_out
+      # PVE omits the default (ACCEPT) forward policy from GET.
+      - proxmox_observe_firewall_live_options.policy_forward | default('ACCEPT') == proxmox_observe_firewall_policy.options.policy_forward
+      - proxmox_observe_firewall_live_rules == proxmox_observe_firewall_desired_rules
+    fail_msg: >-
+      Live Proxmox cluster firewall differs from infrastructure/policy/proxmox-firewall.json
+      (options or ordered rules); inspect it and review an OpenTofu plan before any change.

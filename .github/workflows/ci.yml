@@ -288,6 +288,9 @@ jobs:
       - name: Test credential authority key rules
         run: python scripts/test-sops-authority.py
 
+      - name: Test the Proxmox cluster firewall observation
+        run: python scripts/test-proxmox-observe.py
+
       - name: Test the host lock command and its Komodo adapter
         run: python scripts/test-host-lock.py
 

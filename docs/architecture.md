@@ -89,8 +89,9 @@ credentials and encrypted bundles live outside Git.
   readback; declarations alone do not establish ownership. [Proxmox ownership](proxmox-ownership.md) defines
   the independent owner-only access root, snippet lifecycle/readback and remaining
   host/provider gaps. Native Proxmox services persist the firewall policy; the
-  observer reads the API and requires the reviewed policy, exact rule order, default
-  forward policy and both backends to match. A separate `proxmox-firewall` OpenTofu
+  [observer](../ansible/roles/proxmox_observe/tasks/firewall.yml) reads the API and
+  requires the reviewed options, default forward policy and exact rule order to
+  match, and requires both firewall backends to be active. A separate `proxmox-firewall` OpenTofu
   root owns the adopted cluster policy without inheriting the VM/hardware root's
   provider-planned updates. Both resources were imported with a remote-backed no-op
   plan; subsequent changes require separately reviewed firewall plans. The provider

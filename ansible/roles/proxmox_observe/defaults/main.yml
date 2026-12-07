@@ -1,3 +1,6 @@
 ---
 proxmox_observe_node: proxmox
 proxmox_observe_pool: storage
+proxmox_observe_pvesh_bin: /usr/bin/pvesh
+proxmox_observe_firewall_policy_file: "{{ home_lab_controller_root | default(playbook_dir ~ '/../..') }}/infrastructure/policy/proxmox-firewall.json"
+proxmox_observe_firewall_policy: "{{ lookup('ansible.builtin.file', proxmox_observe_firewall_policy_file) | from_json }}"

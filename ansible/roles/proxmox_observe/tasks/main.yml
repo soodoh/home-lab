@@ -56,8 +56,12 @@
       - proxmox_observe_pool_readonly.stdout == 'off'
     fail_msg: "ZFS pool {{ proxmox_observe_pool }} is unhealthy or read-only; inspect live zpool status."
 
+- name: Require the reviewed cluster firewall policy
+  ansible.builtin.include_tasks: firewall.yml
+
 - name: Summarize this bounded native observation
   ansible.builtin.debug:
     msg:
       required_services: active
       zfs_pool: "{{ proxmox_observe_pool }} healthy/writable"
+      cluster_firewall: matches reviewed policy
