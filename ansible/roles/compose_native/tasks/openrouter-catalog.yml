@@ -1,0 +1,48 @@
+---
+- name: Require an OpenRouter API key for catalog discovery
+  ansible.builtin.assert:
+    that:
+      - sops_authority_data.cli_proxy.OPENROUTER_API_KEY is string
+      - sops_authority_data.cli_proxy.OPENROUTER_API_KEY is match('^[!-~]+\Z')
+    fail_msg: "openrouter_catalog=refused reason=invalid_key"
+
+- name: Fetch the key-scoped OpenRouter text model catalog
+  ansible.builtin.uri:
+    url: "{{ compose_native_openrouter_catalog_url | default('https://openrouter.ai/api/v1/models/user?output_modalities=text') }}"
+    headers:
+      Accept: application/json
+      Authorization: "Bearer {{ sops_authority_data.cli_proxy.OPENROUTER_API_KEY }}"
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+    timeout: 15
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  no_log: true
+  register: compose_native_openrouter_response
+
+- name: Require an OpenRouter catalog list
+  ansible.builtin.assert:
+    that:
+      - compose_native_openrouter_response.json is mapping
+      - compose_native_openrouter_response.json.data is sequence
+      - compose_native_openrouter_response.json.data is not string
+      - compose_native_openrouter_response.json.data is not mapping
+    fail_msg: "openrouter_catalog=refused reason=invalid_response"
+
+- name: Select and sort valid OpenRouter model IDs for interactive requests
+  vars:
+    compose_native_openrouter_slug: '^~?[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)*\Z'
+  ansible.builtin.set_fact:
+    compose_native_openrouter_model_ids: >-
+      {{ compose_native_openrouter_response.json.data
+         | select('mapping') | selectattr('id', 'string') | map(attribute='id')
+         | select('match', compose_native_openrouter_slug)
+         | reject('search', ':batch(?=:|\Z)') | unique | sort }}
+    cacheable: false
+
+- name: Refuse to replace the previous catalog with an empty list
+  ansible.builtin.assert:
+    that: compose_native_openrouter_model_ids | length > 0
+    fail_msg: "openrouter_catalog=refused reason=no_interactive_models"

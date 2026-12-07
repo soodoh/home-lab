@@ -4,6 +4,7 @@
 import configparser
 import copy
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import unittest
 
 import yaml
@@ -21,6 +23,43 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # noqa: E402
 
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
+CLI_PROXY = {
+    "API_KEY": 'synthetic-"api"',
+    "MANAGEMENT_KEY": "synthetic-$management",
+    "OPENROUTER_API_KEY": "fixture-openrouter-secret",
+}
+CATALOG_REVISION = "CLI_PROXY_OPENROUTER_CATALOG_REVISION"
+
+
+class OpenRouterCatalog(HTTPServer):
+    route = "/api/v1/models/user?output_modalities=text"
+
+    def __init__(self) -> None:
+        self.ids = ["openrouter/free", "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.5",
+                    "openai/not-for-chat:batch", "invalid id"]
+        self.status = 200
+        self.requests = 0
+        super().__init__(("127.0.0.1", 0), OpenRouterCatalogHandler)
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}{self.route}"
+
+
+class OpenRouterCatalogHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.server.requests += 1
+        if (self.path != self.server.route
+                or self.headers.get("Authorization") != f"Bearer {CLI_PROXY['OPENROUTER_API_KEY']}"):
+            self.send_error(403)
+            return
+        self.send_response(self.server.status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"data": [{"id": model} for model in self.server.ids]}).encode())
+
+    def log_message(self, *_args) -> None:
+        pass
 
 
 def _synthetic_production() -> dict[str, str]:
@@ -52,6 +91,14 @@ def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None 
 
 
 class NativeFileRendering(unittest.TestCase):
+    def _openrouter_catalog(self) -> OpenRouterCatalog:
+        catalog = self.enterContext(OpenRouterCatalog())
+        thread = Thread(target=catalog.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(catalog.shutdown)
+        return catalog
+
     def _assert_openfit_credential_delivery(
         self, work: Path, rendered_paths: dict[str, Path], expected: dict[str, str],
     ) -> None:
@@ -140,12 +187,11 @@ console.log("OpenFit credentials loaded");
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
             }
-            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
-
+            catalog = self._openrouter_catalog()
             age_key, recipient, sops_bin = make_age_key(work)
             prod_sops = work / "production.sops.yaml"
             oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
-            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", CLI_PROXY, "yaml")
             environment_path = work / "production.env"
             playbook = [{
                 "name": "Exercise native credential rendering",
@@ -157,6 +203,7 @@ console.log("OpenFit credentials loaded");
                     "home_lab_controller_root": str(ROOT),
                     "compose_native_credentials_dir": str(work),
                     "compose_native_credentials": credentials,
+                    "compose_native_openrouter_catalog_url": catalog.url,
                     "sops_authority_production_file": str(prod_sops),
                     "sops_authority_authentik_file": str(oidc_sops),
                     "sops_authority_cli_proxy_file": str(cli_sops),
@@ -174,8 +221,10 @@ console.log("OpenFit credentials loaded");
             def render(values: dict[str, str], expected_status: int = 0) -> str:
                 encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
                 result = _run_play(work, playbook)
-                self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
-                return result.stdout + result.stderr
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, expected_status, output)
+                self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], output)
+                return output
 
             desired = json.loads((ROOT / "infrastructure/tofu/authentik/desired.json").read_text())
             first = render(production)
@@ -203,9 +252,19 @@ console.log("OpenFit credentials loaded");
             recyclarr = yaml.safe_load((work / "recyclarr-secrets.yml").read_text())
             self.assertEqual(recyclarr["SONARR_API_KEY"], production["SONARR_API_KEY"])
             self.assertEqual(recyclarr["RADARR_API_KEY"], production["RADARR_API_KEY"])
-            cli = yaml.safe_load((work / "cli-proxy-api-config.yaml").read_text())
-            self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
-            self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
+            proxy_path = work / "cli-proxy-api-config.yaml"
+            cli = yaml.safe_load(proxy_path.read_text())
+            self.assertEqual(cli["access"]["api-keys"], [CLI_PROXY["API_KEY"]])
+            self.assertEqual(cli["remote-management"]["secret-key"], CLI_PROXY["MANAGEMENT_KEY"])
+            self.assertEqual(cli["api-keys"]["openai-compatibility"], [{
+                "name": "OpenRouter",
+                "base-url": "https://openrouter.ai/api/v1",
+                "keys": [{"api-key": CLI_PROXY["OPENROUTER_API_KEY"]}],
+                "models": [
+                    {"name": "anthropic/claude-sonnet-5.5", "alias": "openrouter/anthropic/claude-sonnet-5.5"},
+                    {"name": "openrouter/free", "alias": "openrouter/free"},
+                ],
+            }])
             livesync_ini = configparser.ConfigParser(interpolation=None)
             livesync_ini.read(work / "livesync-credentials.ini")
             self.assertEqual(livesync_ini["admins"]["admin"], production["LIVESYNC_ADMIN_PASSWORD"])
@@ -221,15 +280,34 @@ console.log("OpenFit credentials loaded");
                 set(env_lines),
                 config_env_keys
                 | set(BINDINGS["sops_environment_keys"])
-                | {"VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "CLI_PROXY_API_KEY"},
+                | {"VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "CLI_PROXY_API_KEY", CATALOG_REVISION},
             )
             self.assertEqual(env_lines["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"], json.dumps("h" * 64))
-            self.assertEqual(env_lines["CLI_PROXY_API_KEY"], json.dumps(cli_proxy["API_KEY"]).replace("$", "$$"))
+            self.assertEqual(env_lines["CLI_PROXY_API_KEY"], json.dumps(CLI_PROXY["API_KEY"]).replace("$", "$$"))
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
 
-            # Second run is idempotent
+            # Upstream order and duplicates do not trigger a change.
+            catalog.ids.reverse()
             self.assertRegex(render(production), r"changed=0\s")
+
+            # A catalog change both replaces the routes and changes the Compose marker.
+            catalog.ids = ["openai/current-model:free"]
+            render(production)
+            proxy_after = proxy_path.read_text()
+            env_after = environment_path.read_text()
+            models = yaml.safe_load(proxy_after)["api-keys"]["openai-compatibility"][0]["models"]
+            self.assertEqual(models, [{"name": "openai/current-model:free", "alias": "openrouter/openai/current-model:free"}])
+            self.assertRegex(env_after, rf"(?m)^{CATALOG_REVISION}=[0-9a-f]{{64}}$")
+            self.assertNotIn(f"{CATALOG_REVISION}={env_lines[CATALOG_REVISION]}", env_after)
+
+            # Neither an upstream error nor an empty catalog overwrites the last good config.
+            for status in (503, 200):
+                catalog.status, catalog.ids = status, []
+                render(production, expected_status=2)
+                self.assertEqual(proxy_path.read_text(), proxy_after)
+                self.assertEqual(environment_path.read_text(), env_after)
 
             # IPv6 WireGuard address is refused before writing any credentials
             bad_wg = {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128", "SONARR_API_KEY": "must-not-write"}
@@ -261,11 +339,10 @@ console.log("OpenFit credentials loaded");
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
             }
-            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
-
+            catalog = self._openrouter_catalog()
             prod_sops = encrypt_sops(work, sops_bin, recipient, "production", production, "yaml")
             oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
-            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", CLI_PROXY, "yaml")
 
             creds_dir = work / "creds"
             creds_dir.mkdir(mode=0o700)
@@ -282,6 +359,7 @@ console.log("OpenFit credentials loaded");
                     "home_lab_controller_root": str(ROOT),
                     "compose_native_credentials_dir": str(creds_dir),
                     "compose_native_credentials": credentials,
+                    "compose_native_openrouter_catalog_url": catalog.url,
                     "sops_authority_production_file": str(prod_sops),
                     "sops_authority_authentik_file": str(oidc_sops),
                     "sops_authority_cli_proxy_file": str(cli_sops),
@@ -301,16 +379,22 @@ console.log("OpenFit credentials loaded");
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
             self.assertNotIn("h" * 64, result.stdout + result.stderr)
-            self.assertNotIn(cli_proxy["API_KEY"], result.stdout + result.stderr)
+            self.assertNotIn(CLI_PROXY["API_KEY"], result.stdout + result.stderr)
+            self.assertEqual(catalog.requests, 1)
 
             compose = subprocess.run(
                 ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
                 cwd=ROOT, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(compose.returncode, 0, compose.stderr)
+            services = json.loads(compose.stdout)["services"]
+            env_lines = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line)
+            proxy = services["cli-proxy-api"]
+            self.assertEqual(proxy["labels"]["io.home-lab.openrouter-catalog"], env_lines[CATALOG_REVISION])
+            self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], compose.stdout)
             camera_mounts = {
                 mount["source"]: mount["target"]
-                for mount in json.loads(compose.stdout)["services"]["frigate"]["secrets"]
+                for mount in services["frigate"]["secrets"]
                 if mount["source"].startswith("FRIGATE_CAMERA_")
             }
             expected_mounts = {}
@@ -332,6 +416,7 @@ console.log("OpenFit credentials loaded");
                         "-e", f"sops_authority_production_file={prod_sops}",
                         "-e", f"sops_authority_authentik_file={oidc_sops}",
                         "-e", f"sops_authority_cli_proxy_file={cli_sops}",
+                        "-e", f"compose_native_openrouter_catalog_url={catalog.url}",
                         "-e", f"sops_authority_sops_binary={sops_bin}",
                         "-e", f"sops_authority_age_keyfile={age_key}",
                     ],
@@ -343,6 +428,7 @@ console.log("OpenFit credentials loaded");
                 self.assertEqual(check_result.returncode, 0, check_result.stdout + check_result.stderr)
                 self.assertIn("compose_configuration=valid", check_result.stdout)
                 self.assertNotIn("s" * 64, check_result.stdout + check_result.stderr)
+            self.assertEqual(catalog.requests, 1, "Interpolation-only validation must run offline")
 
     def test_managed_hosts_resolve_from_sops_without_contacting_hosts(self) -> None:
         with tempfile.TemporaryDirectory(prefix="tailnet-inventory-test-") as directory:
