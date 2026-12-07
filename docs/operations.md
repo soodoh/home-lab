@@ -17,6 +17,9 @@ Use a clean checkout and run `mise install --locked` (using the tracked
 `mise.toml` and dual-platform `mise.lock`) to install the pinned `tofu`,
 `terragrunt`, `conftest`, `sops`, `age`, `jq`, `shellcheck`, and `km` binaries
 alongside Ansible, Docker Compose, Python and the pinned JavaScript tooling.
+On macOS, the upstream `km` binary loads Homebrew's `openssl@3` keg
+(`/opt/homebrew/opt/openssl@3`), which mise does not install with it; the
+workstation dotfiles declare that formula.
 Establish authenticated Tailscale access and separate
 plan/apply credentials from protected storage. A local mode-0600 gitignored
 `.env` based on [`.env.example`](../.env.example) is an option, but it holds
