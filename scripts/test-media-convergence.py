@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = "958aad66-3784-4d2a-b89a-a7b6fab6e25c"
 JELLYFIN_API_KEY = "jellyfin-synthetic-api-key-0001"
 LDAP_BIND_PASSWORD = "ldap-synthetic-bind-password-0001"
-PROWLARR_API_KEY = "prowlarr-synthetic-api-key-0001"
+PROWLARR_API_KEY = "prowlarr-synthetic-api-key-00001"
 
 
 class StubMediaServer:

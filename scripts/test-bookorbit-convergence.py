@@ -115,8 +115,8 @@ class Convergence(unittest.TestCase):
         }
         server.writes = []
         server.preflight_calls = []
-        server.current = {name: name * 8 for name in ('prowlarr', 'qbittorrent')}
-        server.oidc_secret = 'oidc-fixture-secret-' + 'a' * 20
+        server.current = {'prowlarr': 'prowlarr' * 4, 'qbittorrent': 'qbittorrent' * 8}
+        server.oidc_secret = 'oidc-fixture-secret-' + 'a' * 30
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.shutdown)
@@ -173,8 +173,8 @@ class Convergence(unittest.TestCase):
         self.assertFalse(clients[1]['useHardlinks'])
         self.assertFalse(clients[1]['removeCompletedDownloads'])
         self.assertEqual(clients[1]['pathMappings'][0]['localPath'], '/acquisition/qbittorrent')
-        self.server.current = {name: 'rotated-' + secret for name, secret in self.server.current.items()}
-        self.server.oidc_secret = 'rotated-oidc-secret-' + 'z' * 20
+        self.server.current = {name: 'rotated-' + secret[8:] for name, secret in self.server.current.items()}
+        self.server.oidc_secret = 'rotated-oidc-secret-' + 'z' * 30
         self.server.writes.clear()
         self.run_playbook()
         managers = self.server.records['request-indexer-managers']

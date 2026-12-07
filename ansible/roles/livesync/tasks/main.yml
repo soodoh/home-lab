@@ -16,11 +16,8 @@
 - name: Validate LiveSync admin credential in production SOPS
   ansible.builtin.assert:
     that:
-      - sops_authority_data.production.get('LIVESYNC_ADMIN_PASSWORD') is string
-      - sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD | length > 0
-      - "'\n' not in sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD"
-      - "'\r' not in sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD"
-    fail_msg: Missing or invalid LIVESYNC_ADMIN_PASSWORD in production SOPS.
+      - sops_authority_data.production.LIVESYNC_ADMIN_PASSWORD is defined
+    fail_msg: Missing LIVESYNC_ADMIN_PASSWORD in production SOPS.
   no_log: true
 
 - name: Require nonempty and distinct LiveSync accounts and databases

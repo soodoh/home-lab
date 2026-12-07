@@ -2,9 +2,8 @@
 - name: Require an OpenRouter API key for catalog discovery
   ansible.builtin.assert:
     that:
-      - sops_authority_data.cli_proxy.OPENROUTER_API_KEY is string
-      - sops_authority_data.cli_proxy.OPENROUTER_API_KEY is match('^[!-~]+\Z')
-    fail_msg: "openrouter_catalog=refused reason=invalid_key"
+      - sops_authority_data.cli_proxy.OPENROUTER_API_KEY is defined
+    fail_msg: "openrouter_catalog=refused reason=missing_key"
 
 - name: Fetch the key-scoped OpenRouter text model catalog
   ansible.builtin.uri:

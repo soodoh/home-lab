@@ -72,7 +72,7 @@
       ansible.builtin.assert:
         that:
           - "'komodo' in (sops_authority_data.authentik.oauthProviders | default({}))"
-          - sops_authority_data.authentik.oauthProviders.komodo.client_secret | default('') | length >= 32
+          - sops_authority_data.authentik.oauthProviders.komodo.client_secret is defined
         fail_msg: Add oauthProviders.komodo.client_secret to infrastructure/tofu/authentik/client-secrets.sops.json first.
 
     - name: Install Komodo OIDC client secret file

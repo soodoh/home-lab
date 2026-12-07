@@ -31,9 +31,8 @@
     - name: Require a valid BookOrbit OIDC client secret
       ansible.builtin.assert:
         that:
-          - sops_authority_data.authentik.oauthProviders.bookorbit.client_secret is string
-          - sops_authority_data.authentik.oauthProviders.bookorbit.client_secret | length >= 32
-        fail_msg: BookOrbit OIDC client_secret is missing or invalid in Authentik SOPS.
+          - sops_authority_data.authentik.oauthProviders.bookorbit.client_secret is defined
+        fail_msg: BookOrbit OIDC client_secret is missing in Authentik SOPS.
 
     - name: Read the existing managed BookOrbit OIDC provider record
       ansible.builtin.uri:

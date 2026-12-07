@@ -12,7 +12,9 @@ chosen for one deployment.
 
 **Credential authority**:
 One named encrypted secret source (production, Authentik OIDC, download
-clients, or CLI proxy) decrypted on demand into non-cacheable play facts.
+clients, or CLI proxy) decrypted on demand into non-cacheable play facts. Its
+key rules (`sops_authority_key_rules`) are checked once at decryption, so
+consumers only check that the keys they need are present.
 _Avoid_: secret file, vault, env blob
 
 **Credential manifest**:

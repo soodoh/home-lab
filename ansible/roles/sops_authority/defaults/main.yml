@@ -8,3 +8,39 @@ sops_authority_download_clients_file: "{{ sops_authority_controller_root }}/secr
 sops_authority_livesync_file: "{{ sops_authority_controller_root }}/secrets/livesync.sops.json"
 sops_authority_wolf_backup_file: "{{ sops_authority_controller_root }}/secrets/wolf-backup.sops.json"
 sops_authority_cli_proxy_file: "{{ sops_authority_controller_root }}/secrets/cli-proxy-api.sops.yaml"
+
+# Credential authority key rules, checked once when an authority is decrypted.
+# Each rule's pattern must match the whole string value. Rules apply when the key
+# is present; `required: true` also refuses an absent key. `each` applies a rule to
+# a field of every entry under that mapping. Consumers only check presence.
+sops_authority_single_line: '^[^\r\n]+\Z'
+sops_authority_password16: '^[^\r\n]{16,}\Z'
+sops_authority_ipv4_cidrs: >-
+  ^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9])(?:,(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(?:3[0-2]|[12]?[0-9]))*\Z
+sops_authority_key_rules:
+  production:
+    - {key: AUTHENTIK_DB_PASSWORD, pattern: "{{ sops_authority_password16 }}"}
+    - {key: BOOKORBIT_DB_PASSWORD, pattern: "{{ sops_authority_password16 }}"}
+    - {key: NEXTCLOUD_DB_PASSWORD, pattern: "{{ sops_authority_password16 }}"}
+    - {key: NEXTCLOUD_DB_ROOT_PASSWORD, pattern: "{{ sops_authority_password16 }}"}
+    - {key: PROWLARR_API_KEY, pattern: '^[!-~]{32}\Z'}
+    - {key: JELLYFIN_API_KEY, pattern: '^[!-~]{16,}\Z'}
+    - {key: JELLYFIN_LDAP_BIND_PASSWORD, pattern: "{{ sops_authority_password16 }}"}
+    - {key: BOOKORBIT_CONVERGENCE_API_KEY, pattern: '^bok_[A-Za-z0-9]+\Z'}
+    - {key: BOOKORBIT_REQUEST_ENCRYPTION_KEY, pattern: '^[0-9a-f]{64}\Z'}
+    - {key: WIREGUARD_PRIVATE_KEY, pattern: '^[A-Za-z0-9+/]{43}=\Z'}
+    - {key: WIREGUARD_COMICS_PRIVATE_KEY, pattern: '^[A-Za-z0-9+/]{43}=\Z'}
+    - {key: WIREGUARD_ADDRESSES, pattern: "{{ sops_authority_ipv4_cidrs }}"}
+    - {key: WIREGUARD_COMICS_ADDRESSES, pattern: "{{ sops_authority_ipv4_cidrs }}"}
+    - {key: LIVESYNC_ADMIN_PASSWORD, pattern: "{{ sops_authority_single_line }}"}
+    - {key: FRIGATE_MQTT_USER, pattern: '^[A-Za-z0-9._-]+\Z'}
+    - {key: FRIGATE_MQTT_PASSWORD, pattern: "{{ sops_authority_single_line }}"}
+    - {key: MOSQUITTO_IOT_USER, pattern: '^[A-Za-z0-9._-]+\Z'}
+    - {key: MOSQUITTO_IOT_PASSWORD, pattern: "{{ sops_authority_single_line }}"}
+  authentik:
+    - {each: oauthProviders, key: client_secret, pattern: '^[A-Za-z0-9_-]{48,}\Z'}
+  download_clients:
+    - {key: qbittorrent_username, pattern: "{{ sops_authority_single_line }}", required: true}
+    - {key: qbittorrent_password, pattern: '^[^\r\n]{32,}\Z', required: true}
+  cli_proxy:
+    - {key: OPENROUTER_API_KEY, pattern: '^[!-~]+\Z'}

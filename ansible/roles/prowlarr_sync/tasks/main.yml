@@ -22,7 +22,7 @@
     - name: Require Prowlarr API key in production SOPS
       ansible.builtin.assert:
         that:
-          - sops_authority_data.production.PROWLARR_API_KEY | default('') | length >= 16
+          - sops_authority_data.production.PROWLARR_API_KEY is defined
         fail_msg: Prowlarr indexer sync requires PROWLARR_API_KEY in production SOPS.
 
     - name: Trigger Prowlarr ApplicationIndexerSync to push updated credentials to Arr apps

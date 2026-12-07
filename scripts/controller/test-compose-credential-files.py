@@ -76,6 +76,10 @@ def _synthetic_production() -> dict[str, str]:
     for prefix in ("WIREGUARD", "WIREGUARD_COMICS"):
         values[f"{prefix}_PRIVATE_KEY"] = "A" * 43 + "="
         values[f"{prefix}_ADDRESSES"] = "10.2.0.2/32"
+    # Keys with declared authority rules (sops_authority_key_rules) take conforming values.
+    values["PROWLARR_API_KEY"] = "synthetic-prowlarr-api-key-00001"
+    values["BOOKORBIT_REQUEST_ENCRYPTION_KEY"] = "5e" * 32
+    values["FRIGATE_MQTT_USER"] = "synthetic-frigate"
     values["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
     values["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
     values["OPENFIT_SECRET"] = "sec$HOME'quote\\slash"
@@ -387,7 +391,7 @@ console.log("OpenFit credentials loaded");
             # IPv6 WireGuard address is refused before writing any credentials
             bad_wg = {**production, "WIREGUARD_ADDRESSES": "10.2.0.2/32,2a07:b944::2:2/128", "SONARR_API_KEY": "must-not-write"}
             out = render(bad_wg, expected_status=2)
-            self.assertIn("invalid_wireguard_credential", out)
+            self.assertIn("invalid_keys keys=production.WIREGUARD_ADDRESSES", out)
             self.assertEqual((work / "sonarr-api-key").read_text(), production["SONARR_API_KEY"])
 
             self._assert_openfit_credential_delivery(work, rendered_paths, {

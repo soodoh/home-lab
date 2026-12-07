@@ -14,6 +14,14 @@
   vars:
     sops_authority_names: [production]
 
+- name: Require the Frigate Mosquitto account in production SOPS
+  ansible.builtin.assert:
+    that:
+      - sops_authority_data.production.FRIGATE_MQTT_USER is defined
+      - sops_authority_data.production.FRIGATE_MQTT_PASSWORD is defined
+    fail_msg: Mosquitto requires FRIGATE_MQTT_USER and FRIGATE_MQTT_PASSWORD in production SOPS.
+  no_log: true
+
 - name: Build desired Mosquitto authenticated user map
   ansible.builtin.set_fact:
     mosquitto_desired_users: >-
@@ -24,20 +32,6 @@
              else {}
            ) }}
     cacheable: false
-  no_log: true
-
-- name: Validate desired Mosquitto usernames and single-line passwords
-  ansible.builtin.assert:
-    that:
-      - mosquitto_desired_users | length > 0
-      - item.key is string
-      - item.key is match('^[A-Za-z0-9._-]+$')
-      - item.value is string
-      - item.value | length > 0
-      - "'\n' not in item.value"
-      - "'\r' not in item.value"
-    fail_msg: Invalid Mosquitto username or password in production SOPS.
-  loop: "{{ mosquitto_desired_users | dict2items }}"
   no_log: true
 
 - name: Render and atomically install Mosquitto passwd file via native mosquitto_passwd

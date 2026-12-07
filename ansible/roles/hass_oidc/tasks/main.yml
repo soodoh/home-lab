@@ -25,11 +25,11 @@
       vars:
         sops_authority_names: [authentik]
 
-    - name: Require a single-line Home Assistant OIDC secret
+    - name: Require the Home Assistant OIDC secret
       ansible.builtin.assert:
         that:
-          - sops_authority_data.authentik.oauthProviders[hass_oidc_provider_key].client_secret is match('^[A-Za-z0-9_-]{48,}$')
-        fail_msg: The encrypted OIDC secret must be safe for the existing Home Assistant YAML entry.
+          - sops_authority_data.authentik.oauthProviders[hass_oidc_provider_key].client_secret is defined
+        fail_msg: The Home Assistant OIDC secret is missing from Authentik SOPS.
 
     - name: Update the Home Assistant OIDC secret in place
       ansible.builtin.lineinfile:

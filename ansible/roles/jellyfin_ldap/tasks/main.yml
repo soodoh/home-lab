@@ -43,8 +43,8 @@
     - name: Require Jellyfin API key and LDAP bind password in production SOPS
       ansible.builtin.assert:
         that:
-          - sops_authority_data.production.JELLYFIN_API_KEY | default('') | length >= 16
-          - sops_authority_data.production.JELLYFIN_LDAP_BIND_PASSWORD | default('') | length >= 16
+          - sops_authority_data.production.JELLYFIN_API_KEY is defined
+          - sops_authority_data.production.JELLYFIN_LDAP_BIND_PASSWORD is defined
         fail_msg: Jellyfin LDAP convergence requires JELLYFIN_API_KEY and JELLYFIN_LDAP_BIND_PASSWORD in production SOPS.
 
     - name: Read live Jellyfin LDAP-Auth plugin configuration

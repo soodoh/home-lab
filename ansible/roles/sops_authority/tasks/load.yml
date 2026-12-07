@@ -82,12 +82,33 @@
         fail_msg: "sops_authority=refused reason=invalid_authentik_schema"
       when: "'authentik' in sops_authority_requested"
 
-    - name: Validate download-client authority schema
+    - name: Validate loaded credential values against the declared key rules
       ansible.builtin.assert:
-        that:
-          - sops_authority_data.download_clients.qbittorrent_username is string
-          - sops_authority_data.download_clients.qbittorrent_username | length > 0
-          - sops_authority_data.download_clients.qbittorrent_password is string
-          - sops_authority_data.download_clients.qbittorrent_password | length >= 32
-        fail_msg: "sops_authority=refused reason=invalid_download_clients_schema"
-      when: "'download_clients' in sops_authority_requested"
+        that: sops_authority_rule_violations | length == 0
+        # Names the offending keys only; values never enter the message.
+        fail_msg: "sops_authority=refused reason=invalid_keys keys={{ sops_authority_rule_violations | join(',') }}"
+      vars:
+        sops_authority_rule_violations: >-
+          {%- set ns = namespace(bad=[]) -%}
+          {%- for name in sops_authority_requested -%}
+            {%- set data = sops_authority_data[name] -%}
+            {%- for rule in sops_authority_key_rules.get(name, []) -%}
+              {%- if rule.each is defined -%}
+                {%- set entries = data.get(rule.each) if data.get(rule.each) is mapping else {} -%}
+                {%- for entry_name, entry in entries.items() -%}
+                  {%- set value = entry.get(rule.key) if entry is mapping else none -%}
+                  {%- if value is not none and not (value is string and value is match(rule.pattern)) -%}
+                    {%- set ns.bad = ns.bad + [name ~ '.' ~ rule.each ~ '.' ~ entry_name ~ '.' ~ rule.key] -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- elif rule.key in data -%}
+                {%- if not (data[rule.key] is string and data[rule.key] is match(rule.pattern)) -%}
+                  {%- set ns.bad = ns.bad + [name ~ '.' ~ rule.key] -%}
+                {%- endif -%}
+              {%- elif rule.required | default(false) -%}
+                {%- set ns.bad = ns.bad + [name ~ '.' ~ rule.key ~ ' (missing)'] -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.bad }}
+      no_log: false

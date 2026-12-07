@@ -16,14 +16,11 @@
         fail_msg: Add BOOKORBIT_CONVERGENCE_API_KEY to production SOPS before publishing BookOrbit acquisition.
       no_log: true
 
-    - name: Require the reviewed BookOrbit API and credential inputs
+    - name: Require the BookOrbit API and credential inputs
       ansible.builtin.assert:
         that:
-          - sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is match('^bok_[A-Za-z0-9]+$')
-          - sops_authority_data.production.BOOKORBIT_REQUEST_ENCRYPTION_KEY is match('^[0-9a-f]{64}$')
-          - sops_authority_data.production.PROWLARR_API_KEY | length >= 32
-          - sops_authority_data.download_clients.qbittorrent_username | length > 0
-          - sops_authority_data.download_clients.qbittorrent_password | length >= 32
+          - sops_authority_data.production.BOOKORBIT_REQUEST_ENCRYPTION_KEY is defined
+          - sops_authority_data.production.PROWLARR_API_KEY is defined
       no_log: true
 
     - name: Observe the native BookOrbit identity without accepting redirects
