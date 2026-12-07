@@ -165,6 +165,14 @@
     group: root
     mode: "0755"
 
+- name: Require backup admission stamp paths the template can single-quote
+  ansible.builtin.assert:
+    that:
+      - borgmatic_backup_last_success_path is abs and "'" not in borgmatic_backup_last_success_path
+      - borgmatic_backup_proton_last_sync_path is abs and "'" not in borgmatic_backup_proton_last_sync_path
+    fail_msg: Backup admission stamp paths must be absolute and free of single quotes.
+    quiet: true
+
 - name: Install the backup admission command used by Komodo deploys
   ansible.builtin.template:
     src: backup-admission.j2

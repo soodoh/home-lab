@@ -6,12 +6,12 @@
 #
 #   backup-admission strict|routine   exit 0 admitted, 1 refused, 64 usage
 set -eu
-last_success={{ borgmatic_backup_last_success_path | quote }}
-proton_sync={{ borgmatic_backup_proton_last_sync_path | quote }}
-require_proton={{ 'yes' if borgmatic_backup_observe_require_proton | bool else 'no' }}
-strict_hours={{ borgmatic_backup_observe_strict_max_age_hours | int }}
-routine_hours={{ borgmatic_backup_observe_routine_max_age_hours | int }}
-proton_hours={{ borgmatic_backup_observe_proton_max_age_hours | int }}
+last_success='{{ borgmatic_backup_last_success_path }}'
+proton_sync='{{ borgmatic_backup_proton_last_sync_path }}'
+require_proton='{{ "yes" if borgmatic_backup_observe_require_proton | bool else "no" }}'
+strict_hours='{{ borgmatic_backup_observe_strict_max_age_hours | int }}'
+routine_hours='{{ borgmatic_backup_observe_routine_max_age_hours | int }}'
+proton_hours='{{ borgmatic_backup_observe_proton_max_age_hours | int }}'
 # Stamps more than this far in the future indicate clock skew, not freshness.
 max_skew_seconds=1800
 

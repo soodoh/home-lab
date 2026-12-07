@@ -236,6 +236,12 @@ def main() -> None:
         run(["borgmatic", "--config", str(config_path), "create", "--stats"], env=env)
         run(["borgmatic", "--config", str(config_path), "prune", "compact", "check"], env=env)
 
+        # The daily unit stamps local success after create/prune/compact/check.
+        last_success = work / "last-success.json"
+        last_success.write_text(
+            json.dumps({"status": "ok", "completed_at": datetime.now(timezone.utc).isoformat()}),
+            encoding="utf-8",
+        )
         proton_sync = work / "last-sync.json"
         proton_sync.write_text(
             json.dumps({"status": "ok", "synced_at": datetime.now(timezone.utc).isoformat()}),
@@ -256,6 +262,7 @@ def main() -> None:
                             "borgmatic_backup_cache_dir": str(cache_dir),
                             "borgmatic_backup_games_repository_path": str(games_repo),
                             "borgmatic_backup_nfs_repository_path": str(nfs_repo),
+                            "borgmatic_backup_last_success_path": str(last_success),
                             "borgmatic_backup_proton_last_sync_path": str(proton_sync),
                             "borgmatic_backup_observe_admission": "strict",
                         },

@@ -4,9 +4,11 @@
 - name: Require the shared host lock interface
   ansible.builtin.assert:
     that:
-      - host_primitives_lock_path is string and host_primitives_lock_path is abs
+      - host_primitives_lock_path is string and host_primitives_lock_path is abs and "'" not in host_primitives_lock_path
       - host_primitives_lock_command is string and host_primitives_lock_command is abs
-    fail_msg: Define host_primitives_lock_path and host_primitives_lock_command (group_vars/home_lab.yml).
+    fail_msg: >-
+      Define host_primitives_lock_path and host_primitives_lock_command (group_vars/home_lab.yml)
+      as absolute paths; with-host-lock.j2 single-quotes the lock path.
     quiet: true
 
 - name: Ensure host lock directory exists with root-only permissions

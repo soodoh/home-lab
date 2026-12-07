@@ -9,7 +9,7 @@
 #
 # COMMAND inherits the lock and holds it until it and its children exit.
 set -eu
-lock={{ host_primitives_lock_path | quote }}
+lock='{{ host_primitives_lock_path }}'
 
 usage() {
   echo "usage: with-host-lock --wait SECONDS -- COMMAND [ARG...] | --skip -- COMMAND [ARG...]" >&2

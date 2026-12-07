@@ -1,9 +1,13 @@
 ---
-- name: Require a declared Borgmatic backup admission class
+- name: Require a declared Borgmatic backup admission class and stamp paths
   ansible.builtin.assert:
     that:
       - borgmatic_backup_observe_admission in ['strict', 'routine']
-    fail_msg: Select strict or routine Borgmatic backup admission.
+      - borgmatic_backup_last_success_path is abs and "'" not in borgmatic_backup_last_success_path
+      - borgmatic_backup_proton_last_sync_path is abs and "'" not in borgmatic_backup_proton_last_sync_path
+    fail_msg: >-
+      Select strict or routine Borgmatic backup admission; stamp paths must be
+      absolute and free of single quotes (backup-admission.j2 single-quotes them).
 
 - name: Query latest Borgmatic archive metadata across repositories
   ansible.builtin.command:
