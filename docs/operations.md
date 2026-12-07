@@ -191,7 +191,9 @@ Initialize against the **remote S3 backend**, refresh against the provider,
 review the whole saved plan and apply only that plan with the separate apply
 identity. A new plan after apply must have zero proposed changes. Never target
 around a policy refusal or drop a tracked resource from state merely to avoid a
-destroy.
+destroy. The S3 backend does not take its region from the selected AWS profile;
+set `AWS_REGION=us-east-1` (the state buckets' region, as in `.env.example`) for
+ordinary and owner-only roots, or `init` fails with `Missing region value`.
 
 Terragrunt (`infrastructure/tofu/root.hcl`) drives OpenTofu with
 `-lockfile=readonly`, wires the S3 backend bucket, and decrypts SOPS
