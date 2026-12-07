@@ -11,6 +11,14 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    llm:
+      rule: "Host(`llm.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: cli-proxy-api
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     komodo:
       rule: "Host(`komodo.ts.diloreto.com`)"
       entryPoints: [tailnet]
@@ -146,6 +154,10 @@ http:
         serversTransport: omada-backend
         servers:
           - url: https://omada:8043
+    cli-proxy-api:
+      loadBalancer:
+        servers:
+          - url: http://cli-proxy-api:8317
     komodo:
       loadBalancer:
         servers:

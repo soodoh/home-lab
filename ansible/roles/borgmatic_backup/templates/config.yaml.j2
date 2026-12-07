@@ -45,6 +45,8 @@ source_directories:
   - /srv/home-lab-state/openfit-data
   - /srv/home-lab-state/mindwtr-data
   - /srv/home-lab-state/karaoke-eternal-data
+  - /srv/home-lab-state/cli-proxy-api/auths
+  - /srv/home-lab-state/hermes-data
   - /srv/home-lab-state/livesync-data
   - /mnt/games/roms
   - /mnt/games/wolf/cfg
@@ -96,7 +98,11 @@ exclude_patterns:
   - /srv/home-lab-state/seerr-data/db/db.sqlite3*
   - /srv/home-lab-state/frigate-data/frigate.db*
   - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
+  - /srv/home-lab-state/hermes-data/state.db*
+  - /srv/home-lab-state/hermes-data/response_store.db*
   # Application caches, logs, and transient files
+  - /srv/home-lab-state/hermes-data/cache
+  - /srv/home-lab-state/hermes-data/logs
   - /srv/home-lab-state/livesync-data/.delete
   - /srv/home-lab-state/hass-data/.cache
   - /srv/home-lab-state/hass-data/backups
@@ -206,6 +212,8 @@ sqlite_databases:
     path: /srv/home-lab-state/jellyfin-data/config/data/jellyfin.db
   - name: jellyfin_playback_reporting
     path: /srv/home-lab-state/jellyfin-data/config/data/playback_reporting.db
+  - name: hermes
+    path: /srv/home-lab-state/hermes-data/state.db
 
 mongodb_databases:
   - name: all

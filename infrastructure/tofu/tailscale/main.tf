@@ -98,6 +98,7 @@ locals {
         ], [for port in local.wolf_security.tcp_ports : "${local.tags.docker_host}:${port}"])
         deny = [
           "${local.tags.docker_host}:8443",
+          "${local.tags.docker_host}:8444",
         ]
       },
       {

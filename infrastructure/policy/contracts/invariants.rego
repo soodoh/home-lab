@@ -112,7 +112,7 @@ deny contains sprintf("authentik: desired.json must not contain secret field %s"
 # Credential files must stay under /etc/docker-compose/credentials/, root-owned, and non-world-accessible.
 credentials_path := "services/credentials.json"
 
-valid_credential_sources := {"production", "authentik"}
+valid_credential_sources := {"production", "authentik", "cli_proxy"}
 
 deny contains sprintf("credentials: unsafe path or permissions for %s", [entry.path]) if {
 	credentials_path in object.keys(files)

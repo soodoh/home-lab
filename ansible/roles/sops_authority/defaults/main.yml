@@ -7,3 +7,4 @@ sops_authority_authentik_file: "{{ sops_authority_controller_root }}/infrastruct
 sops_authority_download_clients_file: "{{ sops_authority_controller_root }}/secrets/download-clients.sops.yaml"
 sops_authority_livesync_file: "{{ sops_authority_controller_root }}/secrets/livesync.sops.json"
 sops_authority_wolf_backup_file: "{{ sops_authority_controller_root }}/secrets/wolf-backup.sops.json"
+sops_authority_cli_proxy_file: "{{ sops_authority_controller_root }}/secrets/cli-proxy-api.sops.yaml"

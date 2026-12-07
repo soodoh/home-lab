@@ -205,6 +205,22 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "BookOrbit must retain its exact web and native callbacks and two-member Books Users group."
   }
 
+  # Targeted exception: Hermes refresh_token + offline_access for Hermex
+  assert {
+    condition = (
+      authentik_provider_oauth2.providers["hermes"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["hermes"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["hermes"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["hermes"].grant_types) == toset(["authorization_code", "refresh_token"]) &&
+      contains(authentik_provider_oauth2.providers["hermes"].property_mappings, "cbbb63aa-2eac-45b6-a979-c5cde850a462") &&
+      toset([for r in authentik_provider_oauth2.providers["hermes"].allowed_redirect_uris : r.url]) == toset([
+        "https://hermes.diloreto.com/auth/callback",
+      ]) &&
+      toset(authentik_group.managed["hermes-users"].users) == toset([5003, 5004])
+    )
+    error_message = "Hermes must keep refresh_token and offline_access for Hermex, exact web callback, and the two personal members."
+  }
+
   # Targeted exception: Nextcloud OIDC strict callbacks, backchannel logout, and two-member Nextcloud Users group
   assert {
     condition = (
