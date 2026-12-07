@@ -2,6 +2,11 @@
 # Converge live PostgreSQL and MariaDB passwords against secrets/production.sops.yaml,
 # then re-render Compose credential files and recreate only affected DB/app services
 # under the shared host lock.
+- name: Require mutation admission before rotating database passwords
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Load production SOPS authority for database passwords
   ansible.builtin.include_role:
     name: sops_authority

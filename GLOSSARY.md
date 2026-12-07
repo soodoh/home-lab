@@ -31,7 +31,8 @@ _Avoid_: deploy lock, mutex file
 
 **Mutation admission**:
 The pre-change gate required before an interactive host mutation: explicit
-operator confirmation, fresh backup admission, and live Compose observation.
+operator confirmation, backup admission, and live Compose observation. Every
+mutating role requires the admission in the same play, whatever tags are selected.
 _Avoid_: preflight boilerplate, safety check
 
 **Owner-bound mutation**:

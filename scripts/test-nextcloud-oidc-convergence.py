@@ -178,6 +178,7 @@ class NextcloudOidcConvergenceTests(unittest.TestCase):
                 "nextcloud_oidc_docker_bin": str(self.fake_docker),
                 "nextcloud_oidc_host_secret_file": str(self.host_secret),
                 "nextcloud_oidc_container_secret_file": str(self.container_secret),
+                "mutation_admission_admitted": True,
                 **(extra_vars or {}),
             },
             "tasks": [

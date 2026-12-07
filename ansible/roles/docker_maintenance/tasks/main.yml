@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging Docker maintenance
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Ensure shared host flock file exists for image prune serialization
   ansible.builtin.include_role:
     name: host_primitives

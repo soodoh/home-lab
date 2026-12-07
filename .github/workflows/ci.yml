@@ -282,6 +282,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes age
 
+      - name: Test mutation admission refusals and admission
+        run: python scripts/test-mutation-admission.py
+
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 

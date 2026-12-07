@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging Borgmatic
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Require Debian amd64 host for Borgmatic backup configuration
   ansible.builtin.assert:
     that:

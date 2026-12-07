@@ -1,6 +1,11 @@
 ---
 # Converge native qBittorrent WebUI credentials and optional BookOrbit category
 # over the private Gluetun Arr bridge.
+- name: Require mutation admission before converging qBittorrent credentials
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Load download-client SOPS authority for qBittorrent
   ansible.builtin.include_role:
     name: sops_authority

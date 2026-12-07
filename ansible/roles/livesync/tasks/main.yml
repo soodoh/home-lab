@@ -1,6 +1,11 @@
 ---
 # Converge non-admin CouchDB users, vault databases, and per-database
 # _security rules from SOPS over the internal livesync-ingress bridge.
+- name: Require mutation admission before converging LiveSync
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Load SOPS authorities for LiveSync accounts
   ansible.builtin.include_role:
     name: sops_authority

@@ -2,7 +2,7 @@
 - name: Read the working directory labels of running Compose containers
   ansible.builtin.command:
     argv:
-      - /usr/bin/docker
+      - "{{ compose_native_docker_bin }}"
       - ps
       - --filter
       - "label=com.docker.compose.project={{ compose_native_project_name }}"
@@ -32,7 +32,7 @@
   ansible.builtin.set_fact:
     compose_native_observed_dir: "{{ compose_native_working_dirs[0] }}"
     compose_native_observed_cli:
-      - /usr/bin/docker
+      - "{{ compose_native_docker_bin }}"
       - compose
       - --project-name
       - "{{ compose_native_project_name }}"
@@ -82,7 +82,7 @@
 - name: Check required container health
   ansible.builtin.command:
     argv:
-      - /usr/bin/docker
+      - "{{ compose_native_docker_bin }}"
       - inspect
       - --format
       - "{% raw %}{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}{% endraw %}"

@@ -115,6 +115,7 @@ class MediaConvergenceTest(unittest.TestCase):
                 "sops_authority_production_file": str(prod_sops),
                 "sops_authority_age_keyfile": str(age_key),
                 "sops_authority_sops_binary": sops_bin,
+                "mutation_admission_admitted": True,
                 **extra_vars,
             }), encoding="utf-8")
             res = run_local_playbook(ROOT, work, play, extra_args=["-e", f"@{vars_file}", *flags], timeout=60)

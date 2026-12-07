@@ -1,8 +1,7 @@
 ---
-# Preflight BookOrbit credentials and scoped write capability once per play.
+# Preflight BookOrbit credentials and scoped write capability.
 # sops_authority caches loaded authorities in sops_authority_data automatically.
-- name: Run BookOrbit API preflight once per play
-  when: not (bookorbit_preflight_verified | default(false) | bool)
+- name: Run BookOrbit API preflight
   block:
     - name: Load shared production and download-client credential authorities
       ansible.builtin.include_role:
@@ -69,8 +68,3 @@
       changed_when: false
       check_mode: false
       no_log: true
-
-    - name: Mark BookOrbit API preflight complete for this play
-      ansible.builtin.set_fact:
-        bookorbit_preflight_verified: true
-        cacheable: false

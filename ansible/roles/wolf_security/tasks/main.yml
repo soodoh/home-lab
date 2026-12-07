@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging the Wolf firewall
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Validate the Wolf firewall policy schema from services/data/wolf/security.json
   ansible.builtin.assert:
     that:

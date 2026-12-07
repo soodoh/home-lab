@@ -1,0 +1,13 @@
+---
+# Converge BookOrbit after preflight. converge-download-clients.yml runs
+# preflight before rotating qBittorrent and this file after it.
+- name: Require mutation admission before syncing BookOrbit
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
+- name: Converge the native indexer-manager and download-client records
+  ansible.builtin.include_tasks: connections.yml
+
+- name: Converge the Authentik OIDC provider credentials via admin API
+  ansible.builtin.include_tasks: oidc.yml

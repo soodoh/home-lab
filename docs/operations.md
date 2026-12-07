@@ -399,7 +399,8 @@ container over the internal `livesync-ingress` bridge via the `livesync`
 Ansible role:
 
 ```sh
-ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync --check
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook ansible/playbooks/site.yml --tags livesync -e mutation_confirmed=true
 ```
 
 `secrets/livesync.sops.json` supplies the non-admin CouchDB users and
@@ -702,29 +703,33 @@ never revoke it based on removal of an old ingress route.
 ## Converge managed hosts
 
 [`site.yml`](../ansible/playbooks/site.yml) owns the complete Docker-host
-convergence: it observes active Compose, makes a fresh backup and checks strict
-backup freshness, checks Tailscale identity and GOST DNS, converges locale and
-SSH access, backup tools and units, Docker maintenance and the complete committed
-Compose project, then observes the result. Source publication uses native rsync
-with checksums, delayed updates and deletion. Publication is **not** atomic across
-the whole tree. Only consumers of changed managed file mounts are explicitly
-recreated; native Compose's `recreate: auto` handles model/image/environment
-changes and removes orphans (returning from Komodo to native Compose uses
-`recreate: always` across the project so every container moves cleanly onto
-`/srv/docker-compose/current`).
-Mutable application-state mounts are excluded, not a restart signal. Unchanged
-services are not restarted just because another image changed. Check mode
-validates active state; do not apply after a refused observation or check.
-Do not claim a changed artifact is backed up until strict admission succeeds.
+convergence: Tailscale identity and GOST DNS, locale and SSH access, backup
+tools and units, Docker maintenance, Compose credentials and runtime paths, then
+a final observation. Komodo owns Compose stack deployment.
+
+Every `site.yml` run that touches the Docker host, whatever its tags, first passes
+[mutation admission](../ansible/roles/mutation_admission/tasks/main.yml):
+`-e mutation_confirmed=true` (not needed under `--check`), Borgmatic backup
+admission, and live Compose observation. Untagged runs also capture a fresh
+backup and admit strictly; tag-scoped runs admit against the routine window.
+Mutating roles refuse to run without that admission, so tag selection cannot
+skip it. Proxmox-only and `verify`-only selections do not touch the Docker host
+and skip it. Check mode validates active state; do not apply after a refused
+observation or check. Do not claim a changed artifact is backed up until strict
+admission succeeds.
+
+Only a host with no Borgmatic or running stack yet may add
+`-e mutation_admission_bootstrap=true`, which keeps operator confirmation but
+skips backup and Compose evidence. Never use it on a running host.
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --check
 # Review the current output and obtain host approval before applying.
-ansible-playbook ansible/playbooks/site.yml -e wolf_security_console_confirmed=true
+ansible-playbook ansible/playbooks/site.yml -e mutation_confirmed=true -e wolf_security_console_confirmed=true
 ```
 
 For locale-only convergence, run `ansible-playbook ansible/playbooks/site.yml --tags locales --check`,
-then repeat without `--check` after review and approval. It generates
+then repeat with `-e mutation_confirmed=true` after review and approval. It generates
 `en_US.UTF-8` without changing system locale defaults or restarting services.
 
 Site convergence includes the scoped Wolf protocol-port firewall. Confirm
@@ -735,7 +740,8 @@ Wolf grant, then converge the firewall:
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags wolf --check
 # After review, with verified console access:
-ansible-playbook ansible/playbooks/site.yml --tags wolf -e wolf_security_console_confirmed=true
+ansible-playbook ansible/playbooks/site.yml --tags wolf -e mutation_confirmed=true \
+  -e wolf_security_console_confirmed=true
 ```
 
 Verify native packet allow/deny behavior, owner-tailnet access and other service
@@ -743,7 +749,8 @@ health; qualify a real Moonlight session before declaring streaming behavior ver
 
 Use `ansible-playbook ansible/playbooks/site.yml --tags backups --check` to
 preview Borgmatic packages, configuration, hooks, Proton sync, and systemd timers.
-Repeat without `--check` after approval. This does not select the fresh capture task.
+Repeat with `-e mutation_confirmed=true` after approval. Tag-scoped runs admit
+against the routine backup window and do not capture a fresh backup.
 The controller decrypts `secrets/wolf-backup.sops.json` when rendering the
 root-only Borgmatic configuration. Scheduled captures and read-only observations
 use the installed configuration; they do not decrypt this inventory.
@@ -757,7 +764,7 @@ bindings, render from the same revision before Komodo can deploy that revision:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check
-ansible-playbook ansible/playbooks/site.yml --tags compose
+ansible-playbook ansible/playbooks/site.yml --tags compose -e mutation_confirmed=true
 ```
 
 After pushing reviewed changes to `main`, trigger a Compose deploy through the
@@ -890,7 +897,7 @@ client-secret rotation are converged manually with `configure-komodo.yml` (or
 ```sh
 ansible-playbook ansible/playbooks/configure-komodo.yml --check
 # Review and separately approve convergence; supply the protected SOPS age key:
-ansible-playbook ansible/playbooks/configure-komodo.yml
+ansible-playbook ansible/playbooks/configure-komodo.yml -e mutation_confirmed=true
 ```
 
 Check mode does not start Komodo or decrypt its OIDC credential. Use the

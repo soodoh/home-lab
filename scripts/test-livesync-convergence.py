@@ -159,7 +159,8 @@ class LiveSyncConvergence(unittest.TestCase):
         variables = {"livesync_container_name": self.project + ("-absent" if check else ""),
                      "livesync_admin_user": self.admin[0],
                      "ansible_python_interpreter": sys.executable,
-                     "ansible_remote_tmp": str(self.work / "ansible-remote")}
+                     "ansible_remote_tmp": str(self.work / "ansible-remote"),
+                     "mutation_admission_admitted": True}
         role = {"name": "livesync"}
         if wrong_grant is not None:
             # Invoke the verifier without repairing the actual vault policy first.

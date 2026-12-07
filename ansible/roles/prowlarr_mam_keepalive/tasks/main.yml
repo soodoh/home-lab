@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging the Prowlarr keepalive
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Ensure curl and jq prerequisites are installed for Prowlarr keepalive
   ansible.builtin.apt:
     name: [curl, jq]

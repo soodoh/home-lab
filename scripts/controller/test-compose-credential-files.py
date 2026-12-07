@@ -476,6 +476,7 @@ console.log("OpenFit credentials loaded");
                         "sops_authority_livesync_file": str(accounts),
                         "sops_authority_age_keyfile": str(age_key),
                         "sops_authority_sops_binary": sops_bin,
+                        "mutation_admission_admitted": True,
                     },
                     "roles": ["livesync"],
                 }], extra_args=["--check"])
@@ -605,6 +606,7 @@ console.log("OpenFit credentials loaded");
                     "hass_oidc_secrets_path": str(secrets_yaml),
                     "hass_oidc_owner": uid,
                     "hass_oidc_group": gid,
+                    "mutation_admission_admitted": True,
                 },
                 "tasks": [{"ansible.builtin.include_role": {"name": "hass_oidc"}}],
             }]
@@ -666,6 +668,7 @@ except OSError:
                     "compose_native_flock_timeout": 1,
                     "compose_native_observed_cli": [str(fake_compose), "--project-name", "docker-compose"],
                     "compose_native_recreate_services": ["nextcloud-db", "nextcloud", "nextcloud-db"],
+                    "mutation_admission_admitted": True,
                 },
                 "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "recreate"}}],
             }]

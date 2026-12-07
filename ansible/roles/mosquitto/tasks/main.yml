@@ -2,6 +2,11 @@
 # Converge Mosquitto's authenticated listener passwd file from SOPS using native
 # `mosquitto_passwd -U` inside the container, without passing passwords in argv.
 # Home Assistant uses the dedicated localhost-only listener on 127.0.0.1:1884.
+- name: Require mutation admission before converging Mosquitto users
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Load production SOPS authority for Mosquitto users
   ansible.builtin.include_role:
     name: sops_authority

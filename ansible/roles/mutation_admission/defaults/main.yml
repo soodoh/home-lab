@@ -3,3 +3,6 @@ mutation_admission_confirmed: false
 mutation_admission_flag_name: mutation_confirmed
 mutation_admission_operation: Live mutation
 mutation_admission_backup_class: strict
+mutation_admission_fresh_backup: false
+# Only for a host that has no Borgmatic or running stack yet; never routine.
+mutation_admission_bootstrap: false

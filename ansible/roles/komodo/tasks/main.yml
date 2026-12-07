@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging the Komodo stack
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Create Komodo deployment, runtime, secrets, and state directories
   ansible.builtin.file:
     path: "{{ item.path }}"

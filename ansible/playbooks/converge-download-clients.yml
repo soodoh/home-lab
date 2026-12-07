@@ -28,10 +28,10 @@
         sops_authority_names: [production, download_clients, authentik]
       tags: [always]
 
-    - name: Require prior active Compose observation before checking BookOrbit activation
-      ansible.builtin.assert:
-        that: compose_native_observed_services is defined
-        fail_msg: Download-client convergence requires prior Compose service observation inside the owner-bound transaction.
+    - name: Require mutation admission before checking BookOrbit activation
+      ansible.builtin.include_role:
+        name: mutation_admission
+        tasks_from: require
       tags: [always]
 
     - name: Refuse to rotate credentials while BookOrbit acquisition is only partially activated
@@ -72,6 +72,7 @@
     - name: Sync BookOrbit connections and Authentik OIDC secret from the same SOPS revision
       ansible.builtin.include_role:
         name: bookorbit
+        tasks_from: sync
         apply:
           tags: [download-clients, bookorbit]
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined

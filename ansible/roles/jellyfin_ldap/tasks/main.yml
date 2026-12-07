@@ -3,6 +3,11 @@
 # while preserving runtime LdapUsers mappings untouched.
 # (ThePhaseless/jellyfin's jellyfin_plugin_configuration replaces the entire
 # plugin JSON on update, which would wipe LdapUsers.)
+- name: Require mutation admission before converging Jellyfin LDAP-Auth
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Converge Jellyfin LDAP-Auth plugin settings without touching runtime LdapUsers
   delegate_to: localhost
   become: false

@@ -2,6 +2,11 @@
 # Push Prowlarr's current API key and indexer configuration to Sonarr/Radarr
 # immediately after a PROWLARR_API_KEY rotation (OpenTofu sees no diff on
 # prowlarr_application_* when only Prowlarr's own key changes).
+- name: Require mutation admission before triggering Prowlarr indexer sync
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Trigger Prowlarr ApplicationIndexerSync via Prowlarr HTTP interface
   delegate_to: localhost
   become: false

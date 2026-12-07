@@ -1,4 +1,9 @@
 ---
+- name: Require mutation admission before converging the Home Assistant OIDC secret
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Protect Home Assistant secrets from other host users
   ansible.builtin.file:
     path: "{{ hass_oidc_secrets_path }}"

@@ -1,6 +1,11 @@
 ---
 # Host-locked forced Compose container recreation for secret-inode updates.
 # Serializes against Borgmatic, Docker image prune, and Komodo via host.lock.
+- name: Require mutation admission before recreating Compose containers
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Require prior Compose observation and explicit target services for recreation
   ansible.builtin.assert:
     that:

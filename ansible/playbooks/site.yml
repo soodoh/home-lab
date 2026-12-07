@@ -4,30 +4,28 @@
   gather_facts: true
   gather_subset: ["!all", min]
   any_errors_fatal: true
+  vars:
+    site_full_run: "{{ ansible_run_tags == ['all'] }}"
+    # Proxmox-only and verify-only selections change nothing on this host.
+    site_docker_host_selected: >-
+      {{ ansible_run_tags | difference(['proxmox-tailscale', 'proxmox-maintenance',
+         'proxmox-sata-power', 'verify']) | length > 0 }}
   tasks:
     - name: Converge native Docker host state
       block:
-        - name: Observe active Compose state before convergence
+        - name: Admit this Docker-host mutation whatever the selected tags
           ansible.builtin.import_role:
-            name: compose_native
-            tasks_from: observe
-          tags: [compose]
-
-        - name: Establish fresh Borgmatic backup before full site convergence
-          ansible.builtin.import_role:
-            name: borgmatic_backup
-            tasks_from: fresh
-          when: not ansible_check_mode
-          tags: [compose]
-
-        - name: Verify Borgmatic backup freshness before site convergence
-          ansible.builtin.import_role:
-            name: borgmatic_backup
-            tasks_from: observe
+            name: mutation_admission
           vars:
-            borgmatic_backup_observe_admission: strict
-          when: not ansible_check_mode
-          tags: [compose]
+            mutation_admission_confirmed: "{{ mutation_confirmed | default(false) | bool }}"
+            mutation_admission_flag_name: mutation_confirmed
+            mutation_admission_operation: Docker host convergence
+            # Untagged full runs capture a fresh backup and admit strictly;
+            # tag-scoped runs admit against the routine window.
+            mutation_admission_fresh_backup: "{{ site_full_run }}"
+            mutation_admission_backup_class: "{{ 'strict' if site_full_run else 'routine' }}"
+          when: site_docker_host_selected
+          tags: [always]
 
         - name: Converge host locale support for SSH clients
           ansible.builtin.import_role:
@@ -79,11 +77,6 @@
           ansible.builtin.import_role:
             name: mosquitto
           tags: [mosquitto, compose]
-
-        - name: Sync BookOrbit connection credentials when targeted via tag
-          ansible.builtin.import_role:
-            name: bookorbit
-          tags: [bookorbit, never]
 
         - name: Converge Nextcloud Authentik OIDC provider when targeted via tag
           ansible.builtin.import_role:

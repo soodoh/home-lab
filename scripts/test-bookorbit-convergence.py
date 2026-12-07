@@ -154,6 +154,7 @@ class Convergence(unittest.TestCase):
             'sops_authority_authentik_file': str(oidc_sops),
             'sops_authority_age_keyfile': str(self.age_key),
             'sops_authority_sops_binary': self.sops_bin,
+            'mutation_admission_admitted': True,
         }))
         result = run_local_playbook(ROOT, self.work, self.play, extra_args=['-e', f'@{variables}', *args])
         for secret in ('bok_fixture', self.server.oidc_secret, *self.server.current.values()):
@@ -197,7 +198,7 @@ class Convergence(unittest.TestCase):
         self.run_playbook(succeeds=False)
         self.assertFalse(self.server.writes)
 
-    def test_preflight_sentinel_runs_once_per_play(self):
+    def test_split_preflight_and_sync_preflight_once(self):
         self.play.write_text('''---
 - hosts: localhost
   gather_facts: false
@@ -207,6 +208,7 @@ class Convergence(unittest.TestCase):
         tasks_from: preflight
     - ansible.builtin.include_role:
         name: bookorbit
+        tasks_from: sync
 ''')
         self.run_playbook('--check')
         self.assertEqual(self.server.preflight_calls, ['auth/me', 'validate'])

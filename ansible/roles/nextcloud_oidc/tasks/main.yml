@@ -1,6 +1,11 @@
 ---
 # Converge Nextcloud's user_oidc app and Authentik OIDC provider declaratively
 # using the Compose-mounted secret file populated from Authentik's SOPS authority.
+- name: Require mutation admission before converging Nextcloud OIDC
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Verify host OIDC secret file exists and compute its digest
   ansible.builtin.stat:
     path: "{{ nextcloud_oidc_host_secret_file }}"

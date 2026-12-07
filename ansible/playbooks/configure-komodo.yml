@@ -3,6 +3,17 @@
   hosts: docker-host
   gather_facts: false
   any_errors_fatal: true
+  pre_tasks:
+    - name: Admit the Komodo stack mutation
+      ansible.builtin.import_role:
+        name: mutation_admission
+      vars:
+        mutation_admission_confirmed: "{{ mutation_confirmed | default(false) | bool }}"
+        mutation_admission_flag_name: mutation_confirmed
+        mutation_admission_operation: Komodo stack convergence
+        mutation_admission_backup_class: routine
+      tags: [always]
+
   tasks:
     - name: Converge Komodo Core, MongoDB, and Periphery
       ansible.builtin.import_role:

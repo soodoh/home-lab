@@ -1,0 +1,10 @@
+---
+- name: Require mutation admission before changing the Docker host
+  ansible.builtin.assert:
+    that: mutation_admission_admitted | default(false) | bool
+    fail_msg: >-
+      This mutation requires prior mutation admission in the same play
+      (import the mutation_admission role first).
+    quiet: true
+  # Dynamic includes do not pass tags down; keep the check tag-proof.
+  tags: [always]

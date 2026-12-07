@@ -1,6 +1,11 @@
 ---
 # Provision host-side Compose prerequisites owned by Ansible while Komodo owns
 # Git-driven Compose stack convergence.
+- name: Require mutation admission before provisioning Compose prerequisites
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
 - name: Create protected Compose credential directories
   ansible.builtin.file:
     path: "{{ item }}"
