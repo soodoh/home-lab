@@ -80,7 +80,7 @@ services:
       - ${MEDIA_PATH}/karaoke:/mnt/karaoke:ro
     networks:
       - egress
-      # Reached only through the Authentik proxy outpost (provider 29).
+      # Reached only through its Authentik proxy provider on the embedded outpost.
       - admin-apps-ingress
 
   vaultwarden:

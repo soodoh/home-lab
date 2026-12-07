@@ -392,7 +392,7 @@
       "meta_launch_url": "https://ddns.diloreto.com",
       "name": "DDNS Updater",
       "policy_engine_mode": "any",
-      "provider_id": 25,
+      "provider_id": "ddns-updater",
       "provider_type": "proxy",
       "slug": "ddns-updater"
     },
@@ -404,7 +404,7 @@
       "meta_launch_url": "https://frigate.diloreto.com/",
       "name": "Frigate",
       "policy_engine_mode": "any",
-      "provider_id": 2,
+      "provider_id": "frigate",
       "provider_type": "proxy",
       "slug": "frigate"
     },
@@ -440,7 +440,7 @@
       "meta_launch_url": "https://karaoke.diloreto.com",
       "name": "Karaoke Eternal",
       "policy_engine_mode": "any",
-      "provider_id": 29,
+      "provider_id": "karaoke-eternal",
       "provider_type": "proxy",
       "slug": "karaoke-eternal"
     },
@@ -464,7 +464,7 @@
       "meta_launch_url": "https://prowlarr.ts.diloreto.com",
       "name": "Prowlarr",
       "policy_engine_mode": "any",
-      "provider_id": 11,
+      "provider_id": "prowlarr",
       "provider_type": "proxy",
       "slug": "prowlarr"
     },
@@ -476,7 +476,7 @@
       "meta_launch_url": "https://qb.ts.diloreto.com",
       "name": "qBittorrent",
       "policy_engine_mode": "any",
-      "provider_id": 13,
+      "provider_id": "qbittorrent",
       "provider_type": "proxy",
       "slug": "qbittorrent"
     },
@@ -488,7 +488,7 @@
       "meta_launch_url": "https://radarr.ts.diloreto.com",
       "name": "Radarr",
       "policy_engine_mode": "any",
-      "provider_id": 19,
+      "provider_id": "radarr",
       "provider_type": "proxy",
       "slug": "radarr"
     },
@@ -500,7 +500,7 @@
       "meta_launch_url": "https://jellyseerr.diloreto.com",
       "name": "Seerr",
       "policy_engine_mode": "any",
-      "provider_id": 17,
+      "provider_id": "seerr",
       "provider_type": "proxy",
       "slug": "seerr"
     },
@@ -512,7 +512,7 @@
       "meta_launch_url": "https://sonarr.ts.diloreto.com",
       "name": "Sonarr",
       "policy_engine_mode": "any",
-      "provider_id": 7,
+      "provider_id": "sonarr",
       "provider_type": "proxy",
       "slug": "sonarr"
     },
@@ -560,7 +560,7 @@
       "meta_launch_url": "https://zwave.ts.diloreto.com",
       "name": "Z-Wave JS",
       "policy_engine_mode": "any",
-      "provider_id": 20,
+      "provider_id": "zwave",
       "provider_type": "proxy",
       "slug": "zwave"
     }
@@ -1185,15 +1185,15 @@
       },
       "name": "authentik Embedded Outpost",
       "provider_refs": [
-        "29",
-        "2",
-        "7",
-        "17",
-        "19",
-        "13",
-        "20",
-        "11",
-        "25",
+        "karaoke-eternal",
+        "frigate",
+        "sonarr",
+        "seerr",
+        "radarr",
+        "qbittorrent",
+        "zwave",
+        "prowlarr",
+        "ddns-updater",
         "tailscale-control",
         "mindwtr",
         "mousehole"
@@ -1240,7 +1240,7 @@
       "mode": "forward_single",
       "name": "Mindwtr"
     },
-    "11": {
+    "prowlarr": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://prowlarr.ts.diloreto.com",
       "internal_host": "http://gluetun:9696",
@@ -1248,7 +1248,7 @@
       "mode": "proxy",
       "name": "Prowlarr"
     },
-    "13": {
+    "qbittorrent": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://qb.ts.diloreto.com",
       "internal_host": "http://gluetun:8081",
@@ -1256,7 +1256,7 @@
       "mode": "proxy",
       "name": "qBittorrent"
     },
-    "17": {
+    "seerr": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://seerr.diloreto.com",
       "internal_host": "http://seerr:5055",
@@ -1264,7 +1264,7 @@
       "mode": "proxy",
       "name": "Seerr"
     },
-    "19": {
+    "radarr": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://radarr.ts.diloreto.com",
       "internal_host": "http://gluetun:7878",
@@ -1272,7 +1272,7 @@
       "mode": "proxy",
       "name": "Radarr"
     },
-    "2": {
+    "frigate": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://frigate.diloreto.com",
       "internal_host": "http://frigate:5000",
@@ -1280,7 +1280,7 @@
       "mode": "proxy",
       "name": "Frigate"
     },
-    "20": {
+    "zwave": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://zwave.ts.diloreto.com",
       "internal_host": "http://zwave:8091",
@@ -1288,7 +1288,7 @@
       "mode": "proxy",
       "name": "ZWave"
     },
-    "25": {
+    "ddns-updater": {
       "authentication_flow": null,
       "external_host": "https://ddns.diloreto.com",
       "internal_host": "http://ddns-updater:8000",
@@ -1296,7 +1296,7 @@
       "mode": "proxy",
       "name": "DDNS Updater"
     },
-    "29": {
+    "karaoke-eternal": {
       "authentication_flow": null,
       "external_host": "https://karaoke.diloreto.com",
       "internal_host": "http://karaoke-eternal:8080",
@@ -1304,7 +1304,7 @@
       "mode": "proxy",
       "name": "Karaoke Eternal"
     },
-    "7": {
+    "sonarr": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://sonarr.ts.diloreto.com",
       "internal_host": "http://gluetun:8989",
