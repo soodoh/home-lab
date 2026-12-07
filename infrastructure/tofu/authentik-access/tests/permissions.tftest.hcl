@@ -39,7 +39,7 @@ run "grant_only_governed_lifecycle" {
       authentik_rbac_permission_role.object["apply/groups/jellyfin/authentik_core.add_user_to_group"].object_id == local.desired.groups.jellyfin.pk &&
       authentik_rbac_permission_role.object["apply/ldapProviders/jellyfin/authentik_providers_ldap.change_ldapprovider"].object_id == "975" &&
       authentik_rbac_permission_role.object["refresh/certificates/jellyfin-ldap/authentik_crypto.view_certificatekeypair_key"].model == "authentik_crypto.certificatekeypair" &&
-      authentik_rbac_permission_role.object["refresh/oauthProviders/47/authentik_providers_oauth2.change_oauth2provider"].object_id == "47" &&
+      authentik_rbac_permission_role.object["refresh/oauthProviders/vaultwarden/authentik_providers_oauth2.change_oauth2provider"].object_id == "47" &&
       !contains(keys(local.scoped_objects), "signingCertificates/bookorbit-oidc") &&
       !contains(keys(local.scoped_objects), "signingCertificates/vaultwarden-oidc")
     )

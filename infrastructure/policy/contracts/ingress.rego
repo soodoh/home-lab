@@ -6,8 +6,8 @@ package main
 ingress_compose_paths := {p | some p in included_compose_paths} | {"komodo/compose.yml"}
 
 ingress_routes_by_instance := {
-	"traefik": "services/data/traefik/routes.yml",
-	"traefik-tailnet": "services/data/traefik-tailnet/routes.yml",
+	"traefik": "services/data/traefik/dynamic/routes.yml",
+	"traefik-tailnet": "services/data/traefik-tailnet/dynamic/routes.yml",
 }
 
 # Compose network keys resolve to Docker network names through each file's `name:`.

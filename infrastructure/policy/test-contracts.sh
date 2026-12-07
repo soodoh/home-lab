@@ -14,9 +14,9 @@ conftest test --strict --combine \
   komodo/compose.yml \
   services/*.yml \
   services/data/traefik/traefik.yml \
-  services/data/traefik/routes.yml \
+  services/data/traefik/dynamic/routes.yml \
   services/data/traefik-tailnet/traefik.yml \
-  services/data/traefik-tailnet/routes.yml \
+  services/data/traefik-tailnet/dynamic/routes.yml \
   services/credentials.json \
   infrastructure/tofu/authentik/desired.json \
   infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json \

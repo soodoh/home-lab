@@ -416,7 +416,7 @@
       "meta_launch_url": "",
       "name": "Home Assistant OIDC",
       "policy_engine_mode": "any",
-      "provider_id": 21,
+      "provider_id": "hass-oidc",
       "provider_type": "oauth2",
       "slug": "hass-oidc"
     },
@@ -548,7 +548,7 @@
       "meta_launch_url": "https://vaultwarden.diloreto.com",
       "name": "Vaultwarden",
       "policy_engine_mode": "any",
-      "provider_id": 47,
+      "provider_id": "vaultwarden",
       "provider_type": "oauth2",
       "slug": "vaultwarden"
     },
@@ -1066,7 +1066,7 @@
       "jwt_federation_sources": [],
       "jwt_federation_providers": []
     },
-    "21": {
+    "hass-oidc": {
       "access_code_validity": "minutes=1",
       "access_token_validity": "minutes=5",
       "allowed_redirect_uris": [
@@ -1114,7 +1114,7 @@
       "signing_key": null,
       "sub_mode": "hashed_user_id"
     },
-    "47": {
+    "vaultwarden": {
       "access_code_validity": "minutes=1",
       "access_token_validity": "minutes=15",
       "allowed_redirect_uris": [

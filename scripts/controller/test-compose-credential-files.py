@@ -179,7 +179,7 @@ console.log("OpenFit credentials loaded");
             production = _synthetic_production()
             oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
                 name: {"client_secret": name[0] * 64}
-                for name in ("47", "hermes", "nextcloud", "openfit", "uchiyomi", "uchiyomi-x")
+                for name in ("vaultwarden", "hermes", "nextcloud", "openfit", "uchiyomi", "uchiyomi-x")
             }}
             catalog = self._openrouter_catalog()
             age_key, recipient, sops_bin = make_age_key(work)
@@ -258,7 +258,7 @@ console.log("OpenFit credentials loaded");
             oidc_secrets = {
                 "schemaVersion": 2,
                 "oauthProviders": {
-                    "47": {"client_secret": "s" * 64},
+                    "vaultwarden": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
@@ -410,7 +410,7 @@ console.log("OpenFit credentials loaded");
             oidc_secrets = {
                 "schemaVersion": 2,
                 "oauthProviders": {
-                    "47": {"client_secret": "s" * 64},
+                    "vaultwarden": {"client_secret": "s" * 64},
                     "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
@@ -669,7 +669,7 @@ console.log("OpenFit credentials loaded");
                 "client-secrets",
                 {
                     "schemaVersion": 2,
-                    "oauthProviders": {"21": {"client_secret": new_secret}},
+                    "oauthProviders": {"hass-oidc": {"client_secret": new_secret}},
                 },
                 "json",
             )

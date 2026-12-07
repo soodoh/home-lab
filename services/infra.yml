@@ -132,7 +132,7 @@ services:
     volumes:
       - /srv/home-lab-state/traefik-data:/data
       - ./data/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
-      - ./data/traefik/routes.yml:/etc/traefik/routes.yml:ro
+      - ./data/traefik/dynamic:/etc/traefik/dynamic:ro
     networks:
       traefik-egress:
         # Must match Home Assistant's trusted_proxies entry.
@@ -189,7 +189,7 @@ services:
     volumes:
       - /srv/home-lab-state/traefik-tailnet-data:/data
       - ./data/traefik-tailnet/traefik.yml:/etc/traefik/traefik.yml:ro
-      - ./data/traefik-tailnet/routes.yml:/etc/traefik/routes.yml:ro
+      - ./data/traefik-tailnet/dynamic:/etc/traefik/dynamic:ro
       - ./data/traefik-tailnet/omada.pem:/etc/traefik/omada.pem:ro
 
 secrets:

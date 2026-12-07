@@ -17,6 +17,9 @@ Use a clean checkout and run `mise install --locked` (using the tracked
 `mise.toml` and dual-platform `mise.lock`) to install the pinned `tofu`,
 `terragrunt`, `conftest`, `sops`, `age`, `jq`, `shellcheck`, and `km` binaries
 alongside Ansible, Docker Compose, Python and the pinned JavaScript tooling.
+On macOS, the upstream `km` binary loads Homebrew's `openssl@3` keg
+(`/opt/homebrew/opt/openssl@3`), which mise does not install with it; the
+workstation dotfiles declare that formula.
 Establish authenticated Tailscale access and separate
 plan/apply credentials from protected storage. A local mode-0600 gitignored
 `.env` based on [`.env.example`](../.env.example) is an option, but it holds
@@ -188,7 +191,9 @@ Initialize against the **remote S3 backend**, refresh against the provider,
 review the whole saved plan and apply only that plan with the separate apply
 identity. A new plan after apply must have zero proposed changes. Never target
 around a policy refusal or drop a tracked resource from state merely to avoid a
-destroy.
+destroy. The S3 backend does not take its region from the selected AWS profile;
+set `AWS_REGION=us-east-1` (the state buckets' region, as in `.env.example`) for
+ordinary and owner-only roots, or `init` fails with `Missing region value`.
 
 Terragrunt (`infrastructure/tofu/root.hcl`) drives OpenTofu with
 `-lockfile=readonly`, wires the S3 backend bucket, and decrypts SOPS
@@ -210,6 +215,13 @@ terragrunt plan --working-dir "$root" -- -input=false
 # After separate review and loading apply credentials:
 terragrunt apply --working-dir "$root" -- -input=false
 ```
+
+Until a pinned Authentik provider supports the running 2026.11 server, its
+`authentik_system_settings` read fails (`no value given for required property
+flows_refresh_others`). Plan and apply the `authentik` root with
+`-exclude=authentik_system_settings.managed` after `--`; the settings stay
+tracked but unenforced. Remove this note with the provider update, and review
+the first full plan.
 
 For Omada, the provider binds the reviewed `omada_domain.endpoint` from
 `domain.auto.tfvars.json` directly when managing resources with Terragrunt.
