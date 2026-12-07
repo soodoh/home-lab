@@ -33,12 +33,18 @@ class ProxmoxFirewallObservationTest(unittest.TestCase):
     def observe(self, options: dict, rules: list[dict]):
         with tempfile.TemporaryDirectory(prefix="proxmox-observe-test-") as raw:
             work = Path(raw)
-            (work / "options.json").write_text(json.dumps(options), encoding="utf-8")
+            cluster_fw = work / "cluster.fw"
+            cluster_fw.write_text(
+                "[OPTIONS]\n\n" + "".join(f"{key}: {value}\n" for key, value in options.items())
+                + "\n[RULES]\n\nIN ACCEPT -source 192.0.2.0/24 -p tcp -dport 1 -log nolog\n",
+                encoding="utf-8",
+            )
             (work / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
             pvesh = work / "pvesh"
             pvesh.write_text(
                 f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n"
-                f"print(Path({str(work)!r}, sys.argv[2].rsplit('/', 1)[-1] + '.json').read_text())\n",
+                f"assert sys.argv[1:3] == ['get', '/cluster/firewall/rules'], sys.argv\n"
+                f"print(Path({str(work)!r}, 'rules.json').read_text())\n",
                 encoding="utf-8",
             )
             pvesh.chmod(0o755)
@@ -46,7 +52,8 @@ class ProxmoxFirewallObservationTest(unittest.TestCase):
             play.write_text(yaml.safe_dump([{
                 "hosts": "localhost", "gather_facts": False,
                 "vars": {"ansible_python_interpreter": shutil.which("python3"), "home_lab_controller_root": str(ROOT),
-                         "proxmox_observe_pvesh_bin": str(pvesh)},
+                         "proxmox_observe_pvesh_bin": str(pvesh),
+                         "proxmox_observe_firewall_config": str(cluster_fw)},
                 "tasks": [{"ansible.builtin.include_role": {"name": "proxmox_observe", "tasks_from": "firewall"}}],
             }]), encoding="utf-8")
             return run_local_playbook(ROOT, work, play)
