@@ -771,6 +771,27 @@ After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
 supports private staging, not production activation.
 
+### CLIProxyAPI OpenRouter catalog
+
+The Ansible Compose preparation fetches OpenRouter's authenticated text catalog
+using `OPENROUTER_API_KEY` from `secrets/cli-proxy-api.sops.yaml`. It generates
+`openrouter/<vendor>/<model>` routes from the returned IDs (OpenRouter-native
+IDs such as `openrouter/free` retain their names) and excludes batch-only variants.
+Existing OAuth routes are unchanged; only explicit `openrouter/` routes use the
+shared OpenRouter key. Anyone with the gateway key can use the exposed paid
+models, so use an OpenRouter key with an appropriate spend limit and guardrails.
+
+Ansible keeps the config root-only and bind-mounted read-only. A failed or
+empty catalog aborts rendering before replacing the last good config. To
+refresh, run `site.yml --tags compose`, then deploy through Komodo. The model
+list's digest in `production.env` makes Compose recreate CLIProxyAPI when the
+catalog changes; an unchanged catalog does not trigger recreation. For changes
+to the config or keys alone, use the existing [locked recreation task](../ansible/roles/compose_native/tasks/recreate.yml)
+if Compose did not recreate CLIProxyAPI. Komodo-only deploys, including the
+morning schedule, reuse the last Ansible-rendered catalog. After deployment,
+check `/v1/models` with the gateway key and verify a prefixed model routes as
+intended. Prefer exact IDs in Pi and Claude Code to distinguish upstreams.
+
 ### Wolf startup and memory containment
 
 `services/gaming.yml` caps the Wolf streaming container at 4 GiB RAM with no

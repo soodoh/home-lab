@@ -7,7 +7,20 @@ remote-management:
   secret-key: {{ sops_authority_data.cli_proxy.MANAGEMENT_KEY | to_json }}
   disable-control-panel: false
 auth-dir: /root/.cli-proxy-api
+access:
+  api-keys:
+    - {{ sops_authority_data.cli_proxy.API_KEY | to_json }}
 api-keys:
-  - {{ sops_authority_data.cli_proxy.API_KEY | to_json }}
+  openai-compatibility:
+    - name: OpenRouter
+      base-url: https://openrouter.ai/api/v1
+      keys:
+        - api-key: {{ sops_authority_data.cli_proxy.OPENROUTER_API_KEY | to_json }}
+      # Namespace the aliases themselves; a provider prefix can also publish bare IDs.
+      models:
+{% for model in compose_native_openrouter_model_ids %}
+        - name: {{ model | to_json }}
+          alias: {{ (model if model.startswith('openrouter/') else 'openrouter/' ~ model) | to_json }}
+{% endfor %}
 debug: false
 logging-to-file: false
