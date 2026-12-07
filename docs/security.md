@@ -111,6 +111,32 @@ authenticated API uses its own revocable URL token at `/v1/calendar/<token>.ics`
 Treat that URL as a secret; do not require the fixed token on the feed route.
 Unknown and revoked feed URLs must not return task data.
 
+## CLIProxyAPI tailnet boundary
+
+Private Traefik terminates HTTPS for CLIProxyAPI at `llm.ts.diloreto.com`
+on tailnet TCP 443; the old Tailscale Serve port 8444 is closed. Traefik
+reaches `cli-proxy-api:8317` on the dedicated internal `cli-proxy-ingress`
+bridge; the existing host binding remains limited to 127.0.0.1:8317.
+The API key and separate full-privilege management key are age-encrypted in
+`secrets/cli-proxy-api.sops.yaml` and rendered only to a root-owned protected
+runtime config. The management UI has no account-only role: its key can read,
+replace or delete OAuth auth files and change settings. Treat UI settings edits
+as drift from Git and SOPS. OAuth refresh/session files in the bind mount are
+sensitive and intentionally enter the encrypted local/NFS/Proton backup chain.
+Never expose the OAuth callback port on any host network interface. The public `gost.diloreto.com` WebSocket proxy has no destination whitelist and
+relays all traffic reachable from the Docker host's `egress` network once
+authenticated. Authentik
+gates the proxy handshake with the existing service-account app password; the
+API and management keys remain separate service credentials. The proxy
+credential permits attempts to reach any destination reachable from the Docker
+host's `egress` network, including public Internet destinations and private
+routes such as Omada, Proxmox, Z-Wave and Uchiyomi X. Omada and Proxmox use
+native logins; Z-Wave retains its Authentik group binding, and Uchiyomi X
+admits only the exact user from encrypted inventory through its own OIDC client.
+The relay handshake does not authenticate a backend. Tailscale evaluates
+relay egress as the Docker-host node, not the work Mac. GOST cannot filter paths inside HTTPS tunnels. Treat loss of the proxy credential as loss
+of this network boundary and revoke it as described below.
+
 ## Automatic Compose deployment credentials
 
 The scheduled Docker-host controller is privileged installed software, not a

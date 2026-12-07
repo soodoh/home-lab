@@ -130,6 +130,30 @@
       check_mode: false
       when: not ansible_check_mode
 
+    - name: Verify CLIProxyAPI management UI through strict tailnet TLS
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/curl
+          - --fail
+          - --silent
+          - --show-error
+          - --connect-timeout
+          - '10'
+          - --max-time
+          - '30'
+          - --output
+          - /dev/null
+          - --resolve
+          - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
+          - https://llm.ts.diloreto.com/management.html
+      changed_when: false
+      check_mode: false
+      retries: 12
+      delay: 5
+      register: cli_proxy_ui_health
+      until: cli_proxy_ui_health.rc == 0
+      when: not ansible_check_mode
+
 - name: Converge targeted Proxmox host configuration when selected via tags
   hosts: proxmox
   gather_facts: false

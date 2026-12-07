@@ -133,16 +133,19 @@ console.log("OpenFit credentials loaded");
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
+                    "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
             }
+            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
             age_key, recipient, sops_bin = make_age_key(work)
             prod_sops = work / "production.sops.yaml"
             oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
             environment_path = work / "production.env"
             playbook = [{
                 "name": "Exercise native credential rendering",
@@ -156,6 +159,7 @@ console.log("OpenFit credentials loaded");
                     "compose_native_credentials": credentials,
                     "sops_authority_production_file": str(prod_sops),
                     "sops_authority_authentik_file": str(oidc_sops),
+                    "sops_authority_cli_proxy_file": str(cli_sops),
                     "sops_authority_sops_binary": sops_bin,
                     "sops_authority_age_keyfile": str(age_key),
                     "compose_native_runtime_env_path": str(environment_path),
@@ -199,6 +203,9 @@ console.log("OpenFit credentials loaded");
             recyclarr = yaml.safe_load((work / "recyclarr-secrets.yml").read_text())
             self.assertEqual(recyclarr["SONARR_API_KEY"], production["SONARR_API_KEY"])
             self.assertEqual(recyclarr["RADARR_API_KEY"], production["RADARR_API_KEY"])
+            cli = yaml.safe_load((work / "cli-proxy-api-config.yaml").read_text())
+            self.assertEqual(cli["api-keys"], ['synthetic-"api"'])
+            self.assertEqual(cli["remote-management"]["secret-key"], "synthetic-$management")
             livesync_ini = configparser.ConfigParser(interpolation=None)
             livesync_ini.read(work / "livesync-credentials.ini")
             self.assertEqual(livesync_ini["admins"]["admin"], production["LIVESYNC_ADMIN_PASSWORD"])
@@ -214,8 +221,10 @@ console.log("OpenFit credentials loaded");
                 set(env_lines),
                 config_env_keys
                 | set(BINDINGS["sops_environment_keys"])
-                | {"VAULTWARDEN_SSO_CLIENT_ID"},
+                | {"VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "CLI_PROXY_API_KEY"},
             )
+            self.assertEqual(env_lines["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"], json.dumps("h" * 64))
+            self.assertEqual(env_lines["CLI_PROXY_API_KEY"], json.dumps(cli_proxy["API_KEY"]).replace("$", "$$"))
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
 
@@ -245,15 +254,18 @@ console.log("OpenFit credentials loaded");
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "47": {"client_secret": "s" * 64},
+                    "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
             }
+            cli_proxy = {"API_KEY": 'synthetic-"api"', "MANAGEMENT_KEY": "synthetic-$management"}
 
             prod_sops = encrypt_sops(work, sops_bin, recipient, "production", production, "yaml")
             oidc_sops = encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")
+            cli_sops = encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", cli_proxy, "yaml")
 
             creds_dir = work / "creds"
             creds_dir.mkdir(mode=0o700)
@@ -272,6 +284,7 @@ console.log("OpenFit credentials loaded");
                     "compose_native_credentials": credentials,
                     "sops_authority_production_file": str(prod_sops),
                     "sops_authority_authentik_file": str(oidc_sops),
+                    "sops_authority_cli_proxy_file": str(cli_sops),
                     "sops_authority_sops_binary": sops_bin,
                     "sops_authority_age_keyfile": str(age_key),
                     "compose_native_runtime_env_path": str(env_file),
@@ -287,6 +300,8 @@ console.log("OpenFit credentials loaded");
             self.assertEqual((creds_dir / "nextcloud-oidc-client-secret").read_text(), "n" * 64)
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
+            self.assertNotIn("h" * 64, result.stdout + result.stderr)
+            self.assertNotIn(cli_proxy["API_KEY"], result.stdout + result.stderr)
 
             compose = subprocess.run(
                 ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
@@ -316,6 +331,7 @@ console.log("OpenFit credentials loaded");
                         "-e", f"ansible_python_interpreter={shutil.which('python3')}",
                         "-e", f"sops_authority_production_file={prod_sops}",
                         "-e", f"sops_authority_authentik_file={oidc_sops}",
+                        "-e", f"sops_authority_cli_proxy_file={cli_sops}",
                         "-e", f"sops_authority_sops_binary={sops_bin}",
                         "-e", f"sops_authority_age_keyfile={age_key}",
                     ],

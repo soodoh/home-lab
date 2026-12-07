@@ -19,6 +19,9 @@
       wolf_backup:
         path: "{{ sops_authority_wolf_backup_file }}"
         format: json
+      cli_proxy:
+        path: "{{ sops_authority_cli_proxy_file }}"
+        format: yaml
     sops_authority_existing: "{{ sops_authority_data | default({}) }}"
     sops_authority_requested: "{{ sops_authority_names | default([]) }}"
     sops_authority_missing: >-

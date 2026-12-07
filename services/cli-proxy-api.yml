@@ -1,0 +1,47 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  cli-proxy-api:
+    image: eceasy/cli-proxy-api:v8.1.17@sha256:e82783f73cfa5032d0b8f6c028117574b2d1c2ddca22b3f00aff41708d3e03ac
+    container_name: cli-proxy-api
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /CLIProxyAPI/static
+    mem_limit: 1g
+    pids_limit: 128
+    ports:
+      - 127.0.0.1:8317:8317
+    volumes:
+      - type: bind
+        source: /etc/docker-compose/credentials/cli-proxy-api-config.yaml
+        target: /CLIProxyAPI/config.yaml
+        read_only: true
+      - type: bind
+        source: /srv/home-lab-state/cli-proxy-api/auths
+        target: /root/.cli-proxy-api
+    networks:
+      egress: {}
+      cli-proxy-ingress: {}
+      hermes-llm:
+        # Distinct alias so Docker DNS resolves exclusively to this ICC-on bridge
+        # rather than the shared ICC-off egress bridge.
+        aliases:
+          - cli-proxy-api-internal
+
+networks:
+  cli-proxy-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.10.0/29"

@@ -10,6 +10,10 @@ http:
       rule: "Host(`comics.diloreto.com`)"
       entryPoints: [websecure]
       service: uchiyomi
+    hermes:
+      rule: "Host(`hermes.diloreto.com`)"
+      entryPoints: [websecure]
+      service: hermes
     ddns:
       rule: "Host(`ddns.diloreto.com`)"
       entryPoints: [websecure]
@@ -126,6 +130,10 @@ http:
       loadBalancer:
         servers:
           - url: http://gluetun-comics:3000
+    hermes:
+      loadBalancer:
+        servers:
+          - url: http://hermes:9119
     hass:
       loadBalancer:
         servers:

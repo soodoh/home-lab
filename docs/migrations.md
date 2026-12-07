@@ -67,4 +67,4 @@ application access or negative-path qualification.
 
 Private-route UDP/HTTP3 negatives remain unqualified. Test these against
 fresh live state before relying on those boundaries. System PAC on the work Mac
-is off; its reported Omada access is not a browser-path test.
+is off; its reported CLIProxyAPI/Omada access is not a browser-path test.
