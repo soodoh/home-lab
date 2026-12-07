@@ -2,4 +2,4 @@
 hass_oidc_secrets_path: /srv/home-lab-state/hass-data/secrets.yaml
 hass_oidc_owner: root
 hass_oidc_group: root
-hass_oidc_provider_key: "21"
+hass_oidc_provider_key: hass-oidc
