@@ -95,7 +95,7 @@ http:
     karaoke:
       rule: "Host(`karaoke.diloreto.com`)"
       entryPoints: [websecure]
-      service: karaoke
+      service: authentik
     livesync-deny-admin:
       # Keep Fauxton and server/cluster admin endpoints off public ingress.
       rule: >-
@@ -166,10 +166,6 @@ http:
       loadBalancer:
         servers:
           - url: http://mindwtr-cloud:8787
-    karaoke:
-      loadBalancer:
-        servers:
-          - url: http://karaoke-eternal:8080
     livesync:
       loadBalancer:
         responseForwarding:
