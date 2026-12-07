@@ -11,8 +11,8 @@ The reviewed application configuration and encrypted credential authorities
 chosen for one deployment.
 
 **Credential authority**:
-One named encrypted secret source (production, Authentik OIDC, download
-clients, or CLI proxy) decrypted on demand into non-cacheable play facts.
+One named encrypted secret source (for example, production, Authentik OIDC,
+or download clients) decrypted on demand into non-cacheable play facts.
 _Avoid_: secret file, vault, env blob
 
 **Credential manifest**:

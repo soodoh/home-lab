@@ -355,31 +355,6 @@ visible to the plan token and that the next full plan is a no-op. An unexpected
 create for an already-owned object is a refusal to investigate, not permission
 to recreate it or to broaden the token's grants.
 
-### Hermes authentication and Hermex iOS
-
-Hermes (`https://hermes.diloreto.com`) runs `nousresearch/hermes-agent` in
-supervised gateway + dashboard mode (`HERMES_DASHBOARD=1`, port `9119`) behind
-Traefik on the dedicated `hermes-ingress` bridge (`172.26.29.0/29`). It uses
-Authentik's self-hosted OIDC provider (`https://auth.diloreto.com/application/o/hermes/`)
-exclusively (`HERMES_DASHBOARD_OIDC_*`); basic auth and Nous Portal OAuth are
-unconfigured, and Hermes has no local user accounts or manual user creation.
-Access is gated solely by the Git-owned `Hermes Users` Authentik group.
-Because Hermes is single-operator, admitted users share one
-workspace under `/srv/home-lab-state/hermes-data`.
-
-`HERMES_DASHBOARD_OIDC_CLIENT_SECRET` (from Authentik SOPS) and
-`CLI_PROXY_API_KEY` (from `secrets/cli-proxy-api.sops.yaml`, mapped to
-`OPENAI_API_KEY` alongside `OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1`
-over the internal `hermes-llm` bridge) are rendered into `/etc/docker-compose/production.env`
-by `compose_native`. Ensure `dashboard.trusted_proxies` in
-`/srv/home-lab-state/hermes-data/config.yaml` includes `172.26.29.0/29` for
-`Secure` OAuth cookies when initializing a fresh workspace.
-
-To connect Hermex 2.0+ on iOS, enter `https://hermes.diloreto.com` as the server
-URL and complete **Sign In with Browser** through Authentik; Hermex completes
-native PKCE via Hermes's `/auth/native/*` broker and rotates sessions with
-Authentik refresh tokens (`offline_access`).
-
 ### Obsidian Self-hosted LiveSync
 
 LiveSync (`https://livesync.diloreto.com`) runs official Apache CouchDB 3.x

@@ -140,7 +140,6 @@ services:
       auth-ingress: {}
       bookorbit-ingress: {}
       comics-ingress: {}
-      hermes-ingress: {}
       livesync-ingress: {}
       media-public-ingress: {}
       mindwtr-ingress: {}
@@ -174,7 +173,6 @@ services:
       - traefik-tailnet-egress
       - auth-ingress
       - arr-ingress
-      - cli-proxy-ingress
       - comics-ingress
       - jellyfin-api-ingress
       - komodo-ingress

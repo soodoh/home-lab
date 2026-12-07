@@ -189,9 +189,6 @@ These are not included as additional passwords/API keys in the count:
   `MYSQL_ROOT_PASSWORD_FILE`. Ansible now provisions their unchanged SOPS values
   too. This does not change initialized database role passwords: database
   credential rotation remains a separately approved application operation.
-- [`cli-proxy-api.yml`](../services/cli-proxy-api.yml) already mounts its protected
-  rendered YAML configuration. Its API/management keys are not Compose env vars;
-  OAuth refresh/session files remain sensitive application state.
 - [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
   CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,
   group `5984`, mode `0440`) directly under `/opt/couchdb/etc/local.d/` with no
