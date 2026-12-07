@@ -165,6 +165,81 @@ console.log("OpenFit credentials loaded");
         self.assertEqual(with_secret.returncode, 0, with_secret.stdout + with_secret.stderr)
         self.assertEqual(with_secret.stdout.strip(), "OpenFit credentials loaded")
 
+    def test_publish_recreates_only_consumers_of_changed_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="credential-publish-test-") as directory:
+            work = Path(directory)
+            uid, gid = str(os.getuid()), str(os.getgid())
+            credentials = copy.deepcopy(BINDINGS)
+            for item in credentials["files"]:
+                item.update(path=str(work / Path(item["path"]).name), owner=uid, group=gid)
+            production = _synthetic_production()
+            oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
+                name: {"client_secret": name[0] * 64}
+                for name in ("47", "hermes", "nextcloud", "openfit", "uchiyomi", "uchiyomi-x")
+            }}
+            catalog = self._openrouter_catalog()
+            age_key, recipient, sops_bin = make_age_key(work)
+            recorded = work / "recreated.jsonl"
+            fake_lock = work / "with-host-lock"
+            fake_lock.write_text(
+                f"#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n"
+                f"Path({str(recorded)!r}).open('a').write(json.dumps(sys.argv[sys.argv.index('--force-recreate') + 4:]) + '\\n')\n",
+                encoding="utf-8",
+            )
+            fake_lock.chmod(0o755)
+            variables = {
+                "ansible_become": False,
+                "ansible_python_interpreter": shutil.which("python3"),
+                "home_lab_controller_root": str(ROOT),
+                "compose_native_credentials_dir": str(work),
+                "compose_native_credentials": credentials,
+                "compose_native_openrouter_catalog_url": catalog.url,
+                "sops_authority_production_file": str(work / "production.sops.yaml"),
+                "sops_authority_authentik_file": str(encrypt_sops(work, sops_bin, recipient, "client-secrets", oidc_secrets, "json")),
+                "sops_authority_cli_proxy_file": str(encrypt_sops(work, sops_bin, recipient, "cli-proxy-api", CLI_PROXY, "yaml")),
+                "sops_authority_sops_binary": sops_bin,
+                "sops_authority_age_keyfile": str(age_key),
+                "compose_native_runtime_env_path": str(work / "production.env"),
+                "compose_native_runtime_env_owner": uid,
+                "compose_native_runtime_env_group": gid,
+                "host_primitives_lock_command": str(fake_lock),
+                "compose_native_observed_cli": ["docker", "compose"],
+                "mutation_admission_admitted": True,
+            }
+
+            def publish(values: dict[str, str], *, status: int = 0, **extra) -> list[list[str]]:
+                encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
+                recorded.unlink(missing_ok=True)
+                result = _run_play(work, [{
+                    "hosts": "localhost", "gather_facts": False, "vars": {**variables, **extra},
+                    "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "publish"}}],
+                }])
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                if not recorded.exists():
+                    return []
+                return [json.loads(line) for line in recorded.read_text().splitlines()]
+
+            publish(production)
+            self.assertEqual(publish(production), [], "an unchanged publication recreates nothing")
+
+            rotated = {**production, "SONARR_API_KEY": "rotated-sonarr-key"}
+            # The raw key file and the recyclarr secrets template both carry it.
+            self.assertEqual(publish(rotated), [["recyclarr", "sonarr", "unpackerr"]])
+
+            db_rotated = {**rotated, "AUTHENTIK_DB_PASSWORD": "rotated-authentik-db-password"}
+            self.assertEqual(publish(db_rotated, status=2), [])
+            self.assertEqual((work / "authentik-db-password").read_bytes(), production["AUTHENTIK_DB_PASSWORD"].encode())
+            self.assertEqual(
+                publish(db_rotated, compose_native_credential_rotation_owner="db_passwords"),
+                [["authentik-server", "authentik-worker", "postgres"]],
+            )
+            self.assertEqual(
+                publish(db_rotated, compose_native_credential_rotation_owner="db_passwords",
+                        compose_native_refresh_credential_keys=["NEXTCLOUD_DB_PASSWORD"]),
+                [["nextcloud", "nextcloud-db"]],
+                "a live database change refreshes its consumers even when files are unchanged",
+            )
+
     def test_credential_rendering_and_openfit_delivery(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native-credential-test-") as directory:
             work = Path(directory)

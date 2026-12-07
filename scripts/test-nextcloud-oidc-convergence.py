@@ -246,7 +246,7 @@ class NextcloudOidcConvergenceTests(unittest.TestCase):
         self.host_secret.write_text(rotated_secret)
         stale = self._run_role()
         self.assertNotEqual(stale.returncode, 0)
-        self.assertIn("recreate the Nextcloud", stale.stdout + stale.stderr)
+        self.assertIn("does not match", stale.stdout + stale.stderr)
 
         # 4. After container recreation updates mounted secret, role detects drift and rotates secret
         self.container_secret.write_text(rotated_secret)

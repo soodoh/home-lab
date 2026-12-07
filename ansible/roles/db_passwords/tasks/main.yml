@@ -1,7 +1,7 @@
 ---
 # Converge live PostgreSQL and MariaDB passwords against secrets/production.sops.yaml,
-# then re-render Compose credential files and recreate only affected DB/app services
-# under the shared host lock.
+# then publish Compose credentials as their rotation owner: the manifest's consumers
+# of changed passwords are recreated under the shared host lock.
 - name: Require mutation admission before rotating database passwords
   ansible.builtin.include_role:
     name: mutation_admission
@@ -14,9 +14,9 @@
   vars:
     sops_authority_names: [production]
 
-- name: Initialize database-password recreate list
+- name: Initialize the changed database-password keys
   ansible.builtin.set_fact:
-    db_passwords_recreate_services: []
+    db_passwords_changed_keys: []
     cacheable: false
 
 - name: Require non-empty single-line desired database passwords in SOPS
@@ -47,22 +47,13 @@
 - name: Report database password convergence plan
   ansible.builtin.debug:
     msg:
-      services_requiring_recreate: "{{ db_passwords_recreate_services | unique }}"
-  changed_when: ansible_check_mode and (db_passwords_recreate_services | length > 0)
+      changed_password_keys: "{{ db_passwords_changed_keys | unique }}"
+  changed_when: ansible_check_mode and (db_passwords_changed_keys | length > 0)
 
-- name: Re-render Compose credential files and recreate affected database/app containers
-  when:
-    - not ansible_check_mode
-    - db_passwords_recreate_services | length > 0
-  block:
-    - name: Render updated Compose credential files from SOPS
-      ansible.builtin.include_role:
-        name: compose_native
-        tasks_from: credentials
-
-    - name: Recreate affected database and application containers under host.lock
-      ansible.builtin.include_role:
-        name: compose_native
-        tasks_from: recreate
-      vars:
-        compose_native_recreate_services: "{{ db_passwords_recreate_services | unique }}"
+- name: Publish credential files and recreate consumers of changed database passwords
+  ansible.builtin.include_role:
+    name: compose_native
+    tasks_from: publish
+  vars:
+    compose_native_credential_rotation_owner: db_passwords
+    compose_native_refresh_credential_keys: "{{ db_passwords_changed_keys | unique }}"

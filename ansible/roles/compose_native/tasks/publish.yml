@@ -1,0 +1,40 @@
+---
+# Managed publication of Compose credentials: render every manifest file, then
+# recreate exactly the Compose services that consume a file that changed.
+#
+# Inputs:
+#   compose_native_credential_rotation_owner  allows files marked rotated_by
+#                                             that owner to change (db_passwords)
+#   compose_native_refresh_credential_keys     also recreate consumers of these
+#                                             SOPS keys even if their files are
+#                                             unchanged (a live database password
+#                                             changed under running consumers)
+- name: Render Compose credential files from the credential manifest
+  ansible.builtin.include_tasks: credentials.yml
+
+- name: Select consumers of changed or refreshed credential files
+  ansible.builtin.set_fact:
+    compose_native_publish_consumers: >-
+      {{
+        (compose_native_changed_credential_consumers
+         + (compose_native_credentials.files
+            | selectattr('key', 'defined')
+            | selectattr('key', 'in', compose_native_refresh_credential_keys | default([]))
+            | map(attribute='consumers') | flatten))
+        | unique | sort
+      }}
+    cacheable: false
+
+- name: Report consumers of changed credential files
+  ansible.builtin.debug:
+    msg:
+      credential_consumers_to_recreate: "{{ compose_native_publish_consumers }}"
+  changed_when: ansible_check_mode and (compose_native_publish_consumers | length > 0)
+
+- name: Recreate consumers of changed credential files under the host lock
+  ansible.builtin.include_tasks: recreate.yml
+  vars:
+    compose_native_recreate_services: "{{ compose_native_publish_consumers }}"
+  when:
+    - not ansible_check_mode
+    - compose_native_publish_consumers | length > 0

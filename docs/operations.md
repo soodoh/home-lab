@@ -616,8 +616,10 @@ and reloads Mosquitto via `SIGHUP`.
 PostgreSQL (`authentik-postgres`, `bookorbit-db`) and MariaDB (`nextcloud-db`)
 ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
 its DB password into `config.php` at bootstrap. After rotating a database
-password in `secrets/production.sops.yaml`, run the approval-gated playbook
-(never routine `site.yml` alone):
+password in `secrets/production.sops.yaml`, run the approval-gated playbook.
+`site.yml` refuses to change those credential files; the rotation playbook
+updates the database first and then recreates the manifest's consumers of the
+changed passwords:
 
 ```sh
 ansible-playbook ansible/playbooks/rotate-db-passwords.yml --check
@@ -792,9 +794,9 @@ Ansible keeps the config root-only and bind-mounted read-only. A failed or
 empty catalog aborts rendering before replacing the last good config. To
 refresh, run `site.yml --tags compose`, then deploy through Komodo. The model
 list's digest in `production.env` makes Compose recreate CLIProxyAPI when the
-catalog changes; an unchanged catalog does not trigger recreation. For changes
-to the config or keys alone, use the existing [locked recreation task](../ansible/roles/compose_native/tasks/recreate.yml)
-if Compose did not recreate CLIProxyAPI. Komodo-only deploys, including the
+catalog changes; an unchanged catalog does not trigger recreation. Config or
+key changes alone change the rendered credential file, so `site.yml --tags compose`
+recreates CLIProxyAPI as that file's consumer. Komodo-only deploys, including the
 morning schedule, reuse the last Ansible-rendered catalog. After deployment,
 check `/v1/models` with the gateway key and verify a prefixed model routes as
 intended. Prefer exact IDs in Pi and Claude Code to distinguish upstreams.

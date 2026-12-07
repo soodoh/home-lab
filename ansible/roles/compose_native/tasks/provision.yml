@@ -18,8 +18,8 @@
     - /etc/docker-compose
     - "{{ compose_native_credentials_dir }}"
 
-- name: Provision native credential files and minimal interpolation inputs
-  ansible.builtin.include_tasks: credentials.yml
+- name: Publish credential files and recreate consumers of changed files
+  ansible.builtin.include_tasks: publish.yml
 
 - name: Admit and provision managed application directories and certificate stores
   ansible.builtin.include_tasks: runtime-paths.yml

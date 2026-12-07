@@ -182,6 +182,51 @@ deny contains sprintf("credentials: declared credential file %s is not reference
 	not (path in compose_referenced_credential_paths)
 }
 
+# Each manifest entry names exactly the Compose services that mount its file, so
+# credential publication recreates the right consumers when the file changes.
+compose_service_secret_source(ref) := ref if {
+	is_string(ref)
+} else := ref.source if {
+	is_object(ref)
+	is_string(ref.source)
+} else := ""
+
+credential_consumers_by_path[file] contains name if {
+	some path in included_compose_paths
+	path in object.keys(files)
+	secrets := object.get(files[path], "secrets", {})
+	some name, svc in object.get(files[path], "services", {})
+	some ref in object.get(svc, "secrets", [])
+	secret := object.get(secrets, compose_service_secret_source(ref), {})
+	file := object.get(secret, "file", "")
+	startswith(file, "/etc/docker-compose/credentials/")
+}
+
+credential_consumers_by_path[file] contains name if {
+	some path in included_compose_paths
+	path in object.keys(files)
+	some name, svc in object.get(files[path], "services", {})
+	some vol in object.get(svc, "volumes", [])
+	file := compose_volume_source(vol)
+	startswith(file, "/etc/docker-compose/credentials/")
+}
+
+deny contains sprintf("credentials: consumers of %s must be %v, not %v", [entry.path, sort(mounted), sort(declared)]) if {
+	"docker-compose.yml" in object.keys(files)
+	credentials_path in object.keys(files)
+	some entry in object.get(files[credentials_path], "files", [])
+	mounted := object.get(credential_consumers_by_path, entry.path, set())
+	declared := {c | some c in object.get(entry, "consumers", [])}
+	mounted != declared
+}
+
+deny contains sprintf("credentials: %s may only be rotated by db_passwords", [entry.path]) if {
+	credentials_path in object.keys(files)
+	some entry in object.get(files[credentials_path], "files", [])
+	rotated_by := object.get(entry, "rotated_by", "db_passwords")
+	rotated_by != "db_passwords"
+}
+
 # Container runtime hardening contracts across all Compose services (including standalone Komodo).
 no_new_privileges_exempt_services := {"wolf"}
 

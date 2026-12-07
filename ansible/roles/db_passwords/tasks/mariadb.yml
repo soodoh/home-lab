@@ -204,8 +204,10 @@
     - not ansible_check_mode
   no_log: true
 
-- name: Record affected MariaDB services for Compose recreation
+- name: Record the changed MariaDB password keys
   ansible.builtin.set_fact:
-    db_passwords_recreate_services: "{{ db_passwords_recreate_services + db_passwords_mariadb_target.recreate_services }}"
+    db_passwords_changed_keys: >-
+      {{ db_passwords_changed_keys + [db_passwords_mariadb_target.app_sops_key,
+         db_passwords_mariadb_target.root_sops_key] }}
     cacheable: false
   when: db_passwords_mariadb_app_probe.rc != 0 or db_passwords_nextcloud_cfg_probe.rc != 0 or db_passwords_mariadb_root_probe.rc != 0

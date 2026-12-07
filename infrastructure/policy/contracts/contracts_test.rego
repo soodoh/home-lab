@@ -167,6 +167,7 @@ test_credentials_bidirectional_compose_manifest_invariant if {
 		"path": "services/sample.yml",
 		"contents": {
 			"services": {"app": object.union(hardened_app_base, {
+				"secrets": ["s1"],
 				"volumes": [{"type": "bind", "source": "/etc/docker-compose/credentials/bind-cfg", "target": "/cfg"}],
 			})},
 			"secrets": {"s1": {"file": "/etc/docker-compose/credentials/secret-a"}},
@@ -175,8 +176,8 @@ test_credentials_bidirectional_compose_manifest_invariant if {
 	matching_creds := {
 		"path": "services/credentials.json",
 		"contents": {"files": [
-			{"path": "/etc/docker-compose/credentials/secret-a", "key": "SECRET_A", "owner": "0", "mode": "0400"},
-			{"path": "/etc/docker-compose/credentials/bind-cfg", "template": "services/data/cfg.j2", "owner": "0", "mode": "0400"},
+			{"path": "/etc/docker-compose/credentials/secret-a", "key": "SECRET_A", "owner": "0", "mode": "0400", "consumers": ["app"]},
+			{"path": "/etc/docker-compose/credentials/bind-cfg", "template": "services/data/cfg.j2", "owner": "0", "mode": "0400", "consumers": ["app"]},
 		]},
 	}
 	count(main.deny) == 0 with input as [compose_root, sample, matching_creds]
@@ -222,3 +223,46 @@ test_compose_hardening_invariants if {
 	count(main.deny) == 0 with input as [compose_root, exempt_wolf]
 }
 
+
+test_credential_consumers_must_match_compose_mounts if {
+	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
+	sample := {"path": "services/sample.yml", "contents": {
+		"secrets": {"app_token": {"file": "/etc/docker-compose/credentials/app-token"}},
+		"services": {
+			"app": object.union(hardened_app_base, {"secrets": ["app_token"]}),
+			"worker": object.union(hardened_app_base, {
+				"secrets": [{"source": "app_token", "target": "token"}],
+				"volumes": ["/etc/docker-compose/credentials/worker.env:/run/worker.env:ro"],
+			}),
+		},
+	}}
+	token := {"path": "/etc/docker-compose/credentials/app-token", "key": "A", "owner": "0", "mode": "0400"}
+	env := {"path": "/etc/docker-compose/credentials/worker.env", "key": "B", "owner": "0", "mode": "0400"}
+
+	good := {"path": "services/credentials.json", "contents": {"files": [
+		object.union(token, {"consumers": ["app", "worker"]}),
+		object.union(env, {"consumers": ["worker"]}),
+	]}}
+	count({m | some m in main.deny; startswith(m, "credentials:")}) == 0 with input as [compose_root, sample, good]
+
+	missing := {"path": "services/credentials.json", "contents": {"files": [
+		object.union(token, {"consumers": ["app"]}),
+		object.union(env, {"consumers": ["worker"]}),
+	]}}
+	"credentials: consumers of /etc/docker-compose/credentials/app-token must be [\"app\", \"worker\"], not [\"app\"]" in main.deny with input as [compose_root, sample, missing]
+
+	absent := {"path": "services/credentials.json", "contents": {"files": [
+		token,
+		object.union(env, {"consumers": ["worker"]}),
+	]}}
+	some m in main.deny with input as [compose_root, sample, absent]
+	startswith(m, "credentials: consumers of /etc/docker-compose/credentials/app-token")
+}
+
+test_credential_rotation_owner_is_db_passwords if {
+	bad := {"path": "services/credentials.json", "contents": {"files": [{
+		"path": "/etc/docker-compose/credentials/db", "key": "DB", "owner": "0", "mode": "0400",
+		"consumers": ["db"], "rotated_by": "someone",
+	}]}}
+	"credentials: /etc/docker-compose/credentials/db may only be rotated by db_passwords" in main.deny with input as [bad]
+}

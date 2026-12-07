@@ -53,8 +53,8 @@
       - nextcloud_oidc_container_secret_sha256.stdout | trim == nextcloud_oidc_host_secret_stat.stat.checksum
     fail_msg: >-
       {{ nextcloud_oidc_container_secret_file }} inside {{ nextcloud_oidc_container }}
-      does not match {{ nextcloud_oidc_host_secret_file }}; recreate the Nextcloud
-      container so the Compose secret bind mount reflects the latest credential file.
+      does not match {{ nextcloud_oidc_host_secret_file }}; run site.yml --tags compose,
+      which recreates the consumers of changed credential files.
 
 - name: Inspect installed Nextcloud apps
   ansible.builtin.command:

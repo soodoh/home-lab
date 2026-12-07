@@ -246,12 +246,15 @@ These are not included as additional passwords/API keys in the count:
 4. **Recreate on changed secret-file contents.** Ansible's atomic file replacement
    can leave an existing bind mount pointing at the old inode. An unchanged file
    path is not a changed Compose environment, so do not rely on `recreate: auto`
-   to propagate a new value. Register protected file changes and explicitly
-   recreate consumers through native Compose convergence without exposing secret
-   digests. The deployment interface observes live managed bind-mount
-   inode/metadata changes and recreates only their declared consumers. Native
-   rsync preserves unchanged source mounts, including directory mounts; native
-   Compose handles image/model/environment changes with `recreate: auto`.
+   to propagate a new value. Each `services/credentials.json` entry lists its
+   `consumers` (the Compose services that mount it; the policy contracts keep that
+   list equal to the actual mounts). Credential publication
+   ([`publish.yml`](../ansible/roles/compose_native/tasks/publish.yml)) registers
+   which files changed and recreates exactly their consumers under the host lock,
+   without exposing secret digests. Entries marked `rotated_by: db_passwords`
+   refuse to change outside `rotate-db-passwords.yml`, so a new database
+   password never reaches a container before the database accepts it. Komodo's
+   Compose `up` handles image/model/environment changes with `recreate: auto`.
    Approval must cover affected consumers and any native dependency recreation,
    not an unconditional project-wide restart.
 5. **Resolve recovery before removing dotenv copies.** The Borgmatic

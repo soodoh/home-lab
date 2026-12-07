@@ -69,8 +69,8 @@
     - not ansible_check_mode
   no_log: true
 
-- name: Record affected PostgreSQL services for Compose recreation ({{ db_passwords_pg_target.name }})
+- name: Record the changed PostgreSQL password key ({{ db_passwords_pg_target.name }})
   ansible.builtin.set_fact:
-    db_passwords_recreate_services: "{{ db_passwords_recreate_services + db_passwords_pg_target.recreate_services }}"
+    db_passwords_changed_keys: "{{ db_passwords_changed_keys + [db_passwords_pg_target.sops_key] }}"
     cacheable: false
   when: db_passwords_pg_probe.rc != 0
