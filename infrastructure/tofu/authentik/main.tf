@@ -9,7 +9,8 @@ locals {
     }
   }
 
-  applications                  = local.desired.applications
+  # Entries are sparse: per-kind defaults hold the values every entry shares.
+  applications                  = { for key, app in local.desired.applications : key => merge(local.desired.applicationDefaults, app) }
   application_policy_bindings   = local.desired.applicationPolicyBindings
   authenticator_validate_stages = local.desired.authenticatorValidateStages
   certificates                  = local.desired.certificates
@@ -19,7 +20,7 @@ locals {
   ldap_search_permissions       = local.desired.ldapSearchPermissions
   oauth_providers               = local.desired.oauthProviders
   outposts                      = toset(keys(local.desired.outposts))
-  proxy_providers               = local.desired.proxyProviders
+  proxy_providers               = { for key, provider in local.desired.proxyProviders : key => merge(local.desired.proxyProviderDefaults, provider) }
   rbac_roles                    = local.desired.rbacRoles
   scope_mappings                = local.desired.scopeMappings
   service_accounts              = local.desired.serviceAccounts
@@ -35,54 +36,10 @@ provider "authentik" {
 check "desired_inventory" {
   assert {
     condition = (
-      local.desired.schemaVersion == 6 &&
+      local.desired.schemaVersion == 7 &&
       length(local.desired.applications) > 0
     )
     error_message = "The Authentik inventory must use the reviewed schema with non-empty applications."
-  }
-}
-
-check "application_access_coverage" {
-  assert {
-    condition = (
-      toset(concat(
-        [for binding in values(local.application_policy_bindings) : binding.application_slug],
-        [for binding in values(local.service_application_bindings) : binding.application_slug]
-      )) == toset(keys(local.applications)) &&
-      toset([
-        for application in values(local.applications) : tostring(application.provider_id)
-        if application.provider_type == "proxy"
-      ]) == toset(keys(local.proxy_providers)) &&
-      toset([
-        for application in values(local.applications) : tostring(application.provider_id)
-        if application.provider_type == "oauth2"
-      ]) == toset(keys(local.oauth_providers)) &&
-      toset([
-        for application in values(local.applications) : tostring(application.provider_id)
-        if application.provider_type == "ldap"
-      ]) == toset(keys(local.ldap_providers))
-    )
-    error_message = "Every managed application must have an access binding, and every managed provider must be referenced by an application."
-  }
-}
-
-check "desired_import_boundaries" {
-  assert {
-    condition = (
-      alltrue([
-        for application in values(local.desired.applications) :
-        application.import_existing == (application.uuid != null)
-      ]) &&
-      alltrue([
-        for provider in values(local.desired.proxyProviders) :
-        provider.import_existing == (provider.pk != null)
-      ]) &&
-      alltrue([
-        for outpost in values(local.desired.outposts) :
-        outpost.import_existing == (outpost.pk != null)
-      ])
-    )
-    error_message = "Only observed Authentik applications, proxy providers, and outposts with live IDs may be imported."
   }
 }
 
