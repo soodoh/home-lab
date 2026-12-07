@@ -266,3 +266,79 @@ test_credential_rotation_owner_is_db_passwords if {
 	}]}}
 	"credentials: /etc/docker-compose/credentials/db may only be rotated by db_passwords" in main.deny with input as [bad]
 }
+
+ingress_bundle(app_networks, routers, provider) := [
+	{"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}},
+	{"path": "services/sample.yml", "contents": {
+		"services": {
+			"traefik": {"networks": ["app-ingress", "auth-ingress", "edge"]},
+			"traefik-tailnet": {"networks": ["auth-ingress"]},
+			"authentik-server": {"networks": ["auth-ingress", "admin-ingress"]},
+			"app": {"container_name": "app-container", "networks": app_networks},
+		},
+		"networks": {
+			"app-ingress": {"internal": true, "ipam": {"config": [{"subnet": "172.26.40.0/29"}]}},
+			"admin-ingress": {"internal": true, "ipam": {"config": [{"subnet": "172.26.41.0/29"}]}},
+			"auth-ingress": {"internal": true, "ipam": {"config": [{"subnet": "172.26.42.0/29"}]}},
+			"edge": {"ipam": {"config": [{"subnet": "172.31.0.0/16"}]}},
+		},
+	}},
+	{"path": "services/data/traefik/routes.yml", "contents": {"http": {
+		"routers": routers,
+		"middlewares": {"app-auth": {"forwardAuth": {"address": "http://authentik-server:9000/outpost.goauthentik.io/auth/traefik"}}},
+		"services": {
+			"authentik": {"loadBalancer": {"servers": [{"url": "http://authentik-server:9000"}]}},
+			"app": {"loadBalancer": {"servers": [{"url": "http://app-container:8080"}]}},
+			"lan": {"loadBalancer": {"servers": [{"url": "https://192.168.0.10:8006"}]}},
+		},
+	}}},
+	{"path": "services/data/traefik-tailnet/routes.yml", "contents": {"http": {"routers": {}, "services": {}}}},
+	{"path": "infrastructure/tofu/authentik/desired.json", "contents": {"proxyProviders": {"app": provider}}},
+]
+
+ingress_denials(bundle) := {m | some m in main.deny with input as bundle; startswith(m, "ingress:")}
+
+proxy_provider := {"mode": "proxy", "external_host": "https://app.example.test", "internal_host": "http://app:8080"}
+
+gated_proxy_routers := {"app": {"rule": "Host(`app.example.test`)", "service": "authentik"}}
+
+test_ingress_accepts_reachable_backends_and_gated_proxy_provider if {
+	count(ingress_denials(ingress_bundle(["app-ingress", "admin-ingress"], gated_proxy_routers, proxy_provider))) == 0
+}
+
+test_ingress_refuses_route_backend_without_shared_network if {
+	denials := ingress_denials(ingress_bundle(["admin-ingress"], gated_proxy_routers, proxy_provider))
+	denials == {"ingress: traefik cannot reach app-container for route service app"}
+}
+
+test_ingress_refuses_unreachable_proxy_provider_backend if {
+	denials := ingress_denials(ingress_bundle(["app-ingress"], gated_proxy_routers, proxy_provider))
+	denials == {"ingress: authentik-server cannot reach app for proxy provider app"}
+}
+
+test_ingress_refuses_ungated_proxy_provider_route if {
+	ungated := {"app": {"rule": "Host(`app.example.test`)", "service": "app"}}
+	denials := ingress_denials(ingress_bundle(["app-ingress", "admin-ingress"], ungated, proxy_provider))
+	denials == {"ingress: Authentik proxy provider app has no gated catch-all route for app.example.test"}
+}
+
+test_ingress_forward_auth_provider_requires_authentik_middleware if {
+	provider := object.union(proxy_provider, {"mode": "forward_single"})
+	path_route := {"rule": "Host(`app.example.test`) && PathPrefix(`/api/`)", "service": "app"}
+	gated := {"app": {"rule": "Host(`app.example.test`)", "service": "app", "middlewares": ["app-auth"]}, "app-api": path_route}
+	count(ingress_denials(ingress_bundle(["app-ingress"], gated, provider))) == 0
+
+	ungated := {"app": {"rule": "Host(`app.example.test`)", "service": "app"}, "app-api": path_route}
+	denials := ingress_denials(ingress_bundle(["app-ingress"], ungated, provider))
+	denials == {"ingress: Authentik forward_single provider app has no gated catch-all route for app.example.test"}
+}
+
+test_ingress_refuses_overlapping_subnets if {
+	bundle := ingress_bundle(["app-ingress", "admin-ingress"], gated_proxy_routers, proxy_provider)
+	overlapping := json.patch(bundle, [{
+		"op": "replace",
+		"path": "/1/contents/networks/admin-ingress/ipam/config/0/subnet",
+		"value": "172.26.40.0/28",
+	}])
+	"ingress: subnet 172.26.40.0/28 of admin-ingress overlaps 172.26.40.0/29 of app-ingress" in ingress_denials(overlapping)
+}

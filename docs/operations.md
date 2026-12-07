@@ -33,7 +33,12 @@ infrastructure/policy/test-contracts.sh
 ```
 
 A dirty checkout, failed boundary check or unreviewed lockfile change is a
-refusal. Neither Ansible nor OpenTofu loads `.env` automatically. Provide
+refusal. The [ingress contracts](../infrastructure/policy/contracts/ingress.rego)
+join Compose networks, both Traefik route files and Authentik desired state:
+every route backend shares a network with its Traefik instance, every Authentik
+proxy or forward-auth provider's host has a gated catch-all route, proxy-mode
+backends are reachable from `authentik-server`, and Compose subnets do not
+overlap. Neither Ansible nor OpenTofu loads `.env` automatically. Provide
 `SOPS_AGE_KEY_FILE` from protected storage; validate Compose without printing
 resolved values:
 
