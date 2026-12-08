@@ -385,11 +385,13 @@ Access is gated solely by the Git-owned `Hermes Users` Authentik group.
 Because Hermes is single-operator, admitted users share one
 workspace under `/srv/home-lab-state/hermes-data`.
 
-`HERMES_DASHBOARD_OIDC_CLIENT_SECRET` (from Authentik SOPS) and
-`HERMES_CLI_PROXY_API_KEY` (Hermes's own key in `secrets/cli-proxy-api.sops.yaml`, mapped to
-`OPENAI_API_KEY` alongside `OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1`
-over the internal `hermes-llm` bridge) are rendered into `/etc/docker-compose/production.env`
-by `compose_native`. Ensure `dashboard.trusted_proxies` in
+The Authentik `hermes` client secret and `HERMES_CLI_PROXY_API_KEY` (Hermes's
+own key in `secrets/cli-proxy-api.sops.yaml`) are rendered as credential files.
+Hermes reads them only from its environment, so its Compose entrypoint exports
+them as `HERMES_DASHBOARD_OIDC_CLIENT_SECRET` and `OPENAI_API_KEY` (alongside
+`OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1` over the internal
+`hermes-llm` bridge) and then execs the image's entrypoint, which must stay PID 1.
+When a Hermes update changes the image's `ENTRYPOINT`, update that exec. Ensure `dashboard.trusted_proxies` in
 `/srv/home-lab-state/hermes-data/config.yaml` includes `172.26.29.0/29` for
 `Secure` OAuth cookies when initializing a fresh workspace.
 
@@ -410,8 +412,10 @@ Once Komodo has deployed Paperclip, the verify play checks the Authentik gate,
 the forwarder's board access, public egress and every fenced destination.
 
 Agents use the image's Claude Code through CLIProxyAPI on the Claude
-subscription, like the work `cc` launcher: Compose sets `ANTHROPIC_BASE_URL`
-and the dedicated key as `ANTHROPIC_AUTH_TOKEN`. That key also reaches
+subscription, like the work `cc` launcher: Compose sets `ANTHROPIC_BASE_URL`,
+and the start command exports the dedicated key's credential file as
+`ANTHROPIC_AUTH_TOKEN`. The verify play checks that both Hermes's and
+Paperclip's processes hold their own key and that CLIProxyAPI accepts it. That key also reaches
 OpenRouter, so managed settings limit Claude Code to the three subscription
 models below; see the [agent boundary](security.md#paperclip-agent-boundary).
 Git-owned
@@ -442,7 +446,7 @@ disabled because agents could alter them. The rest of
 `/srv/home-lab-state/paperclip`, including the local secrets key, is backed up
 as files. Paperclip accepts its database only as `DATABASE_URL`, so Compose
 builds it from the rotated password file; the final `exec` must follow the
-image's CMD. `db_passwords` rotates the password and recreates `paperclip`,
+image's CMD. `db_passwords` rotates the password and restarts `paperclip`,
 `paperclip-db` and `paperclip-gate`, which shares the server's namespaces. Generate `PAPERCLIP_DB_PASSWORD` as letters and digits only, since
 it is embedded unencoded in the URL:
 
@@ -704,7 +708,7 @@ ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
 its DB password into `config.php` at bootstrap. After rotating a database
 password in `secrets/production.sops.yaml`, run the approval-gated playbook.
 `site.yml` refuses to change those credential files; the rotation playbook
-updates the database first and then recreates the manifest's consumers of the
+updates the database first and then restarts the manifest's consumers of the
 changed passwords:
 
 ```sh
@@ -714,7 +718,7 @@ ansible-playbook ansible/playbooks/rotate-db-passwords.yml -e db_password_rotati
 
 It rotates out-of-sync in-database roles via local Unix-socket / mounted-root
 auth over stdin (and updates Nextcloud `config.php` atomically via PHP before
-verifying `occ status`), then re-renders Compose credential files and recreates
+verifying `occ status`), then re-renders Compose credential files and restarts
 only the affected database and application containers.
 
 ### VPN transport and torrent connectability
@@ -847,15 +851,24 @@ and the Borgmatic systemd units define recurring capture, pruning, integrity
 checks, and offsite mirroring. Komodo (`komodo/resources.toml`) owns Compose
 stack convergence from `main`; use `site.yml` (or `--tags compose`) to render
 SOPS credentials, provision runtime paths, and prune retired credential files
-before triggering a Komodo deploy. If a Compose change adds or changes SOPS
-bindings, render from the same revision before Komodo can deploy that revision:
+before triggering a Komodo deploy. When a change adds or changes SOPS bindings,
+runtime paths or `production.env` variables, merge it, render from `main`, then
+deploy:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check
 ansible-playbook ansible/playbooks/site.yml --tags compose -e mutation_confirmed=true
 ```
 
-After pushing reviewed changes to `main`, trigger a Compose deploy through the
+Rendering ahead of the deployed revision is safe: Ansible reads the deployed
+Compose files as plain YAML, restarts credential consumers with `docker restart`
+and keeps retired credential files until no deployed container mounts them, so
+it never runs Compose with values from another revision. Komodo is the only
+Compose caller with `production.env`, and it deploys `main`, whose variables
+match the rendered file. Do not redeploy an older revision afterwards: variables
+it still names may no longer be rendered.
+
+After merging reviewed changes to `main`, trigger a Compose deploy through the
 Komodo Web UI (`https://komodo.ts.diloreto.com`), let the scheduled
 `morning-compose-deploy` procedure converge daily at 06:00 Pacific, or use the
 pinned `km` CLI (`km deploy stack home-lab`, authenticated via
@@ -882,7 +895,7 @@ refresh, run `site.yml --tags compose`, then deploy through Komodo. The model
 list's digest in `production.env` makes Compose recreate CLIProxyAPI when the
 catalog changes; an unchanged catalog does not trigger recreation. Config or
 key changes alone change the rendered credential file, so `site.yml --tags compose`
-recreates CLIProxyAPI as that file's consumer. Komodo-only deploys, including the
+restarts CLIProxyAPI as that file's consumer. Komodo-only deploys, including the
 morning schedule, reuse the last Ansible-rendered catalog. After deployment,
 check `/v1/models` with the gateway key and verify a prefixed model routes as
 intended. Prefer exact IDs in Pi and Claude Code to distinguish upstreams.
@@ -1183,7 +1196,7 @@ The host lock is one module: `/usr/local/libexec/home-lab/with-host-lock`
 an exclusive `flock` on `/var/lib/home-lab/host.lock`, refuses a missing or
 symlinked lock file without creating it, and either waits (`--wait SECONDS`) or
 skips with exit 0 (`--skip`) before running its command. Borgmatic captures, Docker
-image prune, Ansible Compose recreation and Komodo's Compose `pull`/`up` (through
+image prune, Ansible's credential restarts and Komodo's Compose `pull`/`up` (through
 periphery's read-only mount of the command) all use it. A lock releases
 when the holding processes exit; the file remaining on disk is normal. Never
 remove or replace it to interrupt a writer: a new inode would not share the

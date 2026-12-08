@@ -24,7 +24,23 @@ services:
       - SETUID
     mem_limit: 4g
     pids_limit: 512
+    # Hermes reads these secrets only from its environment. Export them from the
+    # mounted files and exec the image's dispatcher, which must stay PID 1 so it
+    # starts s6 (whose services inherit this environment). Keep the dispatcher
+    # path in step with the image's ENTRYPOINT.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        HERMES_DASHBOARD_OIDC_CLIENT_SECRET="$$(cat /run/secrets/hermes_dashboard_oidc_client_secret)";
+        OPENAI_API_KEY="$$(cat /run/secrets/hermes_cli_proxy_api_key)";
+        export HERMES_DASHBOARD_OIDC_CLIENT_SECRET OPENAI_API_KEY;
+        exec /opt/hermes/docker/entrypoint-dispatch.sh "$$@"
+      - hermes-entrypoint
     command: ["gateway", "run"]
+    secrets:
+      - hermes_dashboard_oidc_client_secret
+      - hermes_cli_proxy_api_key
     environment:
       TZ: $TZ
       HERMES_UID: "1000"
@@ -35,10 +51,8 @@ services:
       HERMES_DASHBOARD_PUBLIC_URL: "https://hermes.diloreto.com"
       HERMES_DASHBOARD_OIDC_ISSUER: "https://auth.diloreto.com/application/o/hermes/"
       HERMES_DASHBOARD_OIDC_CLIENT_ID: "hermes"
-      HERMES_DASHBOARD_OIDC_CLIENT_SECRET: ${HERMES_DASHBOARD_OIDC_CLIENT_SECRET:?Set HERMES_DASHBOARD_OIDC_CLIENT_SECRET in .env}
       HERMES_DASHBOARD_OIDC_SCOPES: "openid profile email offline_access"
       OPENAI_BASE_URL: "http://cli-proxy-api-internal:8317/v1"
-      OPENAI_API_KEY: ${HERMES_CLI_PROXY_API_KEY:?Set HERMES_CLI_PROXY_API_KEY in .env}
     volumes:
       - type: bind
         source: /srv/home-lab-state/hermes-data
@@ -59,6 +73,12 @@ services:
       - egress
       - hermes-ingress
       - hermes-llm
+
+secrets:
+  hermes_dashboard_oidc_client_secret:
+    file: /etc/docker-compose/credentials/hermes-dashboard-oidc-client-secret
+  hermes_cli_proxy_api_key:
+    file: /etc/docker-compose/credentials/hermes-cli-proxy-api-key
 
 networks:
   hermes-ingress:

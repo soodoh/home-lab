@@ -21,45 +21,71 @@
   ansible.builtin.assert:
     that:
       - compose_native_working_dirs | length == 1
-      - compose_native_working_dirs[0].startswith('/etc/komodo/')
+      - compose_native_working_dirs[0].startswith(compose_native_komodo_root)
       - not compose_native_working_dirs[0].endswith('/')
       - "'//' not in compose_native_working_dirs[0]"
       - "'.' not in compose_native_working_dirs[0].split('/')"
       - "'..' not in compose_native_working_dirs[0].split('/')"
-    fail_msg: Running Compose containers must share a single Komodo working directory under /etc/komodo/.
+    fail_msg: Running Compose containers must share a single Komodo working directory under {{ compose_native_komodo_root }}.
 
-- name: Select the active Komodo Compose working directory and CLI
+# Observation runs no Compose command. production.env may already be rendered
+# from a newer revision that renamed or removed a variable the deployed files
+# still name, and Compose interpolates (and, before 2.27, cannot parse without
+# interpolating) the whole project. Only Komodo runs Compose with values, always
+# from the revision it deploys; the deployed files are read as plain YAML.
+- name: Select the active Komodo Compose working directory
   ansible.builtin.set_fact:
     compose_native_observed_dir: "{{ compose_native_working_dirs[0] }}"
-    compose_native_observed_cli:
+
+- name: Read the deployed root Compose file
+  ansible.builtin.slurp:
+    src: "{{ compose_native_observed_dir }}/docker-compose.yml"
+  become: true
+  register: compose_native_root_compose_file
+
+- name: Parse the deployed root Compose file
+  ansible.builtin.set_fact:
+    compose_native_root_compose: "{{ compose_native_root_compose_file.content | b64decode | from_yaml }}"
+    cacheable: false
+
+- name: Require the deployed root Compose file to include only relative files
+  ansible.builtin.assert:
+    that:
+      - compose_native_root_compose.include | default([]) | reject('string') | list | length == 0
+      - compose_native_root_compose.include | default([]) | select('search', '^/|(^|/)\.\.(/|$)') | list | length == 0
+    fail_msg: The deployed docker-compose.yml must include relative Compose file paths only.
+
+- name: Read the deployed included Compose files
+  ansible.builtin.slurp:
+    src: "{{ compose_native_observed_dir }}/{{ item | regex_replace('^\\./', '') }}"
+  loop: "{{ compose_native_root_compose.include | default([]) }}"
+  become: true
+  register: compose_native_included_compose_files
+
+- name: List declared Compose services from the deployed files
+  ansible.builtin.set_fact:
+    compose_native_declared_services: >-
+      {{ ((compose_native_root_compose.services | default({}) | list)
+          + (compose_native_included_compose_files.results
+             | map(attribute='content') | map('b64decode') | map('from_yaml')
+             | map(attribute='services', default={}) | map('list') | flatten))
+         | unique | sort }}
+    cacheable: false
+
+- name: List running Compose services from container labels
+  ansible.builtin.command:
+    argv:
       - "{{ compose_native_docker_bin }}"
-      - compose
-      - --project-name
-      - "{{ compose_native_project_name }}"
-      - --project-directory
-      - "{{ compose_native_working_dirs[0] }}"
-      - --env-file
-      - "{{ compose_native_runtime_env_path }}"
-      - --file
-      - "{{ compose_native_working_dirs[0] }}/docker-compose.yml"
-
-- name: List declared Compose services
-  ansible.builtin.command:
-    argv: "{{ compose_native_observed_cli + ['config', '--services'] }}"
+      - ps
+      - --filter
+      - "label=com.docker.compose.project={{ compose_native_project_name }}"
+      - --filter
+      - label=com.docker.compose.oneoff=False
+      - --filter
+      - status=running
+      - --format
+      - '{% raw %}{{.Label "com.docker.compose.service"}}{% endraw %}'
   become: true
-  environment:
-    HOME: "{{ compose_native_home }}"
-  register: compose_native_declared_services
-  changed_when: false
-  check_mode: false
-  no_log: true
-
-- name: List running Compose services
-  ansible.builtin.command:
-    argv: "{{ compose_native_observed_cli + ['ps', '--status', 'running', '--services'] }}"
-  become: true
-  environment:
-    HOME: "{{ compose_native_home }}"
   register: compose_native_running_services
   changed_when: false
   check_mode: false
@@ -68,14 +94,14 @@
 - name: Require the complete running Compose service set
   ansible.builtin.assert:
     that:
-      - compose_native_declared_services.stdout_lines | length > 0
-      - compose_native_declared_services.stdout_lines | sort == compose_native_running_services.stdout_lines | sort
+      - compose_native_declared_services | length > 0
+      - compose_native_declared_services == compose_native_running_services.stdout_lines | unique | sort
     fail_msg: Declared and running Compose services differ.
   no_log: true
 
 - name: Publish observed Compose services as a play fact
   ansible.builtin.set_fact:
-    compose_native_observed_services: "{{ compose_native_declared_services.stdout_lines }}"
+    compose_native_observed_services: "{{ compose_native_declared_services }}"
     cacheable: false
   no_log: true
 
@@ -89,7 +115,7 @@
       - "{{ item }}"
   become: true
   register: compose_native_required_health
-  loop: "{{ compose_native_required_healthy_containers | intersect(compose_native_declared_services.stdout_lines) }}"
+  loop: "{{ compose_native_required_healthy_containers | intersect(compose_native_declared_services) }}"
   changed_when: false
   check_mode: false
   no_log: true
@@ -109,5 +135,5 @@
     msg:
       project: "{{ compose_native_project_name }}"
       working_dir: "{{ compose_native_observed_dir }}"
-      declared_services: "{{ compose_native_declared_services.stdout_lines | length }}"
+      declared_services: "{{ compose_native_declared_services | length }}"
       running_services: "{{ compose_native_running_services.stdout_lines | length }}"

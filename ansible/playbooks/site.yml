@@ -184,6 +184,49 @@
         - not ansible_check_mode
         - "'paperclip' in compose_native_observed_services"
 
+    # These secrets arrive as files that each start command exports. Read the
+    # key from the app's own processes, which its services and agents inherit,
+    # as their uid: the containers lack CAP_SYS_PTRACE.
+    - name: Verify Hermes and Paperclip processes reach CLIProxyAPI with their own keys
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/docker', 'exec', '--user', '1000:1000', item.container,
+              'sh', '-ec', site_process_key_check, 'verify', item.process] + item.variables }}
+      vars:
+        # Plain shell: it holds no Jinja delimiters.
+        site_process_key_check: |
+          match=$1; shift
+          key=""
+          found=0
+          for p in /proc/[0-9]*; do
+            case "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" in "$match"*) ;; *) continue ;; esac
+            found=1
+            for var in "$@"; do
+              tr '\0' '\n' < "$p/environ" | grep -q "^$var=." || { echo "$var missing from process ${p#/proc/}" >&2; exit 1; }
+            done
+            [ -n "$key" ] || key=$(tr '\0' '\n' < "$p/environ" | sed -n "s/^$1=//p")
+          done
+          [ "$found" = 1 ] || { echo "no running $match process" >&2; exit 1; }
+          code=$(printf 'header = "Authorization: Bearer %s"\n' "$key" |
+            curl --silent --config - --output /dev/null --write-out '%{http_code}' --max-time 15 \
+              http://cli-proxy-api-internal:8317/v1/models)
+          [ "$code" = 200 ] || { echo "CLIProxyAPI answered $code" >&2; exit 1; }
+      loop:
+        - container: hermes
+          process: /opt/hermes/.venv/bin/python
+          variables: [OPENAI_API_KEY, HERMES_DASHBOARD_OIDC_CLIENT_SECRET]
+        - container: paperclip
+          process: node server/dist-runtime/index.mjs
+          variables: [ANTHROPIC_AUTH_TOKEN]
+      loop_control:
+        label: "{{ item.container }}"
+      become: true
+      changed_when: false
+      check_mode: false
+      when:
+        - not ansible_check_mode
+        - item.container in compose_native_observed_services
+
 - name: Converge targeted Proxmox host configuration when selected via tags
   hosts: proxmox
   gather_facts: false

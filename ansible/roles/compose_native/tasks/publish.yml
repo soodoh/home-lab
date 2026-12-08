@@ -1,18 +1,18 @@
 ---
 # Managed publication of Compose credentials: render every manifest file, then
-# recreate exactly the Compose services that consume a file that changed.
+# restart exactly the deployed containers that consume a file that changed.
 #
 # Inputs:
 #   compose_native_credential_rotation_owner  allows files marked rotated_by
 #                                             that owner to change (db_passwords)
-#   compose_native_refresh_credential_keys     also recreate consumers of these
+#   compose_native_refresh_credential_keys     also restart consumers of these
 #                                             SOPS keys even if their files are
 #                                             unchanged (a live database password
 #                                             changed under running consumers)
 #
-# Only observed (deployed) services are recreated: recreation runs in the
-# last-deployed working directory, and a consumer that is not deployed yet reads
-# the file when Komodo first creates it.
+# Only observed (deployed) services are restarted, keeping the definition Komodo
+# deployed; a consumer that is not deployed yet reads the file when Komodo first
+# creates it.
 - name: Render Compose credential files from the credential manifest
   ansible.builtin.include_tasks: credentials.yml
 
@@ -29,7 +29,7 @@
       }}
     cacheable: false
 
-- name: Select deployed consumers to recreate
+- name: Select deployed consumers to restart
   ansible.builtin.set_fact:
     compose_native_publish_consumers: >-
       {{
@@ -42,14 +42,14 @@
 - name: Report consumers of changed credential files
   ansible.builtin.debug:
     msg:
-      credential_consumers_to_recreate: "{{ compose_native_publish_consumers }}"
+      credential_consumers_to_restart: "{{ compose_native_publish_consumers }}"
       credential_consumers_not_deployed: "{{ compose_native_publish_candidates | difference(compose_native_publish_consumers) }}"
   changed_when: ansible_check_mode and (compose_native_publish_consumers | length > 0)
 
-- name: Recreate consumers of changed credential files under the host lock
-  ansible.builtin.include_tasks: recreate.yml
+- name: Restart consumers of changed credential files under the host lock
+  ansible.builtin.include_tasks: restart.yml
   vars:
-    compose_native_recreate_services: "{{ compose_native_publish_consumers }}"
+    compose_native_restart_services: "{{ compose_native_publish_consumers }}"
   when:
     - not ansible_check_mode
     - compose_native_publish_consumers | length > 0

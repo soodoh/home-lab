@@ -39,15 +39,24 @@ class MutationAdmissionTest(unittest.TestCase):
             f"print(Path({str(self.archives)!r}).read_text())\n",
             encoding="utf-8",
         )
+        # The deployed stack: observation reads its files and container labels
+        # and must never run Compose.
+        self.komodo = self.work / "komodo"
+        stack = self.komodo / "stacks" / "home-lab"
+        stack.mkdir(parents=True)
+        (stack / "docker-compose.yml").write_text("include:\n  - ./app.yml\n", encoding="utf-8")
+        (stack / "app.yml").write_text("services:\n  app:\n    image: ${RETIRED:?gone}\n", encoding="utf-8")
         docker = self.work / "docker"
         docker.write_text(
             f"#!{sys.executable}\n"
             "import json, sys\nfrom pathlib import Path\n"
             f"Path({str(self.calls)!r}).open('a').write('docker ' + ' '.join(sys.argv[1:]) + '\\n')\n"
             "args = sys.argv[1:]\n"
-            "if args[0] == 'ps':\n"
-            "    print(json.dumps('/etc/komodo/stacks/home-lab'))\n"
-            "elif 'config' in args or 'ps' in args:\n"
+            "if args[0] == 'compose':\n"
+            "    sys.exit('observation must not run Compose')\n"
+            "if args[0] == 'ps' and 'working_dir' in args[-1]:\n"
+            f"    print(json.dumps({str(stack)!r}))\n"
+            "elif args[0] == 'ps':\n"
             "    print('app')\n",
             encoding="utf-8",
         )
@@ -80,6 +89,7 @@ class MutationAdmissionTest(unittest.TestCase):
                 "borgmatic_backup_last_success_path": str(self.last_success),
                 "compose_native_docker_bin": str(self.docker),
                 "compose_native_home": str(self.work),
+                "compose_native_komodo_root": f"{self.komodo}/",
                 **(extra_vars or {}),
             },
             "tasks": tasks,
@@ -123,7 +133,8 @@ class MutationAdmissionTest(unittest.TestCase):
         result, target = self.admitted_mutation({"mutation_admission_confirmed": True})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(target.exists())
-        self.assertIn("docker compose", self.calls.read_text())
+        self.assertIn("docker ps", self.calls.read_text())
+        self.assertNotIn("docker compose", self.calls.read_text())
 
     def test_check_mode_observes_without_confirmation(self) -> None:
         result, target = self.admitted_mutation({}, "--check")
