@@ -163,7 +163,7 @@ services:
       - nextcloud-data
 
   nextcloud-redis:
-    image: redis:8.12.1-alpine@sha256:cb0e32462c8623ecb76f888fce6042cba1266daf5daaae2d4dcff397f97af663
+    image: redis:8.12.2-alpine@sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d
     container_name: nextcloud-redis
     restart: always
     logging: *default-logging
