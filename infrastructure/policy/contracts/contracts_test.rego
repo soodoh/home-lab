@@ -349,3 +349,26 @@ test_ingress_refuses_overlapping_subnets if {
 	}])
 	"ingress: subnet 172.26.40.0/28 of admin-ingress overlaps 172.26.40.0/29 of app-ingress" in ingress_denials(overlapping)
 }
+
+icc_bundle(url) := [
+	{"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}},
+	{"path": "services/sample.yml", "contents": {
+		"services": {
+			"app": {"environment": {"WORKER_URL": url}, "networks": ["egress", "private"]},
+			"worker": {"container_name": "worker-container", "networks": {
+				"egress": {},
+				"private": {"aliases": ["worker-internal"]},
+			}},
+		},
+		"networks": {
+			"egress": {"driver_opts": {"com.docker.network.bridge.enable_icc": "false"}},
+			"private": {"internal": true},
+		},
+	}},
+]
+
+test_ingress_refuses_env_urls_resolving_across_icc_off_bridges if {
+	count(ingress_denials(icc_bundle("http://worker-internal:8787"))) == 0
+	ingress_denials(icc_bundle("http://worker:8787")) == {"ingress: app reaches worker over ICC-off egress; use an alias on a shared ICC-on network"}
+	ingress_denials(icc_bundle("http://worker-container:8787")) == {"ingress: app reaches worker-container over ICC-off egress; use an alias on a shared ICC-on network"}
+}

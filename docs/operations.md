@@ -40,8 +40,9 @@ refusal. The [ingress contracts](../infrastructure/policy/contracts/ingress.rego
 join Compose networks, both Traefik route files and Authentik desired state:
 every route backend shares a network with its Traefik instance, every Authentik
 proxy or forward-auth provider's host has a gated catch-all route, proxy-mode
-backends are reachable from `authentik-server`, and Compose subnets do not
-overlap. Neither Ansible nor OpenTofu loads `.env` automatically. Provide
+backends are reachable from `authentik-server`, Compose subnets do not
+overlap, and Compose environment URLs never name a peer that shares an ICC-off
+bridge (use an alias on a private bridge). Neither Ansible nor OpenTofu loads `.env` automatically. Provide
 `SOPS_AGE_KEY_FILE` from protected storage; validate Compose without printing
 resolved values:
 
@@ -141,7 +142,7 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 | --- | --- | --- |
 | `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs (Authentik and Jellyfin patches/digests included) |
 | `tooling-routine` | Admitted controller, runtime, development and CI source pins above | Grouped, automatic |
-| `compose-manual` | Image majors, qBittorrent minors, Authentik minors/majors paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Authentik + provider and Jellyfin + provider each grouped; others ungrouped) |
+| `compose-manual` | Image majors, qBittorrent minors, Authentik minors/majors paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Authentik + provider, Jellyfin + provider and BookOrbit app + read-aloud worker majors each grouped; others ungrouped) |
 | `tooling-manual` | Tooling majors and otherwise unadmitted non-image dependencies | Ungrouped, manual |
 | `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `goauthentik/authentik` and `ThePhaseless/jellyfin` minors paired with their images); majors ungrouped/manual |
 
@@ -509,6 +510,19 @@ superuser before setting `DISABLE_LOCAL_AUTH=true`; keep denying shared accounts
 and magic links at ingress. Offboarding also requires revoking the native app
 sessions and device credentials. Keep setup credentials and Kobo bearer URLs
 out of logs and change records.
+
+`bookorbit-read-aloud-worker` aligns audiobooks with EPUBs for BookOrbit's
+read-aloud jobs on the CPU (`READ_ALOUD_CTC_DEVICE=cpu`). The app and worker
+both join the ICC-off `egress` bridge, so the app uses the
+`bookorbit-read-aloud-worker-internal` alias, which resolves only on the internal
+`bookorbit-read-aloud` bridge. Both read the shared
+`BOOKORBIT_READ_ALOUD_WORKER_TOKEN` through `READ_ALOUD_WORKER_TOKEN_FILE`, and
+neither may also set `READ_ALOUD_WORKER_TOKEN`. Its `/libraries` (read-only) and
+`/data/read-aloud` mounts must keep the app's container paths. The worker joins
+`egress` to download each language's speech model on first use. Its
+`bookorbit-data/read-aloud` job and model folder is excluded from backup. Keep its
+image on the app's release; Renovate groups both. GPU inference (`webgpu` with
+`/dev/dri` and render group 991) is possible but not enabled.
 
 ### BookOrbit native requests
 

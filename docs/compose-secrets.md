@@ -33,8 +33,10 @@ is removed, but its encrypted source is neither deleted nor revoked.
 `production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
 
 BookOrbit reads native `POSTGRES_PASSWORD_FILE`, `JWT_SECRET_FILE`,
-`SETUP_BOOTSTRAP_TOKEN_FILE` and `BOOK_REQUEST_ENCRYPTION_KEY_FILE` inputs from
-protected files. The BookOrbit controller API key stays in production SOPS and
+`SETUP_BOOTSTRAP_TOKEN_FILE`, `BOOK_REQUEST_ENCRYPTION_KEY_FILE` and
+`READ_ALOUD_WORKER_TOKEN_FILE` inputs from protected files. The read-aloud worker
+reads the same token file; setting `READ_ALOUD_WORKER_TOKEN` as well stops both
+containers. The BookOrbit controller API key stays in production SOPS and
 is not mounted or interpolated into Compose. BookOrbit's dedicated PostgreSQL
 service takes the same SOPS database password through a separate
 reader-specific file. The pinned image requires a setup token in production

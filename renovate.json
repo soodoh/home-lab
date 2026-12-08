@@ -273,6 +273,20 @@
       "automerge": false
     },
     {
+      "description": "Group BookOrbit app and read-aloud worker major updates manually because the worker must match the app release; non-majors share the routine group",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/bookorbit/bookorbit",
+        "ghcr.io/bookorbit/bookorbit-read-aloud-worker"
+      ],
+      "matchUpdateTypes": ["major"],
+      "groupName": "BookOrbit app and read-aloud worker",
+      "groupSlug": "bookorbit-images",
+      "automerge": false,
+      "labels": ["compose-manual"]
+    },
+    {
       "description": "Separate Jellyfin patch/digest updates from minor/major updates so patches stay routine while minors stay paired with the Jellyfin OpenTofu provider",
       "matchManagers": ["docker-compose"],
       "matchDatasources": ["docker"],

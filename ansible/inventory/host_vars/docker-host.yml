@@ -20,6 +20,7 @@ compose_native_required_healthy_containers:
   - seerr
   - bookorbit
   - bookorbit-db
+  - bookorbit-read-aloud-worker
   - uchiyomi
   - uchiyomi-engine
   - uchiyomi-solver

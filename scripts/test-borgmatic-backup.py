@@ -592,6 +592,8 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/srv/home-lab-state/uchiyomi/data/pg", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/livesync-data", cfg["source_directories"])
         self.assertIn("/srv/home-lab-state/livesync-data/.delete", cfg["exclude_patterns"])
+        self.assertIn("/srv/home-lab-state/bookorbit-data", cfg["source_directories"])
+        self.assertIn("/srv/home-lab-state/bookorbit-data/read-aloud", cfg["exclude_patterns"])
         wolf_root = "/mnt/games/wolf/profile-data/test-profile/WolfES-DE"
         wolf_sources = [path for path in cfg["source_directories"] if "/wolf/profile-data/" in path]
         wolf_excludes = [path for path in cfg["exclude_patterns"] if "/wolf/profile-data/" in path]

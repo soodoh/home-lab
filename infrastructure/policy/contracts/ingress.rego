@@ -148,3 +148,32 @@ deny contains sprintf("ingress: subnet %s of %s overlaps %s of %s", [a_subnet, a
 	a < b
 	net.cidr_intersects(a_subnet, b_subnet)
 }
+
+# Docker DNS may answer a service or container name with its address on a shared
+# ICC-off bridge, where traffic is dropped. A Compose environment URL must reach
+# such a peer through an alias declared only on a shared ICC-on network.
+ingress_icc_off_networks := {name |
+	some name, def in ingress_network_defs
+	object.get(object.get(def, "driver_opts", {}), "com.docker.network.bridge.enable_icc", "true") == "false"
+}
+
+ingress_env_values(svc) := [substring(entry, indexof(entry, "=") + 1, -1) | some entry in svc.environment; is_string(entry); contains(entry, "=")] if {
+	is_array(svc.environment)
+} else := [value | some _, value in svc.environment] if {
+	is_object(svc.environment)
+} else := []
+
+deny contains sprintf("ingress: %s reaches %s over ICC-off %s; use an alias on a shared ICC-on network", [from, host, network]) if {
+	some from_path in ingress_compose_paths
+	from_path in object.keys(files)
+	some from, svc in object.get(files[from_path], "services", {})
+	some value in ingress_env_values(svc)
+	is_string(value)
+	host := ingress_url_host(value)
+	some target_path in ingress_compose_paths
+	target_path in object.keys(files)
+	some target, target_svc in object.get(files[target_path], "services", {})
+	target != from
+	host in {target, object.get(target_svc, "container_name", target)}
+	some network in ((ingress_service_networks(from_path, svc) & ingress_service_networks(target_path, target_svc)) & ingress_icc_off_networks)
+}
