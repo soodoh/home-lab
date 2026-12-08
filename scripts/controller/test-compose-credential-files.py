@@ -91,6 +91,72 @@ def _synthetic_production() -> dict[str, str]:
     return values
 
 
+def _fake_docker(work: Path, containers: list[dict], *, working_dir: str = "/etc/komodo/stacks/home-lab") -> Path:
+    """Write a fake docker CLI over fixture containers.
+
+    Each container is {"name", "service", optional "network"/"pid"/"ipc"
+    ("container:<owner>"), "mounts", "health", "running"}. `restart` calls are
+    appended to restarts.jsonl beside the script.
+    """
+    fixture = work / "docker-fixture.json"
+    fixture.write_text(json.dumps({"containers": containers, "working_dir": working_dir}), encoding="utf-8")
+    script = work / "docker"
+    script.write_text(f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+data = json.loads(Path({str(fixture)!r}).read_text())
+args = sys.argv[1:]
+by_name = {{c["name"]: c for c in data["containers"]}}
+if args[0] == "compose":
+    sys.exit("compose_native must not run Compose against the deployed project")
+elif args[0] == "ps":
+    fmt = args[args.index("--format") + 1] if "--format" in args else ""
+    running = "status=running" in args
+    for c in data["containers"]:
+        if running and not c.get("running", True):
+            continue
+        if "--quiet" in args:
+            print(c["name"])
+        elif "working_dir" in fmt:
+            print(json.dumps(data["working_dir"]))
+        else:
+            print(c["service"])
+elif args[0] == "inspect":
+    fmt, names = args[2], args[3:]
+    if "{{%" in fmt or not fmt.startswith("{{{{"):
+        sys.exit("unrendered docker format: " + fmt)
+    for name in names:
+        c = by_name[name]
+        if "NetworkMode" in fmt:
+            print("/" + "|".join([name, c["service"], c.get("network", "bridge"), c.get("pid", ""), c.get("ipc", "private")]))
+        elif "Mounts" in fmt:
+            for source in c.get("mounts", []):
+                print(source)
+        else:
+            print(c.get("health", "healthy"))
+elif args[0] == "restart":
+    with (Path(__file__).parent / "restarts.jsonl").open("a") as log:
+        log.write(json.dumps(args[1:]) + "\\n")
+else:
+    sys.exit("unexpected docker call: " + " ".join(args))
+""", encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def _passthrough_lock(work: Path, recorded: Path) -> Path:
+    """Fake host lock: record its argv, then run the locked command."""
+    lock = work / "with-host-lock"
+    lock.write_text(
+        f"#!{sys.executable}\nimport json, subprocess, sys\nfrom pathlib import Path\n"
+        f"Path({str(recorded)!r}).open('a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "sys.exit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n",
+        encoding="utf-8",
+    )
+    lock.chmod(0o755)
+    return lock
+
+
 def _run_play(work: Path, playbook: list[dict], *, extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
     playbook_path = work / "play.yml"
     playbook_path.write_text(yaml.safe_dump(playbook, sort_keys=False))
@@ -172,7 +238,7 @@ console.log("OpenFit credentials loaded");
         self.assertEqual(with_secret.returncode, 0, with_secret.stdout + with_secret.stderr)
         self.assertEqual(with_secret.stdout.strip(), "OpenFit credentials loaded")
 
-    def test_publish_recreates_only_consumers_of_changed_files(self) -> None:
+    def test_publish_restarts_only_consumers_of_changed_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="credential-publish-test-") as directory:
             work = Path(directory)
             uid, gid = str(os.getuid()), str(os.getgid())
@@ -186,14 +252,13 @@ console.log("OpenFit credentials loaded");
             }}
             catalog = self._openrouter_catalog()
             age_key, recipient, sops_bin = make_age_key(work)
-            recorded = work / "recreated.jsonl"
-            fake_lock = work / "with-host-lock"
-            fake_lock.write_text(
-                f"#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n"
-                f"Path({str(recorded)!r}).open('a').write(json.dumps(sys.argv[sys.argv.index('--force-recreate') + 4:]) + '\\n')\n",
-                encoding="utf-8",
-            )
-            fake_lock.chmod(0o755)
+            locked = work / "locked.jsonl"
+            recorded = work / "restarts.jsonl"
+            fake_lock = _passthrough_lock(work, locked)
+            fake_docker = _fake_docker(work, [
+                {"name": name, "service": name}
+                for name in sorted({consumer for item in credentials["files"] for consumer in item["consumers"]})
+            ])
             variables = {
                 "ansible_become": False,
                 "ansible_python_interpreter": shutil.which("python3"),
@@ -210,7 +275,7 @@ console.log("OpenFit credentials loaded");
                 "compose_native_runtime_env_owner": uid,
                 "compose_native_runtime_env_group": gid,
                 "host_primitives_lock_command": str(fake_lock),
-                "compose_native_observed_cli": ["docker", "compose"],
+                "compose_native_docker_bin": str(fake_docker),
                 "compose_native_observed_services": sorted({
                     consumer for item in credentials["files"] for consumer in item["consumers"]
                 }),
@@ -220,6 +285,7 @@ console.log("OpenFit credentials loaded");
             def publish(values: dict[str, str], *, status: int = 0, **extra) -> list[list[str]]:
                 encrypt_sops(work, sops_bin, recipient, "production", values, "yaml")
                 recorded.unlink(missing_ok=True)
+                locked.unlink(missing_ok=True)
                 result = _run_play(work, [{
                     "hosts": "localhost", "gather_facts": False, "vars": {**variables, **extra},
                     "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "publish"}}],
@@ -227,10 +293,12 @@ console.log("OpenFit credentials loaded");
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 if not recorded.exists():
                     return []
+                # Every restart runs under the host lock.
+                self.assertEqual(len(locked.read_text().splitlines()), len(recorded.read_text().splitlines()))
                 return [json.loads(line) for line in recorded.read_text().splitlines()]
 
             publish(production)
-            self.assertEqual(publish(production), [], "an unchanged publication recreates nothing")
+            self.assertEqual(publish(production), [], "an unchanged publication restarts nothing")
 
             rotated = {**production, "SONARR_API_KEY": "rotated-sonarr-key"}
             # The raw key file and the recyclarr secrets template both carry it.
@@ -258,7 +326,7 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(
                 publish({**rerotated, "SONARR_API_KEY": "third-sonarr-key"}, compose_native_observed_services=["postgres"]),
                 [],
-                "a change whose consumers are all undeployed recreates nothing",
+                "a change whose consumers are all undeployed restarts nothing",
             )
 
     def test_credential_rendering_and_openfit_delivery(self) -> None:
@@ -379,20 +447,14 @@ console.log("OpenFit credentials loaded");
                 set(env_lines),
                 config_env_keys
                 | set(BINDINGS["sops_environment_keys"])
-                | {
-                    "VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "HERMES_CLI_PROXY_API_KEY",
-                    "PAPERCLIP_CLI_PROXY_API_KEY", CATALOG_REVISION,
-                },
+                | {"VAULTWARDEN_SSO_CLIENT_ID", CATALOG_REVISION},
             )
-            self.assertEqual(env_lines["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"], json.dumps("h" * 64))
-            self.assertEqual(
-                env_lines["HERMES_CLI_PROXY_API_KEY"],
-                json.dumps(CLI_PROXY["HERMES_CLI_PROXY_API_KEY"]).replace("$", "$$"),
-            )
-            self.assertEqual(
-                env_lines["PAPERCLIP_CLI_PROXY_API_KEY"],
-                json.dumps(CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]).replace("$", "$$"),
-            )
+            # Secrets reach their services as files; production.env stays non-secret.
+            self.assertEqual((work / "hermes-dashboard-oidc-client-secret").read_text(), "h" * 64)
+            self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), CLI_PROXY["HERMES_CLI_PROXY_API_KEY"])
+            self.assertEqual((work / "paperclip-cli-proxy-api-key").read_text(), CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"])
+            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]):
+                self.assertNotIn(value, environment_path.read_text())
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
@@ -633,6 +695,11 @@ console.log("OpenFit credentials loaded");
             declared.write_text("synthetic-declared", encoding="utf-8")
             retired = cred_dir / "mam-initial-id"
             retired.write_text("synthetic-retired", encoding="utf-8")
+            still_mounted = cred_dir / "renamed-api-key"
+            still_mounted.write_text("synthetic-still-mounted", encoding="utf-8")
+            fake_docker = _fake_docker(work, [
+                {"name": "app", "service": "app", "mounts": [str(still_mounted), "/srv/app-data"]},
+            ])
             external = work / "external-target"
             external.write_text("keep-me", encoding="utf-8")
             link = cred_dir / "unexpected-link"
@@ -646,6 +713,7 @@ console.log("OpenFit credentials loaded");
                     "ansible_python_interpreter": shutil.which("python3"),
                     "compose_native_credentials_dir": str(cred_dir),
                     "compose_native_credentials": {"files": [{"path": str(declared)}]},
+                    "compose_native_docker_bin": str(fake_docker),
                 },
                 "tasks": [
                     {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "prune-credentials"}},
@@ -654,6 +722,7 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue(declared.is_file())
             self.assertFalse(retired.exists())
+            self.assertTrue(still_mounted.is_file(), "a file the deployed stack mounts waits for its deploy")
             self.assertTrue(link.is_symlink())
             self.assertEqual(external.read_text(encoding="utf-8"), "keep-me")
 
@@ -729,44 +798,97 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(res2.returncode, 0, res2.stdout + res2.stderr)
             self.assertRegex(res2.stdout, r"changed=0\s")
 
-    def test_locked_recreate_force_recreates_unique_services_under_host_lock(self) -> None:
-        import sys
-
-        with tempfile.TemporaryDirectory(prefix="compose-recreate-test-") as directory:
+    def test_locked_restart_orders_namespace_owners_first_without_compose(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="compose-restart-test-") as directory:
             work = Path(directory)
-            captured = work / "argv.json"
-            # Host lock behavior has its own tests; record the interface and run through.
-            fake_lock = work / "with-host-lock"
-            fake_lock.write_text(
-                f"""#!{sys.executable}
-import json, sys
-from pathlib import Path
-Path({str(captured)!r}).write_text(json.dumps(sys.argv[1:]))
-""",
-                encoding="utf-8",
-            )
-            fake_lock.chmod(0o755)
-            play = [{
-                "hosts": "localhost",
-                "gather_facts": False,
-                "vars": {
-                    "ansible_become": False,
-                    "ansible_python_interpreter": shutil.which("python3"),
-                    "compose_native_home": str(work),
-                    "host_primitives_lock_command": str(fake_lock),
-                    "compose_native_lock_timeout": 9,
-                    "compose_native_observed_cli": ["docker", "compose", "--project-name", "docker-compose"],
-                    "compose_native_recreate_services": ["nextcloud-db", "nextcloud", "nextcloud-db"],
-                    "mutation_admission_admitted": True,
-                },
-                "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "recreate"}}],
-            }]
-            ok = _run_play(work, play)
+            locked = work / "locked.jsonl"
+            fake_lock = _passthrough_lock(work, locked)
+            fake_docker = _fake_docker(work, [
+                {"name": "paperclip-gate", "service": "paperclip-gate",
+                 "network": "container:abc123", "pid": "container:abc123"},
+                {"name": "paperclip", "service": "paperclip"},
+                {"name": "nextcloud", "service": "nextcloud"},
+                {"name": "hermes", "service": "hermes"},
+            ])
+
+            def restart(services: list[str]) -> subprocess.CompletedProcess[str]:
+                locked.unlink(missing_ok=True)
+                (work / "restarts.jsonl").unlink(missing_ok=True)
+                return _run_play(work, [{
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {
+                        "ansible_become": False,
+                        "ansible_python_interpreter": shutil.which("python3"),
+                        "host_primitives_lock_command": str(fake_lock),
+                        "compose_native_docker_bin": str(fake_docker),
+                        "compose_native_lock_timeout": 9,
+                        "compose_native_wait_timeout": 5,
+                        "compose_native_restart_services": services,
+                        "mutation_admission_admitted": True,
+                    },
+                    "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "restart"}}],
+                }])
+
+            ok = restart(["paperclip-gate", "paperclip", "nextcloud", "paperclip"])
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            argv = json.loads(captured.read_text(encoding="utf-8"))
-            self.assertEqual(argv[:6], ["--wait", "9", "--", "docker", "compose", "--project-name"])
-            self.assertIn("--force-recreate", argv)
-            self.assertEqual(argv[-2:], ["nextcloud-db", "nextcloud"])
+            argv = [json.loads(line) for line in locked.read_text().splitlines()]
+            # One locked call; namespace owners restart before the containers that join them.
+            self.assertEqual(argv, [["--wait", "9", "--", str(fake_docker), "restart",
+                                     "nextcloud", "paperclip", "paperclip-gate"]])
+
+            missing = restart(["nextcloud", "not-deployed"])
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("No deployed container for not-deployed", missing.stdout)
+            self.assertFalse(locked.exists(), "nothing restarts when a target is not deployed")
+
+    def test_observe_reads_the_deployed_stack_without_interpolation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="compose-observe-test-") as directory:
+            work = Path(directory)
+            komodo = work / "komodo"
+            stack = komodo / "stacks" / "home-lab"
+            (stack / "services").mkdir(parents=True)
+            (stack / "docker-compose.yml").write_text(
+                "include:\n  - ./services/hermes.yml\n  - ./services/paperclip.yml\n", encoding="utf-8")
+            # A variable the rendered production.env no longer defines must not matter.
+            (stack / "services" / "hermes.yml").write_text(
+                "services:\n  hermes:\n    environment:\n      KEY: ${RETIRED_KEY:?gone}\n"
+                "    ports:\n      - ${HERMES_IP}:9119:9119\n", encoding="utf-8")
+            (stack / "services" / "paperclip.yml").write_text(
+                "services:\n  paperclip: {}\n  paperclip-gate:\n    network_mode: service:paperclip\n",
+                encoding="utf-8")
+            containers = [
+                {"name": "hermes", "service": "hermes"},
+                {"name": "paperclip", "service": "paperclip"},
+                {"name": "paperclip-gate", "service": "paperclip-gate", "health": "running"},
+            ]
+
+            def observe(fixture: list[dict]) -> subprocess.CompletedProcess[str]:
+                fake_docker = _fake_docker(work, fixture, working_dir=str(stack))
+                return _run_play(work, [{
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars": {
+                        "ansible_become": False,
+                        "ansible_python_interpreter": shutil.which("python3"),
+                        "compose_native_docker_bin": str(fake_docker),
+                        "compose_native_komodo_root": f"{komodo}/",
+                        "compose_native_required_healthy_containers": ["paperclip"],
+                    },
+                    "tasks": [
+                        {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "observe"}},
+                        {"ansible.builtin.assert": {"that": [
+                            "compose_native_observed_services | sort == ['hermes', 'paperclip', 'paperclip-gate']",
+                            f"compose_native_observed_dir == '{stack}'",
+                        ]}},
+                    ],
+                }])
+
+            ok = observe(containers)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            stopped = observe([{**containers[0], "running": False}, *containers[1:]])
+            self.assertNotEqual(stopped.returncode, 0)
+            self.assertIn("Declared and running Compose services differ.", stopped.stdout)
 
 
 if __name__ == "__main__":

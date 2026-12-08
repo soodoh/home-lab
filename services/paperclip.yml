@@ -30,19 +30,23 @@ services:
     depends_on:
       paperclip-db:
         condition: service_healthy
-    # Paperclip reads its database only from DATABASE_URL. Build it from the
-    # mounted password so db_passwords rotation recreates this consumer; the
-    # entrypoint drops to the node user before running it. Keep the final exec
-    # in step with the image's CMD.
+    # Paperclip reads its database only from DATABASE_URL, and Claude Code its
+    # CLIProxyAPI key only from ANTHROPIC_AUTH_TOKEN. Build both from mounted
+    # files, so credential publication restarts this consumer; local agent runs
+    # inherit this environment, like the work `cc` launcher. The entrypoint drops
+    # to the node user before running it. Keep the final exec in step with the
+    # image's CMD.
     command:
       - /bin/sh
       - -ec
       - >-
         DATABASE_URL="postgres://paperclip:$$(cat /run/secrets/paperclip_pg_app_password)@paperclip-db:5432/paperclip";
-        export DATABASE_URL;
+        ANTHROPIC_AUTH_TOKEN="$$(cat /run/secrets/paperclip_cli_proxy_api_key)";
+        export DATABASE_URL ANTHROPIC_AUTH_TOKEN;
         exec node server/dist-runtime/index.mjs
     secrets:
       - paperclip_pg_app_password
+      - paperclip_cli_proxy_api_key
     # The egress fence drops private and tailnet resolvers, so Docker's embedded
     # DNS must forward agent lookups to public resolvers, not the host's.
     dns:
@@ -62,9 +66,7 @@ services:
       # Borgmatic dumps paperclip-db; Paperclip's own dumps would sit where
       # agents can alter them.
       PAPERCLIP_DB_BACKUP_ENABLED: "false"
-      # Local agent runs inherit this environment, like the work `cc` launcher.
       ANTHROPIC_BASE_URL: http://cli-proxy-api-internal:8317
-      ANTHROPIC_AUTH_TOKEN: ${PAPERCLIP_CLI_PROXY_API_KEY:?Set PAPERCLIP_CLI_PROXY_API_KEY in .env}
       CLAUDE_CONFIG_DIR: /paperclip/.claude
       CLAUDE_CODE_PLUGIN_DIRS: /opt/home-lab/claude-plugin
     volumes:
@@ -178,6 +180,8 @@ services:
 secrets:
   paperclip_pg_app_password:
     file: /etc/docker-compose/credentials/paperclip-pg-app-password
+  paperclip_cli_proxy_api_key:
+    file: /etc/docker-compose/credentials/paperclip-cli-proxy-api-key
   paperclip_pg_password:
     file: /etc/docker-compose/credentials/paperclip-pg-password
 

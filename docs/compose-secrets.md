@@ -32,6 +32,9 @@ values before writing, and renders templates via Ansible `copy`/`template`. Vaul
 retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
 is removed, but its encrypted source is neither deleted nor revoked.
 `production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
+Ansible may render it from a newer revision than Komodo has deployed, so only
+Komodo runs Compose with it; Ansible observes and restarts containers without
+interpolating the deployed files.
 
 BookOrbit reads native `POSTGRES_PASSWORD_FILE`, `JWT_SECRET_FILE`,
 `SETUP_BOOTSTRAP_TOKEN_FILE`, `BOOK_REQUEST_ENCRYPTION_KEY_FILE` and
@@ -97,6 +100,8 @@ values from the same authoritative encrypted sources.
 | `gluetun`, `gluetun-comics` | `WIREGUARD_*_PRIVATE_KEY`, `WIREGUARD_*_ADDRESSES` | `WIREGUARD_PRIVATE_KEY_SECRETFILE=/run/secrets/wireguard*_private_key`, `WIREGUARD_ADDRESSES_SECRETFILE=/run/secrets/wireguard*_addresses` | Native readers; each VPN container uses its own Proton WireGuard keypair. Generate the `gluetun` Arr key with NAT-PMP enabled and moderate NAT disabled; `gluetun-comics` does not require port forwarding. Keep resolved values out of Docker's stored environment. [G1] |
 | `traefik-tailnet` | `TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID` → `AWS_ACCESS_KEY_ID`; `TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY` → `AWS_SECRET_ACCESS_KEY` | `AWS_SHARED_CREDENTIALS_FILE=/run/secrets/traefik_tailnet_aws_credentials` | Render an AWS INI credentials file with a `[default]` profile. Remove both direct AWS credential variables, which take precedence. Lego's Route 53 provider **does not support** `AWS_ACCESS_KEY_ID_FILE` or `AWS_SECRET_ACCESS_KEY_FILE`. Keep region/zone as nonsecret env configuration; grant this file only to private Traefik. [T1] |
 | `nextcloud`, `nextcloud-cron` | `NEXTCLOUD_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/nextcloud_smtp_password` | Native PHP SMTP config reads the file on configuration load. Both containers need the mount; cron overrides the image entrypoint, so do not rely on an entrypoint export. The PHP/cron service user must be able to read the file. [N1] |
+| `hermes` | Authentik `hermes` OAuth provider `client_secret` → `HERMES_DASHBOARD_OIDC_CLIENT_SECRET`; `HERMES_CLI_PROXY_API_KEY` → `OPENAI_API_KEY` | `/run/secrets/hermes_dashboard_oidc_client_secret`, `/run/secrets/hermes_cli_proxy_api_key` | Hermes reads only its environment: a Compose entrypoint exports both files and execs the image's dispatcher, which must stay PID 1 to start s6. Keep the dispatcher path in step with the image. |
+| `paperclip` | `PAPERCLIP_CLI_PROXY_API_KEY` → `ANTHROPIC_AUTH_TOKEN`; `PAPERCLIP_DB_PASSWORD` → `DATABASE_URL` | `/run/secrets/paperclip_cli_proxy_api_key`, `/run/secrets/paperclip_pg_app_password` | The start command exports both before exec'ing the image's CMD; local agent runs inherit them. `paperclip-gate` shares its namespaces, so it is a consumer too. |
 | `nextcloud` | Authentik `nextcloud` OAuth provider `client_secret` | `/run/secrets/nextcloud_oidc_client_secret` (read via `occ user_oidc:provider --clientsecret-file`) | Preserve the Authentik SOPS authority; readable by `www-data` (group 33, mode `0440`). Recreate `nextcloud` after host credential updates so the bind mount exposes the updated inode before converging `nextcloud_oidc`. |
 | `frigate` | `FRIGATE_MQTT_PASSWORD` | File `/run/secrets/FRIGATE_MQTT_PASSWORD`; remove the value from `environment` | Frigate discovers files by their **exact uppercase names**, populating its substitution dictionary. Retain `{FRIGATE_MQTT_PASSWORD}` in app config. It does not require `FRIGATE_MQTT_PASSWORD_FILE`. [F1] |
 | `frigate` | `FRIGATE_CAMERA_*_PASSWORD` | Exact `/run/secrets/` names supplied by encrypted target bindings | Neutral Compose source names preserve the filenames Frigate and go2rtc already read. Inspect app-owned camera config separately for any inline URL credentials. [F1, F2] |
@@ -207,8 +212,8 @@ These are not included as additional passwords/API keys in the count:
   rendered YAML configuration. Its management key and upstream `OPENROUTER_API_KEY`
   stay out of Compose env. Each client has its own key, and the SOPS load refuses
   two that match. `HERMES_CLI_PROXY_API_KEY` and `PAPERCLIP_CLI_PROXY_API_KEY`
-  reach their services through protected `production.env` (Paperclip passes its
-  key on as `ANTHROPIC_AUTH_TOKEN`, which its agents inherit).
+  reach their services as credential files (Paperclip exports its key as
+  `ANTHROPIC_AUTH_TOKEN`, which its agents inherit).
   `DOTFILES_CLI_PROXY_API_KEY` is only accepted by the proxy: the personal
   dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
   OAuth refresh/session files remain sensitive application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).
@@ -261,16 +266,20 @@ These are not included as additional passwords/API keys in the count:
    Mindwtr is an explicit exception for **entrypoint** startup: its upstream root
    handoff copies the file and then drops the server to `bun:bun`.
    Adjust the observer's current root:root/0600-only assertion accordingly. [D2, M2]
-4. **Recreate on changed secret-file contents.** Ansible's atomic file replacement
-   can leave an existing bind mount pointing at the old inode. An unchanged file
+4. **Restart on changed secret-file contents.** Ansible's atomic file replacement
+   leaves an existing bind mount pointing at the old inode. An unchanged file
    path is not a changed Compose environment, so do not rely on `recreate: auto`
    to propagate a new value. Each `services/credentials.json` entry lists its
    `consumers`: the Compose services that mount it, plus services that share a
    mounting service's network, PID or IPC namespace, which lose it when that
-   container is recreated. The policy contracts keep the list equal to both. Credential publication
+   container restarts. The policy contracts keep the list equal to both. Credential publication
    ([`publish.yml`](../ansible/roles/compose_native/tasks/publish.yml)) registers
-   which files changed and recreates exactly their consumers under the host lock,
-   without exposing secret digests. Entries marked `rotated_by: db_passwords`
+   which files changed and `docker restart`s exactly their deployed consumers under
+   the host lock, namespace owners first, without exposing secret digests. Docker
+   re-attaches bind mounts on start, and a restart keeps the definition Komodo
+   deployed, so publication never runs Compose against a revision whose
+   variables it may have just renamed. A retired credential file is pruned only
+   once no deployed container mounts it. Entries marked `rotated_by: db_passwords`
    refuse to change outside `rotate-db-passwords.yml`, so a new database
    password never reaches a container before the database accepts it. Komodo's
    Compose `up` handles image/model/environment changes with `recreate: auto`.
@@ -285,7 +294,7 @@ These are not included as additional passwords/API keys in the count:
 6. **Qualify behavior, not spelling.** Validate Compose quietly and Ansible
    natively, then test each pinned reader with synthetic credentials: direct values
    absent from `Config.Env`, files readable by the actual UID, exact values
-   accepted, no silent fallback, and recreation after atomic replacement.
+   accepted, no silent fallback, and restart after atomic replacement.
    During an approved deployment verify Authentik/LDAP auth, SMTP including
    Nextcloud cron, Vaultwarden OIDC, VPN health/port forwarding, private ACME,
    Frigate MQTT/cameras, Arr APIs, Unpackerr and Recyclarr. Preserve Arr/OpenTofu

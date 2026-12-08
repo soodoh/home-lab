@@ -1,0 +1,108 @@
+---
+# Host-locked restart of deployed containers whose credential files changed.
+# Docker re-attaches bind mounts on every start, so a restarted container reads
+# the replaced file while keeping the definition Komodo deployed. Nothing here
+# runs Compose, so production.env from a newer revision cannot break it.
+# Serializes against Borgmatic, Docker image prune, and Komodo via the host lock.
+- name: Require mutation admission before restarting Compose containers
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
+- name: Require explicit target services for the restart
+  ansible.builtin.assert:
+    that: compose_native_restart_services | default([]) | length > 0
+    fail_msg: Locked Compose restart requires non-empty compose_native_restart_services.
+
+- name: List the deployed Compose containers
+  ansible.builtin.command:
+    argv:
+      - "{{ compose_native_docker_bin }}"
+      - ps
+      - --all
+      - --quiet
+      - --filter
+      - "label=com.docker.compose.project={{ compose_native_project_name }}"
+      - --filter
+      - label=com.docker.compose.oneoff=False
+  become: true
+  register: compose_native_restart_container_ids
+  changed_when: false
+  check_mode: false
+
+- name: Read each container's service and namespace sharing
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [compose_native_docker_bin, 'inspect', '--format', compose_native_restart_namespace_format]
+        + compose_native_restart_container_ids.stdout_lines
+      }}
+  vars:
+    compose_native_restart_namespace_format: >-
+      {% raw %}{{.Name}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.HostConfig.NetworkMode}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}{% endraw %}
+  become: true
+  register: compose_native_restart_inspect
+  changed_when: false
+  check_mode: false
+  when: compose_native_restart_container_ids.stdout_lines | length > 0
+
+# A container that joined another's network, PID or IPC namespace keeps the old
+# namespace when that container restarts, so it restarts after it.
+- name: Order the target containers so namespace owners restart first
+  ansible.builtin.set_fact:
+    compose_native_restart_order: >-
+      {%- set ns = namespace(owners=[], joiners=[]) -%}
+      {%- for line in compose_native_restart_inspect.stdout_lines | default([]) -%}
+        {%- set f = line.split('|') -%}
+        {%- if f[1] in compose_native_restart_services -%}
+          {%- if f[2:] | select('match', '^container:') | list | length > 0 -%}
+            {%- set ns.joiners = ns.joiners + [f[0] | regex_replace('^/', '')] -%}
+          {%- else -%}
+            {%- set ns.owners = ns.owners + [f[0] | regex_replace('^/', '')] -%}
+          {%- endif -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ (ns.owners | unique | sort) + (ns.joiners | unique | sort) }}
+    compose_native_restart_found_services: >-
+      {{ compose_native_restart_inspect.stdout_lines | default([])
+         | map('split', '|') | map(attribute=1)
+         | select('in', compose_native_restart_services) | unique | sort }}
+    cacheable: false
+
+- name: Require a deployed container for every target service
+  ansible.builtin.assert:
+    that: compose_native_restart_found_services == (compose_native_restart_services | unique | sort)
+    fail_msg: >-
+      No deployed container for
+      {{ compose_native_restart_services | unique | difference(compose_native_restart_found_services) | sort | join(', ') }}.
+
+- name: Restart target containers under the shared host lock
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [host_primitives_lock_command, '--wait', (compose_native_lock_timeout | string), '--',
+         compose_native_docker_bin, 'restart']
+        + compose_native_restart_order
+      }}
+  become: true
+  changed_when: true
+
+- name: Wait for restarted containers to report healthy or running
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [compose_native_docker_bin, 'inspect', '--format', compose_native_restart_health_format]
+        + compose_native_restart_order
+      }}
+  vars:
+    compose_native_restart_health_format: >-
+      {% raw %}{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}{% endraw %}
+  become: true
+  register: compose_native_restart_health
+  changed_when: false
+  check_mode: false
+  retries: "{{ (compose_native_wait_timeout | int / 5) | round(0, 'ceil') | int }}"
+  delay: 5
+  until: >-
+    compose_native_restart_health.rc == 0
+    and compose_native_restart_health.stdout_lines | reject('in', ['healthy', 'running']) | list | length == 0
