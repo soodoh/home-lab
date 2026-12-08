@@ -208,6 +208,9 @@ console.log("OpenFit credentials loaded");
                 "compose_native_runtime_env_group": gid,
                 "host_primitives_lock_command": str(fake_lock),
                 "compose_native_observed_cli": ["docker", "compose"],
+                "compose_native_observed_services": sorted({
+                    consumer for item in credentials["files"] for consumer in item["consumers"]
+                }),
                 "mutation_admission_admitted": True,
             }
 
@@ -242,6 +245,17 @@ console.log("OpenFit credentials loaded");
                         compose_native_refresh_credential_keys=["NEXTCLOUD_DB_PASSWORD"]),
                 [["nextcloud", "nextcloud-db"]],
                 "a live database change refreshes its consumers even when files are unchanged",
+            )
+
+            # A consumer added in Git but not yet deployed is left for Komodo to create;
+            # deployed consumers of the same file are still recreated.
+            deployed = [name for name in variables["compose_native_observed_services"] if name != "unpackerr"]
+            rerotated = {**db_rotated, "SONARR_API_KEY": "second-sonarr-key"}
+            self.assertEqual(publish(rerotated, compose_native_observed_services=deployed), [["recyclarr", "sonarr"]])
+            self.assertEqual(
+                publish({**rerotated, "SONARR_API_KEY": "third-sonarr-key"}, compose_native_observed_services=["postgres"]),
+                [],
+                "a change whose consumers are all undeployed recreates nothing",
             )
 
     def test_credential_rendering_and_openfit_delivery(self) -> None:
