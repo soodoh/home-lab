@@ -193,7 +193,8 @@
           {{ ['/usr/bin/docker', 'exec', '--user', '1000:1000', item.container,
               'sh', '-ec', site_process_key_check, 'verify', item.process] + item.variables }}
       vars:
-        site_process_key_check: !unsafe |
+        # Plain shell: it holds no Jinja delimiters.
+        site_process_key_check: |
           match=$1; shift
           key=""
           found=0
