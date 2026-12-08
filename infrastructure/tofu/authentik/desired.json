@@ -1,5 +1,18 @@
 {
   "applicationPolicyBindings": {
+    "8969479a-4ea5-4c53-ab6c-73185cb27e96": {
+      "application_slug": "paperclip",
+      "enabled": true,
+      "failure_result": false,
+      "group": null,
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null,
+      "user_ref": "paperclip"
+    },
     "f6c38512-b5d8-4d90-b089-debc8f4ca99b": {
       "application_slug": "nextcloud",
       "enabled": true,
@@ -300,6 +313,18 @@
     "open_in_new_tab": false
   },
   "applications": {
+    "paperclip": {
+      "group": "Other",
+      "meta_description": "Paperclip agent orchestration",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://paperclip.ts.diloreto.com",
+      "name": "Paperclip",
+      "policy_engine_mode": "any",
+      "provider_id": "paperclip",
+      "provider_type": "proxy",
+      "slug": "paperclip"
+    },
     "hermes": {
       "group": "Other",
       "meta_description": "Hermes Agent dashboard",
@@ -1196,7 +1221,8 @@
         "ddns-updater",
         "tailscale-control",
         "mindwtr",
-        "mousehole"
+        "mousehole",
+        "paperclip"
       ],
       "type": "proxy"
     },
@@ -1224,6 +1250,14 @@
     "skip_path_regex": ""
   },
   "proxyProviders": {
+    "paperclip": {
+      "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
+      "external_host": "https://paperclip.ts.diloreto.com",
+      "internal_host": "http://paperclip:3101",
+      "internal_host_ssl_validation": false,
+      "mode": "proxy",
+      "name": "Paperclip"
+    },
     "mousehole": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
       "external_host": "https://mousehole.ts.diloreto.com",

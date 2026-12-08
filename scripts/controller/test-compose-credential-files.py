@@ -24,9 +24,11 @@ from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # 
 
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 CLI_PROXY = {
-    "API_KEY": 'synthetic-"api"',
+    "DOTFILES_CLI_PROXY_API_KEY": 'synthetic-"dotfiles"-client-key-fixture',
+    "HERMES_CLI_PROXY_API_KEY": "synthetic-$hermes-client-key-fixture-0",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
+    "PAPERCLIP_CLI_PROXY_API_KEY": "synthetic-$paperclip-client-key-fixture",
 }
 CATALOG_REVISION = "CLI_PROXY_OPENROUTER_CATALOG_REVISION"
 
@@ -79,6 +81,7 @@ def _synthetic_production() -> dict[str, str]:
     # Keys with declared authority rules (sops_authority_key_rules) take conforming values.
     values["PROWLARR_API_KEY"] = "synthetic-prowlarr-api-key-00001"
     values["BOOKORBIT_REQUEST_ENCRYPTION_KEY"] = "5e" * 32
+    values["PAPERCLIP_DB_PASSWORD"] = "SyntheticPaperclipDbPassword0001"
     values["FRIGATE_MQTT_USER"] = "synthetic-frigate"
     values["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
     values["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
@@ -347,7 +350,10 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(recyclarr["RADARR_API_KEY"], production["RADARR_API_KEY"])
             proxy_path = work / "cli-proxy-api-config.yaml"
             cli = yaml.safe_load(proxy_path.read_text())
-            self.assertEqual(cli["access"]["api-keys"], [CLI_PROXY["API_KEY"]])
+            self.assertEqual(
+                cli["access"]["api-keys"],
+                [CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]],
+            )
             self.assertEqual(cli["remote-management"]["secret-key"], CLI_PROXY["MANAGEMENT_KEY"])
             self.assertEqual(cli["api-keys"]["openai-compatibility"], [{
                 "name": "OpenRouter",
@@ -373,13 +379,25 @@ console.log("OpenFit credentials loaded");
                 set(env_lines),
                 config_env_keys
                 | set(BINDINGS["sops_environment_keys"])
-                | {"VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "CLI_PROXY_API_KEY", CATALOG_REVISION},
+                | {
+                    "VAULTWARDEN_SSO_CLIENT_ID", "HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "HERMES_CLI_PROXY_API_KEY",
+                    "PAPERCLIP_CLI_PROXY_API_KEY", CATALOG_REVISION,
+                },
             )
             self.assertEqual(env_lines["HERMES_DASHBOARD_OIDC_CLIENT_SECRET"], json.dumps("h" * 64))
-            self.assertEqual(env_lines["CLI_PROXY_API_KEY"], json.dumps(CLI_PROXY["API_KEY"]).replace("$", "$$"))
+            self.assertEqual(
+                env_lines["HERMES_CLI_PROXY_API_KEY"],
+                json.dumps(CLI_PROXY["HERMES_CLI_PROXY_API_KEY"]).replace("$", "$$"),
+            )
+            self.assertEqual(
+                env_lines["PAPERCLIP_CLI_PROXY_API_KEY"],
+                json.dumps(CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]).replace("$", "$$"),
+            )
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
+            # The dotfiles key stays in the proxy config only; no service receives it.
+            self.assertNotIn(json.dumps(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"]), environment_path.read_text())
 
             # Upstream order and duplicates do not trigger a change.
             catalog.ids.reverse()
@@ -472,7 +490,7 @@ console.log("OpenFit credentials loaded");
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
             self.assertNotIn("h" * 64, result.stdout + result.stderr)
-            self.assertNotIn(CLI_PROXY["API_KEY"], result.stdout + result.stderr)
+            self.assertNotIn(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertEqual(catalog.requests, 1)
 
             compose = subprocess.run(

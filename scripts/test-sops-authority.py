@@ -33,7 +33,12 @@ VALID = {
         "komodo": {"client_secret": "k" * 48}, "hass": {"client_secret": "h-" * 30},
     }},
     "download_clients": {"qbittorrent_username": "fixture", "qbittorrent_password": "q" * 32},
-    "cli_proxy": {"OPENROUTER_API_KEY": "sk-or-fixture"},
+    "cli_proxy": {
+        "OPENROUTER_API_KEY": "sk-or-fixture",
+        "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
+        "HERMES_CLI_PROXY_API_KEY": "h" * 32,
+        "PAPERCLIP_CLI_PROXY_API_KEY": "p" * 32,
+    },
 }
 
 # (authority, key path, invalid value, reported key) — one row per rule shape.
@@ -51,6 +56,7 @@ INVALID = [
     ("authentik", ["oauthProviders", "hass", "client_secret"], "h" * 47 + "!", "authentik.oauthProviders.hass.client_secret"),
     ("download_clients", ["qbittorrent_password"], "q" * 31, "download_clients.qbittorrent_password"),
     ("cli_proxy", ["OPENROUTER_API_KEY"], "sk or fixture", "cli_proxy.OPENROUTER_API_KEY"),
+    ("cli_proxy", ["HERMES_CLI_PROXY_API_KEY"], "h" * 31, "cli_proxy.HERMES_CLI_PROXY_API_KEY"),
 ]
 
 
@@ -87,13 +93,31 @@ class CredentialAuthorityRulesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_absent_optional_keys_are_left_to_consumers(self) -> None:
-        result = self.load({"production": {}, "cli_proxy": {}})
+        client_keys = {k: v for k, v in VALID["cli_proxy"].items() if k != "OPENROUTER_API_KEY"}
+        result = self.load({"production": {}, "cli_proxy": client_keys})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_required_keys_are_refused_when_absent(self) -> None:
         result = self.load({"download_clients": {"qbittorrent_password": "q" * 32}})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("download_clients.qbittorrent_username (missing)", result.stdout)
+
+    def test_cli_proxy_client_keys_are_required(self) -> None:
+        payload = dict(VALID["cli_proxy"])
+        del payload["DOTFILES_CLI_PROXY_API_KEY"]
+        result = self.load({"cli_proxy": payload})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY (missing)", result.stdout)
+
+    def test_cli_proxy_client_keys_must_be_distinct_without_the_value(self) -> None:
+        shared = "s" * 40
+        payload = dict(VALID["cli_proxy"], HERMES_CLI_PROXY_API_KEY=shared, PAPERCLIP_CLI_PROXY_API_KEY=shared)
+        result = self.load({"cli_proxy": payload})
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("reason=shared_values", output)
+        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY/HERMES_CLI_PROXY_API_KEY/PAPERCLIP_CLI_PROXY_API_KEY", output)
+        self.assertNotIn(shared, output)
 
     def test_each_rule_refuses_its_invalid_shape_by_key_without_the_value(self) -> None:
         for authority, path, value, reported in INVALID:

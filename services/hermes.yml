@@ -38,7 +38,7 @@ services:
       HERMES_DASHBOARD_OIDC_CLIENT_SECRET: ${HERMES_DASHBOARD_OIDC_CLIENT_SECRET:?Set HERMES_DASHBOARD_OIDC_CLIENT_SECRET in .env}
       HERMES_DASHBOARD_OIDC_SCOPES: "openid profile email offline_access"
       OPENAI_BASE_URL: "http://cli-proxy-api-internal:8317/v1"
-      OPENAI_API_KEY: ${CLI_PROXY_API_KEY:?Set CLI_PROXY_API_KEY in .env}
+      OPENAI_API_KEY: ${HERMES_CLI_PROXY_API_KEY:?Set HERMES_CLI_PROXY_API_KEY in .env}
     volumes:
       - type: bind
         source: /srv/home-lab-state/hermes-data
