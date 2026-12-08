@@ -191,8 +191,10 @@ deny contains sprintf("credentials: declared credential file %s is not reference
 	not path in compose_referenced_credential_paths
 }
 
-# Each manifest entry names exactly the Compose services that mount its file, so
-# credential publication recreates the right consumers when the file changes.
+# Each manifest entry names exactly the Compose services that mount its file, and
+# those that share a mounting service's namespaces, so credential publication
+# recreates the right consumers when the file changes. A container joined to a
+# recreated container's network or PID namespace loses it and cannot restart.
 compose_service_secret_source(ref) := ref if {
 	is_string(ref)
 } else := ref.source if {
@@ -200,7 +202,7 @@ compose_service_secret_source(ref) := ref if {
 	is_string(ref.source)
 } else := ""
 
-credential_consumers_by_path[file] contains name if {
+credential_mounts_by_path[file] contains name if {
 	some path in included_compose_paths
 	path in object.keys(files)
 	secrets := object.get(files[path], "secrets", {})
@@ -211,13 +213,34 @@ credential_consumers_by_path[file] contains name if {
 	startswith(file, "/etc/docker-compose/credentials/")
 }
 
-credential_consumers_by_path[file] contains name if {
+credential_mounts_by_path[file] contains name if {
 	some path in included_compose_paths
 	path in object.keys(files)
 	some name, svc in object.get(files[path], "services", {})
 	some vol in object.get(svc, "volumes", [])
 	file := compose_volume_source(vol)
 	startswith(file, "/etc/docker-compose/credentials/")
+}
+
+compose_namespace_parents(svc) := {trim_prefix(mode, "service:") |
+	some key in ["network_mode", "pid", "ipc"]
+	mode := object.get(svc, key, "")
+	is_string(mode)
+	startswith(mode, "service:")
+}
+
+credential_consumers_by_path[file] contains name if {
+	some file, mounted in credential_mounts_by_path
+	some name in mounted
+}
+
+credential_consumers_by_path[file] contains name if {
+	some path in included_compose_paths
+	path in object.keys(files)
+	some name, svc in object.get(files[path], "services", {})
+	some parent in compose_namespace_parents(svc)
+	some file, mounted in credential_mounts_by_path
+	parent in mounted
 }
 
 deny contains sprintf("credentials: consumers of %s must be %v, not %v", [entry.path, sort(mounted), sort(declared)]) if {

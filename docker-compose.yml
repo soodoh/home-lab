@@ -4,6 +4,7 @@ include:
   - ./services/bookorbit.yml
   - ./services/cli-proxy-api.yml
   - ./services/hermes.yml
+  - ./services/paperclip.yml
   - ./services/livesync.yml
   - ./services/hass.yml
   - ./services/gaming.yml

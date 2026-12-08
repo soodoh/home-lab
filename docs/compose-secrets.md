@@ -11,7 +11,8 @@ activation. Never print resolved Compose, container environment values or
 application configuration containing credentials.
 
 All pinned applications use native file readers or supported image startup
-adapters, including Openfit's mounted `/app/.env` secret file. The
+adapters, including Openfit's mounted `/app/.env` secret file, except
+Paperclip's database URL (below). The
 OpenVPN username and AWS access-key ID are credential-pair components. Other
 usernames, OAuth client IDs and camera addresses are cataloged separately below.
 Shared Arr keys have one authority but separately scoped consumer delivery.
@@ -44,6 +45,17 @@ even after initialization. Keep it mounted as a protected startup input;
 OIDC-only mode and ingress still block setup. Do not retain a bootstrap admin
 password after the temporary account is retired, publish uninitialized setup,
 or copy a setup token to shell history.
+
+Paperclip reads its database only from `DATABASE_URL` and has no file
+interface. Its Compose `command` is a `/bin/sh` wrapper that reads
+`PAPERCLIP_DB_PASSWORD` from the mounted `paperclip_pg_app_password` file,
+exports `DATABASE_URL` and `exec`s the image's CMD. The password stays out of
+Compose and Docker metadata but sits in the server's process environment, so
+every agent process inherits it and can read it from `/proc/*/environ`.
+Paperclip's managed Claude settings blank `DATABASE_URL` for Claude Code's own
+tools, which hides it from casual use but is not a boundary.
+`paperclip-db` reads the same SOPS password natively through
+`POSTGRES_PASSWORD_FILE` from a separate reader-specific file.
 
 These declarations are **not proof of current live state**. Frigate camera
 URLs use its native credential placeholders, and Recyclarr API-key references
@@ -193,9 +205,13 @@ These are not included as additional passwords/API keys in the count:
   credential rotation remains a separately approved application operation.
 - [`cli-proxy-api.yml`](../services/cli-proxy-api.yml) already mounts its protected
   rendered YAML configuration. Its management key and upstream `OPENROUTER_API_KEY`
-  stay out of Compose env; the separate client key is passed to Hermes through
-  protected `production.env`. OAuth refresh/session files remain sensitive
-  application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).
+  stay out of Compose env. Each client has its own key, and the SOPS load refuses
+  two that match. `HERMES_CLI_PROXY_API_KEY` and `PAPERCLIP_CLI_PROXY_API_KEY`
+  reach their services through protected `production.env` (Paperclip passes its
+  key on as `ANTHROPIC_AUTH_TOKEN`, which its agents inherit).
+  `DOTFILES_CLI_PROXY_API_KEY` is only accepted by the proxy: the personal
+  dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
+  OAuth refresh/session files remain sensitive application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).
 - [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
   CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,
   group `5984`, mode `0440`) directly under `/opt/couchdb/etc/local.d/` with no
@@ -235,7 +251,7 @@ These are not included as additional passwords/API keys in the count:
    behavior tests to use the same source split; preserve the single Authentik
    authority for Vaultwarden OIDC.
 3. **Declare and provision least-privilege mounts.** Add secret files to the owning
-   included Compose documents and grant them only to consumers. Do not mount the
+   included Compose documents and grant them only to services that read them. Do not mount the
    whole credentials directory. Standalone Compose `secrets.file` ignores
    `uid`/`gid`/`mode` overrides: set real source-file metadata in Ansible. Authentik
    runs as UID 1000; Recyclarr explicitly runs as 1000:1000; Nextcloud's PHP/cron
@@ -249,8 +265,9 @@ These are not included as additional passwords/API keys in the count:
    can leave an existing bind mount pointing at the old inode. An unchanged file
    path is not a changed Compose environment, so do not rely on `recreate: auto`
    to propagate a new value. Each `services/credentials.json` entry lists its
-   `consumers` (the Compose services that mount it; the policy contracts keep that
-   list equal to the actual mounts). Credential publication
+   `consumers`: the Compose services that mount it, plus services that share a
+   mounting service's network, PID or IPC namespace, which lose it when that
+   container is recreated. The policy contracts keep the list equal to both. Credential publication
    ([`publish.yml`](../ansible/roles/compose_native/tasks/publish.yml)) registers
    which files changed and recreates exactly their consumers under the host lock,
    without exposing secret digests. Entries marked `rotated_by: db_passwords`

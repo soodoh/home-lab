@@ -99,14 +99,18 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - authentik-db
-      - authentik-outpost
-      - auth-ingress
-      - gost-ingress
-      - hass-ingress
-      - admin-apps-ingress
-      - arr-ingress
-      - authentik-egress
+      authentik-db: {}
+      authentik-outpost: {}
+      auth-ingress: {}
+      gost-ingress: {}
+      hass-ingress: {}
+      admin-apps-ingress: {}
+      arr-ingress: {}
+      paperclip-ingress:
+        # The Paperclip fence admits only this address to paperclip-gate and
+        # keeps Paperclip's agents from opening connections to Authentik.
+        ipv4_address: 172.26.34.2
+      authentik-egress: {}
 
   authentik-worker:
     image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398

@@ -1,0 +1,14 @@
+{
+  "availableModels": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+  "enforceAvailableModels": true,
+  "env": {
+    "DISABLE_AUTOUPDATER": "1",
+    "DATABASE_URL": "",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"
+  },
+  "attribution": {
+    "commit": ""
+  }
+}

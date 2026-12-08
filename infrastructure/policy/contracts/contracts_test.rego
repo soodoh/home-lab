@@ -266,6 +266,29 @@ test_credential_consumers_must_match_compose_mounts if {
 	startswith(m, "credentials: consumers of /etc/docker-compose/credentials/app-token")
 }
 
+test_credential_consumers_include_namespace_dependents if {
+	compose_root := {"path": "docker-compose.yml", "contents": {"include": ["./services/sample.yml"]}}
+	sample := {"path": "services/sample.yml", "contents": {
+		"secrets": {"app_token": {"file": "/etc/docker-compose/credentials/app-token"}},
+		"services": {
+			"app": object.union(hardened_app_base, {"secrets": ["app_token"]}),
+			"sidecar": object.union(hardened_app_base, {"network_mode": "service:app"}),
+			"watcher": object.union(hardened_app_base, {"pid": "service:app"}),
+		},
+	}}
+	token := {"path": "/etc/docker-compose/credentials/app-token", "key": "A", "owner": "0", "mode": "0400"}
+
+	good := {"path": "services/credentials.json", "contents": {"files": [
+		object.union(token, {"consumers": ["app", "sidecar", "watcher"]}),
+	]}}
+	count({m | some m in main.deny; startswith(m, "credentials:")}) == 0 with input as [compose_root, sample, good]
+
+	mounts_only := {"path": "services/credentials.json", "contents": {"files": [
+		object.union(token, {"consumers": ["app"]}),
+	]}}
+	"credentials: consumers of /etc/docker-compose/credentials/app-token must be [\"app\", \"sidecar\", \"watcher\"], not [\"app\"]" in main.deny with input as [compose_root, sample, mounts_only]
+}
+
 test_credential_rotation_owner_is_db_passwords if {
 	bad := {"path": "services/credentials.json", "contents": {"files": [{
 		"path": "/etc/docker-compose/credentials/db", "key": "DB", "owner": "0", "mode": "0400",

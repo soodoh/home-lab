@@ -137,6 +137,56 @@ The relay handshake does not authenticate a backend. Tailscale evaluates
 relay egress as the Docker-host node, not the work Mac. GOST cannot filter paths inside HTTPS tunnels. Treat loss of the proxy credential as loss
 of this network boundary and revoke it as described below.
 
+## Paperclip agent boundary
+
+Paperclip runs in passwordless `local_trusted` mode, which listens only on the
+container's loopback and gives board (owner) access to loopback peers it can
+attribute to a non-agent process. `paperclip-gate` shares Paperclip's network
+and PID namespaces as UID 1000 and forwards only the fixed
+`paperclip-ingress` address to loopback; Authentik's embedded outpost admits
+the single operator from encrypted identities before reaching it. A forwarder
+without the shared PID namespace, or running as another UID, receives no board
+access. Do not attach other services to `paperclip-ingress`: anything that
+reaches the forwarder is the board.
+
+Paperclip's board/agent separation is not a security boundary. Agents run
+Claude Code without prompts as the server's UID, can read the server's
+environment and secrets directory, and can obtain board access through the
+forwarder or by detaching from their run. The boundaries are external: a
+fine-grained GitHub token limited to the agent repositories, no Docker socket
+or host mounts beyond Paperclip state, and the `inet home_lab_paperclip`
+nftables table, which runs before Docker's own rules:
+
+- From `br-paperclip` it drops every private, tailnet, Docker-bridge and host
+  destination. Agents keep public internet access. `paperclip` pins public
+  resolvers, because the host's resolvers include Tailscale's
+  `100.100.100.100`, which the fence drops.
+- On `br-pc-ingress` only `authentik-server`, pinned at `172.26.34.2`, may open
+  connections, and only to `paperclip-gate`. Agents cannot reach Authentik's
+  listeners there, which would bypass Traefik and let them choose the
+  forwarded client address. Same-bridge filtering depends on `br_netfilter`,
+  which the role asserts.
+- It drops host-bound traffic from all four bridges, because internal Docker
+  bridges still give the host a gateway address.
+
+Native Ansible owns only that table and its systemd unit, and keeps the general
+flush-ruleset `nftables.service` disabled; never flush Docker or Tailscale rules.
+The verify play proves each drop, the outpost's path to the gate and public
+egress.
+
+CLIProxyAPI cannot scope a client key, so Paperclip's dedicated key is
+separately revocable but not limited to the Claude subscription: it reaches the
+paid OpenRouter aliases, and `paperclip-llm` exposes the management API, still
+protected by its own secret. Managed Claude Code settings restrict agents to
+the subscription models, which keeps honest runs off OpenRouter but does not
+stop an agent that calls the proxy directly. Watch OpenRouter spend, and
+revoke the key from `secrets/cli-proxy-api.sops.yaml` if it is misused. Paperclip passes its own environment, `DATABASE_URL` included, to agent
+processes. Managed settings blank it for Claude Code so a project's tests or
+migrations cannot reach `paperclip-db` by accident; a deliberate agent can
+still read the server's environment and reach the database. Treat anything
+bound to an agent, and every Paperclip company secret, as exposed to every
+agent.
+
 ## Automatic Compose deployment credentials
 
 Scheduled deployment holds no decryption authority. Komodo Periphery deploys

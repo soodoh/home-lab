@@ -555,10 +555,11 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertEqual(cfg["keep_monthly"], 12)
         self.assertEqual([r["label"] for r in cfg["repositories"]], ["games", "nfs"])
         pg_dbs = cfg["postgresql_databases"]
-        self.assertEqual(len(pg_dbs), 4)
+        self.assertEqual(len(pg_dbs), 5)
         self.assertEqual(
             [(db.get("hostname", "localhost"), db["name"]) for db in pg_dbs],
-            [("localhost", "authentik"), ("localhost", "bookorbit"), ("uchiyomi", "yomi"), ("uchiyomi-x", "yomi")],
+            [("localhost", "authentik"), ("localhost", "bookorbit"), ("localhost", "paperclip"),
+             ("uchiyomi", "yomi"), ("uchiyomi-x", "yomi")],
         )
         self.assertTrue(all(db["format"] == "custom" and db["compression"] == 0 for db in pg_dbs))
         mariadb_dbs = cfg["mariadb_databases"]
@@ -594,6 +595,9 @@ class BorgmaticTemplatesTest(unittest.TestCase):
         self.assertIn("/srv/home-lab-state/livesync-data/.delete", cfg["exclude_patterns"])
         self.assertIn("/srv/home-lab-state/bookorbit-data", cfg["source_directories"])
         self.assertIn("/srv/home-lab-state/bookorbit-data/read-aloud", cfg["exclude_patterns"])
+        # Paperclip's database is dumped from paperclip-db; its state directory keeps the secrets key.
+        self.assertIn("/srv/home-lab-state/paperclip", cfg["source_directories"])
+        self.assertFalse(any(p.startswith("/srv/home-lab-state/paperclip-postgres") for p in cfg["source_directories"]))
         wolf_root = "/mnt/games/wolf/profile-data/test-profile/WolfES-DE"
         wolf_sources = [path for path in cfg["source_directories"] if "/wolf/profile-data/" in path]
         wolf_excludes = [path for path in cfg["exclude_patterns"] if "/wolf/profile-data/" in path]

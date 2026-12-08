@@ -386,7 +386,7 @@ Because Hermes is single-operator, admitted users share one
 workspace under `/srv/home-lab-state/hermes-data`.
 
 `HERMES_DASHBOARD_OIDC_CLIENT_SECRET` (from Authentik SOPS) and
-`CLI_PROXY_API_KEY` (from `secrets/cli-proxy-api.sops.yaml`, mapped to
+`HERMES_CLI_PROXY_API_KEY` (Hermes's own key in `secrets/cli-proxy-api.sops.yaml`, mapped to
 `OPENAI_API_KEY` alongside `OPENAI_BASE_URL=http://cli-proxy-api-internal:8317/v1`
 over the internal `hermes-llm` bridge) are rendered into `/etc/docker-compose/production.env`
 by `compose_native`. Ensure `dashboard.trusted_proxies` in
@@ -397,6 +397,61 @@ To connect Hermex 2.0+ on iOS, enter `https://hermes.diloreto.com` as the server
 URL and complete **Sign In with Browser** through Authentik; Hermex completes
 native PKCE via Hermes's `/auth/native/*` broker and rotates sessions with
 Authentik refresh tokens (`offline_access`).
+
+### Paperclip on the tailnet
+
+Paperclip (`https://paperclip.ts.diloreto.com`) has no public router. Private
+Traefik hands every request to Authentik's embedded outpost, which admits only
+the `paperclip` direct user from encrypted identities and proxies to
+`paperclip-gate`; Paperclip itself has no login. See the
+[agent boundary](security.md#paperclip-agent-boundary) before changing its
+networks, mode or forwarder. The `paperclip` tag converges the network fence.
+Once Komodo has deployed Paperclip, the verify play checks the Authentik gate,
+the forwarder's board access, public egress and every fenced destination.
+
+Agents use the image's Claude Code through CLIProxyAPI on the Claude
+subscription, like the work `cc` launcher: Compose sets `ANTHROPIC_BASE_URL`
+and the dedicated key as `ANTHROPIC_AUTH_TOKEN`. That key also reaches
+OpenRouter, so managed settings limit Claude Code to the three subscription
+models below; see the [agent boundary](security.md#paperclip-agent-boundary).
+Git-owned
+[managed settings and `CLAUDE.md`](../services/data/paperclip/claude/), the
+[shared skills plugin](../services/data/paperclip/claude-plugin/) and the
+[system git identity](../services/data/paperclip/gitconfig) are mounted
+outside `/paperclip`, whose entrypoint re-owns everything beneath it. Update the
+copied skills from the dotfiles profile deliberately; they are not synced.
+
+After the first deployment, configure the application-owned state:
+
+1. Create a fine-grained GitHub token for the owner, limited to the agent
+   repositories, with read/write contents, pull requests and issues (workflows
+   only if agents edit CI) and no administration. Store it as the company
+   secret `GH_TOKEN`, which Paperclip also uses to clone private repositories,
+   and bind it to each agent's `GH_TOKEN` environment variable.
+2. Create `claude_local` agents with an explicit CLIProxyAPI subscription model:
+   `claude-opus-5-5` at high effort for planning and review,
+   `claude-sonnet-5-5` at high effort for engineering and `claude-haiku-5-5`
+   for routine watchers. Per-task overrides can change model and effort.
+3. Protect each agent repository's default branch so changes arrive by pull
+   request.
+
+Paperclip keeps its database in `paperclip-db`, a dedicated PostgreSQL
+container, rather than its embedded server. Borgmatic dumps it with the other
+databases, and `borgmatic restore` restores it. Paperclip's own dumps are
+disabled because agents could alter them. The rest of
+`/srv/home-lab-state/paperclip`, including the local secrets key, is backed up
+as files. Paperclip accepts its database only as `DATABASE_URL`, so Compose
+builds it from the rotated password file; the final `exec` must follow the
+image's CMD. `db_passwords` rotates the password and recreates `paperclip`,
+`paperclip-db` and `paperclip-gate`, which shares the server's namespaces. Generate `PAPERCLIP_DB_PASSWORD` as letters and digits only, since
+it is embedded unencoded in the URL:
+
+```sh
+sops set secrets/production.sops.yaml '["PAPERCLIP_DB_PASSWORD"]' "\"$(openssl rand -hex 32)\""
+```
+
+Renovate opens Paperclip updates as manual pull requests: read the release
+notes for migrations, breaking changes and a changed CMD before merging.
 
 ### Obsidian Self-hosted LiveSync
 
@@ -644,7 +699,7 @@ idempotently from `FRIGATE_MQTT_USER`/`FRIGATE_MQTT_PASSWORD` (and optional
 `MOSQUITTO_IOT_USER`/`MOSQUITTO_IOT_PASSWORD`) in `secrets/production.sops.yaml`
 and reloads Mosquitto via `SIGHUP`.
 
-PostgreSQL (`authentik-postgres`, `bookorbit-db`) and MariaDB (`nextcloud-db`)
+PostgreSQL (`authentik-postgres`, `bookorbit-db`, `paperclip-db`) and MariaDB (`nextcloud-db`)
 ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
 its DB password into `config.php` at bootstrap. After rotating a database
 password in `secrets/production.sops.yaml`, run the approval-gated playbook.
@@ -831,6 +886,27 @@ recreates CLIProxyAPI as that file's consumer. Komodo-only deploys, including th
 morning schedule, reuse the last Ansible-rendered catalog. After deployment,
 check `/v1/models` with the gateway key and verify a prefixed model routes as
 intended. Prefer exact IDs in Pi and Claude Code to distinguish upstreams.
+
+### CLIProxyAPI client keys
+
+CLIProxyAPI does not issue keys: it accepts any value listed under
+`access.api-keys` in
+[`config.yaml.j2`](../services/data/cli-proxy-api/config.yaml.j2). Each client
+has its own `<CLIENT>_CLI_PROXY_API_KEY` in `secrets/cli-proxy-api.sops.yaml`.
+The `sops_authority` key rules require the dotfiles, Hermes and Paperclip keys,
+and the load refuses two keys with the same value. To add a client, generate a
+key, then list it in the template, the key rules and the distinct group, and
+deliver it to the client:
+
+```sh
+openssl rand -hex 32 | jq -Rs 'rtrimstr("\n")' |
+  sops set --value-stdin secrets/cli-proxy-api.sops.yaml '["<CLIENT>_CLI_PROXY_API_KEY"]'
+```
+
+To revoke or rotate a key, remove or replace its value, run `site.yml --tags compose`
+and deploy the client that uses it. Rotating the dotfiles key also requires
+updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials. Treat
+keys added in the management UI as drift from Git and SOPS.
 
 ### Wolf startup and memory containment
 

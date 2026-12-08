@@ -112,3 +112,24 @@
           {%- endfor -%}
           {{ ns.bad }}
       no_log: false
+
+    - name: Refuse credential keys that must differ but share a value
+      ansible.builtin.assert:
+        that: sops_authority_shared_values | length == 0
+        # Names the keys only; values never enter the message.
+        fail_msg: "sops_authority=refused reason=shared_values keys={{ sops_authority_shared_values | join(',') }}"
+      vars:
+        sops_authority_shared_values: >-
+          {%- set ns = namespace(bad=[]) -%}
+          {%- for name in sops_authority_requested -%}
+            {%- set data = sops_authority_data[name] -%}
+            {%- for group in sops_authority_distinct_keys.get(name, []) -%}
+              {%- set present = group | select('in', data) | list -%}
+              {%- set values = present | map('extract', data) | list -%}
+              {%- if values | unique | length != values | length -%}
+                {%- set ns.bad = ns.bad + [name ~ '.' ~ present | join('/')] -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.bad }}
+      no_log: false
