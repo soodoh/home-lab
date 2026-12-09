@@ -106,10 +106,6 @@ services:
       hass-ingress: {}
       admin-apps-ingress: {}
       arr-ingress: {}
-      paperclip-ingress:
-        # The Paperclip fence admits only this address to paperclip-gate and
-        # keeps Paperclip's agents from opening connections to Authentik.
-        ipv4_address: 172.26.34.2
       authentik-egress: {}
 
   authentik-worker:

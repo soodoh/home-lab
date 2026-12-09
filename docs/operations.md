@@ -400,78 +400,6 @@ URL and complete **Sign In with Browser** through Authentik; Hermex completes
 native PKCE via Hermes's `/auth/native/*` broker and rotates sessions with
 Authentik refresh tokens (`offline_access`).
 
-### Paperclip on the tailnet
-
-Paperclip (`https://paperclip.ts.diloreto.com`) has no public router. Private
-Traefik hands every request to Authentik's embedded outpost, which admits only
-the `paperclip` direct user from encrypted identities and proxies to
-`paperclip-gate`; Paperclip itself has no login. See the
-[agent boundary](security.md#paperclip-agent-boundary) before changing its
-networks, mode or forwarder. The `paperclip` tag converges the network fence.
-Once Komodo has deployed Paperclip, the verify play checks the Authentik gate,
-the forwarder's board access, public egress and every fenced destination.
-
-Agents use the image's Claude Code through CLIProxyAPI on the Claude
-subscription, through a Paperclip "Messages API" connection. Paperclip owns the
-credentials its agents use: a selected connection replaces any server
-environment, and its custom endpoints accept plain HTTP only on loopback. So
-`paperclip-llm-gate` forwards `http://127.0.0.1:8317` inside Paperclip's network
-namespace to CLIProxyAPI, and the connection holds Paperclip's dedicated key.
-The verify play checks that the relay reaches CLIProxyAPI. That key also reaches
-OpenRouter, so managed settings limit Claude Code to the three subscription
-models below; see the [agent boundary](security.md#paperclip-agent-boundary).
-Git-owned
-[managed settings and `CLAUDE.md`](../services/data/paperclip/claude/), the
-[shared skills plugin](../services/data/paperclip/claude-plugin/) and the
-[system git identity](../services/data/paperclip/gitconfig) are mounted
-outside `/paperclip`, whose entrypoint re-owns everything beneath it. Update the
-copied skills from the dotfiles profile deliberately; they are not synced.
-
-After the first deployment, configure the application-owned state:
-
-1. Under **Connectors**, connect **Messages API** to `http://127.0.0.1:8317`
-   with Paperclip's key, sent as a Bearer token, and the models
-   `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`. Copy the key
-   without printing it:
-   `sops -d --extract '["PAPERCLIP_CLI_PROXY_API_KEY"]' secrets/cli-proxy-api.sops.yaml | pbcopy`.
-   Choose it for each agent under **Advanced / Custom Gateway**, not a
-   subscription sign-in, and run the agent's test.
-2. Create a fine-grained GitHub token for the owner, limited to the agent
-   repositories, with read/write contents, pull requests and issues (workflows
-   only if agents edit CI) and no administration. Store it as the company
-   secret `GH_TOKEN`, which Paperclip also uses to clone private repositories,
-   and bind it to each agent's `GH_TOKEN` environment variable.
-3. Create `claude_local` agents with an explicit CLIProxyAPI subscription model:
-   `claude-opus-5-5` at high effort for planning and review,
-   `claude-sonnet-5-5` at high effort for engineering and `claude-haiku-5-5`
-   for routine watchers. Per-task overrides can change model and effort.
-4. Protect each agent repository's default branch so changes arrive by pull
-   request.
-
-Paperclip keeps its database in `paperclip-db`, a dedicated PostgreSQL
-container, rather than its embedded server. Borgmatic dumps it with the other
-databases, and `borgmatic restore` restores it. Paperclip's own dumps are
-disabled because agents could alter them. The rest of
-`/srv/home-lab-state/paperclip`, including the local secrets key, is backed up
-as files. Paperclip accepts its database only as `DATABASE_URL`, so Compose
-builds it from the rotated password file; the final `exec` must follow the
-image's CMD. `db_passwords` rotates the password and restarts `paperclip`,
-`paperclip-db`, `paperclip-gate` and `paperclip-llm-gate`, which share the
-server's namespaces. Generate `PAPERCLIP_DB_PASSWORD` as letters and digits only, since
-it is embedded unencoded in the URL:
-
-```sh
-sops set secrets/production.sops.yaml '["PAPERCLIP_DB_PASSWORD"]' "\"$(openssl rand -hex 32)\""
-```
-
-Renovate opens Paperclip updates as manual pull requests: read the release
-notes for migrations, breaking changes and a changed CMD before merging.
-Compose points the server's runner verifier at the image's provider pack
-(`PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT`), because the official image fails
-every Claude Runner agent's test otherwise
-([#18557](https://github.com/paperclipai/paperclip/issues/18557)). Remove both
-variables once a release includes the upstream fix, #20710.
-
 ### Obsidian Self-hosted LiveSync
 
 LiveSync (`https://livesync.diloreto.com`) runs official Apache CouchDB 3.x
@@ -718,7 +646,7 @@ idempotently from `FRIGATE_MQTT_USER`/`FRIGATE_MQTT_PASSWORD` (and optional
 `MOSQUITTO_IOT_USER`/`MOSQUITTO_IOT_PASSWORD`) in `secrets/production.sops.yaml`
 and reloads Mosquitto via `SIGHUP`.
 
-PostgreSQL (`authentik-postgres`, `bookorbit-db`, `paperclip-db`) and MariaDB (`nextcloud-db`)
+PostgreSQL (`authentik-postgres`, `bookorbit-db`) and MariaDB (`nextcloud-db`)
 ignore `*_PASSWORD_FILE` after initial database creation, and Nextcloud writes
 its DB password into `config.php` at bootstrap. After rotating a database
 password in `secrets/production.sops.yaml`, run the approval-gated playbook.
@@ -921,7 +849,7 @@ CLIProxyAPI does not issue keys: it accepts any value listed under
 `access.api-keys` in
 [`config.yaml.j2`](../services/data/cli-proxy-api/config.yaml.j2). Each client
 has its own `<CLIENT>_CLI_PROXY_API_KEY` in `secrets/cli-proxy-api.sops.yaml`.
-The `sops_authority` key rules require the dotfiles, Hermes, Paperclip and
+The `sops_authority` key rules require the dotfiles, Hermes and
 GitHub Actions keys, and the load refuses two keys with the same value. To add a
 client, generate a key, then list it in the template, the key rules and the
 distinct group, and deliver it to the client:
@@ -933,9 +861,8 @@ openssl rand -hex 32 | jq -Rs 'rtrimstr("\n")' |
 
 To revoke or rotate a key, remove or replace its value, run `site.yml --tags compose`
 and deploy the client that uses it. Rotating the dotfiles key also requires
-updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials;
-rotating Paperclip's key requires reconnecting its Messages API connection with
-the new value. Rotating the GitHub Actions key requires replacing the
+updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials.
+Rotating the GitHub Actions key requires replacing the
 `AGENT_PROXY_API_KEY` secret in each agent repository's `agents` environment,
 without printing it:
 

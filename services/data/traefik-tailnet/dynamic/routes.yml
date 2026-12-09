@@ -69,15 +69,6 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
-    # Authentik's embedded outpost forwards admitted requests to paperclip-gate.
-    paperclip:
-      rule: "Host(`paperclip.ts.diloreto.com`)"
-      entryPoints: [tailnet]
-      service: authentik
-      tls:
-        certResolver: tailnet
-        domains:
-          - main: "*.ts.diloreto.com"
     prowlarr:
       rule: "Host(`prowlarr.ts.diloreto.com`)"
       entryPoints: [tailnet]

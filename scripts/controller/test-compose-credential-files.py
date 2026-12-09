@@ -29,7 +29,6 @@ CLI_PROXY = {
     "HERMES_CLI_PROXY_API_KEY": "synthetic-$hermes-client-key-fixture-0",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
-    "PAPERCLIP_CLI_PROXY_API_KEY": "synthetic-$paperclip-client-key-fixture",
 }
 CATALOG_REVISION = "CLI_PROXY_OPENROUTER_CATALOG_REVISION"
 
@@ -82,7 +81,6 @@ def _synthetic_production() -> dict[str, str]:
     # Keys with declared authority rules (sops_authority_key_rules) take conforming values.
     values["PROWLARR_API_KEY"] = "synthetic-prowlarr-api-key-00001"
     values["BOOKORBIT_REQUEST_ENCRYPTION_KEY"] = "5e" * 32
-    values["PAPERCLIP_DB_PASSWORD"] = "SyntheticPaperclipDbPassword0001"
     values["FRIGATE_MQTT_USER"] = "synthetic-frigate"
     values["TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID"] = "ASYNTHETICKEY12345678"
     values["TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY"] = "SyntheticKey/With+Base64=Characters12345678"
@@ -423,7 +421,7 @@ console.log("OpenFit credentials loaded");
                 cli["access"]["api-keys"],
                 [
                     CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], CLI_PROXY["HERMES_CLI_PROXY_API_KEY"],
-                    CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"], CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"],
+                    CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"],
                 ],
             )
             self.assertEqual(cli["remote-management"]["secret-key"], CLI_PROXY["MANAGEMENT_KEY"])
@@ -456,9 +454,7 @@ console.log("OpenFit credentials loaded");
             # Secrets reach their services as files; production.env stays non-secret.
             self.assertEqual((work / "hermes-dashboard-oidc-client-secret").read_text(), "h" * 64)
             self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), CLI_PROXY["HERMES_CLI_PROXY_API_KEY"])
-            # Paperclip's key lives in its own connection, not a rendered file.
-            self.assertFalse((work / "paperclip-cli-proxy-api-key").exists())
-            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]):
+            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"]):
                 self.assertNotIn(value, environment_path.read_text())
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
@@ -812,9 +808,9 @@ console.log("OpenFit credentials loaded");
             locked = work / "locked.jsonl"
             fake_lock = _passthrough_lock(work, locked)
             fake_docker = _fake_docker(work, [
-                {"name": "paperclip-gate", "service": "paperclip-gate",
+                {"name": "portal-gate", "service": "portal-gate",
                  "network": "container:abc123", "pid": "container:abc123"},
-                {"name": "paperclip", "service": "paperclip"},
+                {"name": "portal", "service": "portal"},
                 {"name": "nextcloud", "service": "nextcloud"},
                 {"name": "hermes", "service": "hermes"},
             ])
@@ -838,12 +834,12 @@ console.log("OpenFit credentials loaded");
                     "tasks": [{"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "restart"}}],
                 }])
 
-            ok = restart(["paperclip-gate", "paperclip", "nextcloud", "paperclip"])
+            ok = restart(["portal-gate", "portal", "nextcloud", "portal"])
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             argv = [json.loads(line) for line in locked.read_text().splitlines()]
             # One locked call; namespace owners restart before the containers that join them.
             self.assertEqual(argv, [["--wait", "9", "--", str(fake_docker), "restart",
-                                     "nextcloud", "paperclip", "paperclip-gate"]])
+                                     "nextcloud", "portal", "portal-gate"]])
 
             missing = restart(["nextcloud", "not-deployed"])
             self.assertNotEqual(missing.returncode, 0)
@@ -857,18 +853,18 @@ console.log("OpenFit credentials loaded");
             stack = komodo / "stacks" / "home-lab"
             (stack / "services").mkdir(parents=True)
             (stack / "docker-compose.yml").write_text(
-                "include:\n  - ./services/hermes.yml\n  - ./services/paperclip.yml\n", encoding="utf-8")
+                "include:\n  - ./services/hermes.yml\n  - ./services/portal.yml\n", encoding="utf-8")
             # A variable the rendered production.env no longer defines must not matter.
             (stack / "services" / "hermes.yml").write_text(
                 "services:\n  hermes:\n    environment:\n      KEY: ${RETIRED_KEY:?gone}\n"
                 "    ports:\n      - ${HERMES_IP}:9119:9119\n", encoding="utf-8")
-            (stack / "services" / "paperclip.yml").write_text(
-                "services:\n  paperclip: {}\n  paperclip-gate:\n    network_mode: service:paperclip\n",
+            (stack / "services" / "portal.yml").write_text(
+                "services:\n  portal: {}\n  portal-gate:\n    network_mode: service:portal\n",
                 encoding="utf-8")
             containers = [
                 {"name": "hermes", "service": "hermes"},
-                {"name": "paperclip", "service": "paperclip"},
-                {"name": "paperclip-gate", "service": "paperclip-gate", "health": "running"},
+                {"name": "portal", "service": "portal"},
+                {"name": "portal-gate", "service": "portal-gate", "health": "running"},
             ]
 
             def observe(fixture: list[dict]) -> subprocess.CompletedProcess[str]:
@@ -881,12 +877,12 @@ console.log("OpenFit credentials loaded");
                         "ansible_python_interpreter": shutil.which("python3"),
                         "compose_native_docker_bin": str(fake_docker),
                         "compose_native_komodo_root": f"{komodo}/",
-                        "compose_native_required_healthy_containers": ["paperclip"],
+                        "compose_native_required_healthy_containers": ["portal"],
                     },
                     "tasks": [
                         {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "observe"}},
                         {"ansible.builtin.assert": {"that": [
-                            "compose_native_observed_services | sort == ['hermes', 'paperclip', 'paperclip-gate']",
+                            "compose_native_observed_services | sort == ['hermes', 'portal', 'portal-gate']",
                             f"compose_native_observed_dir == '{stack}'",
                         ]}},
                     ],
