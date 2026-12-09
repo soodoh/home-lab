@@ -184,10 +184,11 @@
         - not ansible_check_mode
         - "'paperclip' in compose_native_observed_services"
 
-    # These secrets arrive as files that each start command exports. Read the
-    # key from the app's own processes, which its services and agents inherit,
-    # as their uid: the containers lack CAP_SYS_PTRACE.
-    - name: Verify Hermes and Paperclip processes reach CLIProxyAPI with their own keys
+    # These secrets arrive as files that the start command exports. Read the
+    # key from the app's own processes, which its services inherit, as their
+    # uid: the containers lack CAP_SYS_PTRACE. Paperclip's key lives in its own
+    # connection; paperclip_egress verifies the relay it uses.
+    - name: Verify Hermes processes reach CLIProxyAPI with their own key
       ansible.builtin.command:
         argv: >-
           {{ ['/usr/bin/docker', 'exec', '--user', '1000:1000', item.container,
@@ -215,9 +216,6 @@
         - container: hermes
           process: /opt/hermes/.venv/bin/python
           variables: [OPENAI_API_KEY, HERMES_DASHBOARD_OIDC_CLIENT_SECRET]
-        - container: paperclip
-          process: node server/dist-runtime/index.mjs
-          variables: [ANTHROPIC_AUTH_TOKEN]
       loop_control:
         label: "{{ item.container }}"
       become: true

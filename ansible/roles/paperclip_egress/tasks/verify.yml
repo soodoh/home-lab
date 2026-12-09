@@ -68,6 +68,40 @@
   changed_when: false
   check_mode: false
 
+# Without a key CLIProxyAPI answers 401; a refused or timed-out connection
+# means the relay or its route is down.
+- name: Verify paperclip-llm-gate relays Paperclip's loopback to CLIProxyAPI
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/docker
+      - exec
+      - paperclip
+      - curl
+      - --silent
+      - --max-time
+      - '15'
+      - --output
+      - /dev/null
+      - --write-out
+      - '%{http_code}'
+      - "{{ paperclip_egress_llm_gate_url }}/v1/models"
+  become: true
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: 12
+  delay: 5
+  register: paperclip_egress_llm_gate
+  until: paperclip_egress_llm_gate.stdout == '401'
+
+- name: Require CLIProxyAPI's answer through the relay
+  ansible.builtin.assert:
+    that: paperclip_egress_llm_gate.stdout == '401'
+    fail_msg: >-
+      Expected CLIProxyAPI's 401 through {{ paperclip_egress_llm_gate_url }},
+      got '{{ paperclip_egress_llm_gate.stdout }}'.
+    quiet: true
+
 - name: Verify Paperclip agents still reach the public internet
   ansible.builtin.command:
     argv: [/usr/bin/docker, exec, paperclip, curl, --fail, --silent, --show-error, --max-time, '15', --output, /dev/null, https://api.github.com/]

@@ -30,23 +30,19 @@ services:
     depends_on:
       paperclip-db:
         condition: service_healthy
-    # Paperclip reads its database only from DATABASE_URL, and Claude Code its
-    # CLIProxyAPI key only from ANTHROPIC_AUTH_TOKEN. Build both from mounted
-    # files, so credential publication restarts this consumer; local agent runs
-    # inherit this environment, like the work `cc` launcher. The entrypoint drops
-    # to the node user before running it. Keep the final exec in step with the
-    # image's CMD.
+    # Paperclip reads its database only from DATABASE_URL. Build it from the
+    # mounted file, so credential publication restarts this consumer. The
+    # entrypoint drops to the node user before running it. Keep the final exec
+    # in step with the image's CMD.
     command:
       - /bin/sh
       - -ec
       - >-
         DATABASE_URL="postgres://paperclip:$$(cat /run/secrets/paperclip_pg_app_password)@paperclip-db:5432/paperclip";
-        ANTHROPIC_AUTH_TOKEN="$$(cat /run/secrets/paperclip_cli_proxy_api_key)";
-        export DATABASE_URL ANTHROPIC_AUTH_TOKEN;
+        export DATABASE_URL;
         exec node server/dist-runtime/index.mjs
     secrets:
       - paperclip_pg_app_password
-      - paperclip_cli_proxy_api_key
     # The egress fence drops private and tailnet resolvers, so Docker's embedded
     # DNS must forward agent lookups to public resolvers, not the host's.
     dns:
@@ -66,7 +62,6 @@ services:
       # Borgmatic dumps paperclip-db; Paperclip's own dumps would sit where
       # agents can alter them.
       PAPERCLIP_DB_BACKUP_ENABLED: "false"
-      ANTHROPIC_BASE_URL: http://cli-proxy-api-internal:8317
       CLAUDE_CONFIG_DIR: /paperclip/.claude
       CLAUDE_CODE_PLUGIN_DIRS: /opt/home-lab/claude-plugin
     volumes:
@@ -106,6 +101,32 @@ services:
       paperclip-ingress:
         # paperclip-gate binds only this address, not the LLM or egress bridges.
         ipv4_address: 172.26.34.6
+
+  # Paperclip's Claude connections accept plain HTTP only on loopback, so this
+  # forwarder gives CLIProxyAPI a loopback address inside Paperclip's network
+  # namespace. Agents already reach CLIProxyAPI over paperclip-llm; the key
+  # lives in the Paperclip connection, not here.
+  paperclip-llm-gate:
+    image: alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
+    container_name: paperclip-llm-gate
+    restart: unless-stopped
+    logging: *default-logging
+    user: "1000:1000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    pids_limit: 128
+    network_mode: service:paperclip
+    depends_on:
+      paperclip:
+        condition: service_healthy
+        restart: true
+    command:
+      - TCP-LISTEN:8317,bind=127.0.0.1,fork,reuseaddr
+      - TCP:cli-proxy-api-internal:8317
 
   # Paperclip grants passwordless board access only to loopback peers whose
   # process it can see, so the forwarder shares its network and PID namespaces
@@ -180,8 +201,6 @@ services:
 secrets:
   paperclip_pg_app_password:
     file: /etc/docker-compose/credentials/paperclip-pg-app-password
-  paperclip_cli_proxy_api_key:
-    file: /etc/docker-compose/credentials/paperclip-cli-proxy-api-key
   paperclip_pg_password:
     file: /etc/docker-compose/credentials/paperclip-pg-password
 

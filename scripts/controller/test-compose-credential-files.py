@@ -452,7 +452,8 @@ console.log("OpenFit credentials loaded");
             # Secrets reach their services as files; production.env stays non-secret.
             self.assertEqual((work / "hermes-dashboard-oidc-client-secret").read_text(), "h" * 64)
             self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), CLI_PROXY["HERMES_CLI_PROXY_API_KEY"])
-            self.assertEqual((work / "paperclip-cli-proxy-api-key").read_text(), CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"])
+            # Paperclip's key lives in its own connection, not a rendered file.
+            self.assertFalse((work / "paperclip-cli-proxy-api-key").exists())
             for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]):
                 self.assertNotIn(value, environment_path.read_text())
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
