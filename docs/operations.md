@@ -902,12 +902,10 @@ then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
 `site.yml` checks both CLIProxyAPI ports from the host; from an owner device,
 `/v1/models` on port 9443 must answer 200 with the key and 401 without it.
 
-The apply client holds no tag that owns `tag:gha-agent`, so Tailscale refuses
-to let it create the identity ("requested tags are invalid or not permitted").
-The owner creates it in the admin console (Trust credentials → Credential →
-OpenID Connect; issuer GitHub, subject `repo:soodoh@18269267/*:environment:agents`,
-Auth Keys write, tag `tag:gha-agent`) and imports it with the apply identity:
-`terragrunt import --working-dir infrastructure/tofu/tailscale -- 'tailscale_federated_identity.gha_agent[0]' <client ID>`.
+The apply client carries `tag:tofu-apply`, which owns `tag:gha-agent`, so
+OpenTofu creates and changes the identity like any other resource. Changing the
+subject is an in-place update and keeps the client ID and audience the agent
+repositories hold.
 A new agent repository needs no Tailscale change.
 
 ### Wolf startup and memory containment

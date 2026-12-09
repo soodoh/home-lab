@@ -57,9 +57,8 @@ resource "tailscale_device_tags" "servers" {
 # GitHub releases to `main` alone: only such a job may mint preauthorized auth
 # keys for tag:gha-agent, and tailscale/github-action marks them ephemeral. A
 # new agent repository needs only that environment, not a new credential. The
-# owner created it in the admin console because the apply client holds no tag
-# that owns tag:gha-agent; it was imported. The audience and client ID are not
-# secret.
+# apply client may set tag:gha-agent because its tag:tofu-apply owns it. The
+# audience and client ID are not secret.
 resource "tailscale_federated_identity" "gha_agent" {
   count = var.tailscale_enable_management ? 1 : 0
 

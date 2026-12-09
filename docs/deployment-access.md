@@ -103,8 +103,11 @@ observation, separate apply approval and a no-op plan afterward, as described in
 The plan client needs `dns:read`, `feature_settings:read`, `devices:core:read`,
 `federated_keys:read` and policy read scope. The separate apply client needs `dns`,
 `feature_settings`, `devices:core`, `federated_keys` and policy authority for the
-permanent servers. Credentials and scope grants remain independently owned; never
-revoke or alter them based merely on removal of an unrelated deployment identity.
+permanent servers, and the tag `tag:tofu-apply`. A credential may set only tags
+its own tags own; `tag:tofu-apply` owns `tag:docker-host`, `tag:proxmox` and
+`tag:gha-agent` and has no network access. Credentials and scope grants remain
+independently owned; never revoke or alter them based merely on removal of an
+unrelated deployment identity.
 
 Removing a provider declaration must produce a reviewed destroy plan, not a
 manual state deletion. Exact-plan deletion approval and independent consumer

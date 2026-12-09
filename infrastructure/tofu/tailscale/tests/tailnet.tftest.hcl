@@ -102,7 +102,7 @@ run "gha_agents_reach_only_the_ci_llm_port" {
 
   assert {
     condition = (
-      jsondecode(tailscale_acl.policy[0].acl).tagOwners["tag:gha-agent"] == ["autogroup:admin"] &&
+      jsondecode(tailscale_acl.policy[0].acl).tagOwners["tag:gha-agent"] == ["autogroup:admin", "tag:tofu-apply"] &&
       length([
         for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
         if contains(grant.src, "tag:gha-agent")
@@ -159,6 +159,32 @@ run "gha_agents_reach_only_the_ci_llm_port" {
       toset(test.deny) == toset(["ansible-deploy", "root", "proxmox", "docker"])
     ]) == 1
     error_message = "Live policy validation must deny every SSH identity to agents."
+  }
+}
+
+run "the_apply_client_tag_owns_tags_but_reaches_nothing" {
+  command = plan
+
+  assert {
+    condition = (
+      jsondecode(tailscale_acl.policy[0].acl).tagOwners["tag:tofu-apply"] == ["autogroup:admin"] &&
+      alltrue([
+        for tag in ["tag:docker-host", "tag:proxmox", "tag:gha-agent"] :
+        jsondecode(tailscale_acl.policy[0].acl).tagOwners[tag] == ["autogroup:admin", "tag:tofu-apply"]
+      ])
+    )
+    error_message = "Only admins own tag:tofu-apply, and it owns exactly the server and agent tags."
+  }
+
+  assert {
+    condition = length([
+      for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
+      if contains(grant.src, "tag:tofu-apply") || contains(grant.dst, "tag:tofu-apply")
+      ]) == 0 && length([
+      for rule in jsondecode(tailscale_acl.policy[0].acl).ssh : rule
+      if contains(rule.src, "tag:tofu-apply") || contains(rule.dst, "tag:tofu-apply")
+    ]) == 0
+    error_message = "tag:tofu-apply is for the apply client only and must have no network or SSH access."
   }
 }
 
