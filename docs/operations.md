@@ -921,10 +921,10 @@ CLIProxyAPI does not issue keys: it accepts any value listed under
 `access.api-keys` in
 [`config.yaml.j2`](../services/data/cli-proxy-api/config.yaml.j2). Each client
 has its own `<CLIENT>_CLI_PROXY_API_KEY` in `secrets/cli-proxy-api.sops.yaml`.
-The `sops_authority` key rules require the dotfiles, Hermes and Paperclip keys,
-and the load refuses two keys with the same value. To add a client, generate a
-key, then list it in the template, the key rules and the distinct group, and
-deliver it to the client:
+The `sops_authority` key rules require the dotfiles, Hermes, Paperclip and
+GitHub Actions keys, and the load refuses two keys with the same value. To add a
+client, generate a key, then list it in the template, the key rules and the
+distinct group, and deliver it to the client:
 
 ```sh
 openssl rand -hex 32 | jq -Rs 'rtrimstr("\n")' |
@@ -935,8 +935,45 @@ To revoke or rotate a key, remove or replace its value, run `site.yml --tags com
 and deploy the client that uses it. Rotating the dotfiles key also requires
 updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials;
 rotating Paperclip's key requires reconnecting its Messages API connection with
-the new value. Treat
-keys added in the management UI as drift from Git and SOPS.
+the new value. Rotating the GitHub Actions key requires replacing the
+`AGENT_PROXY_API_KEY` secret in each agent repository's `agents` environment,
+without printing it:
+
+```sh
+for repo in openbudget openfit openstudy; do
+  sops -d --extract '["GITHUB_ACTIONS_CLI_PROXY_API_KEY"]' secrets/cli-proxy-api.sops.yaml |
+    gh secret set AGENT_PROXY_API_KEY --repo "soodoh/$repo" --env agents
+done
+```
+
+Treat keys added in the management UI as drift from Git and SOPS.
+
+### GitHub Actions agents on the tailnet
+
+Claude Code agent jobs in `soodoh/openbudget`, `soodoh/openfit` and
+`soodoh/openstudy` reach CLIProxyAPI on private Traefik's port 9443; see the
+[agent boundary](security.md#github-actions-agent-boundary). The `tailscale`
+root owns `tag:gha-agent`, its single grant and one federated identity per
+repository. Apply it before deploying, then render and deploy the proxy key
+and Traefik port:
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags compose --check
+ansible-playbook ansible/playbooks/site.yml --tags compose -e mutation_confirmed=true
+km deploy stack home-lab
+```
+
+Store each repository's `oauth_client_id` and `audience` from
+`terragrunt output --working-dir infrastructure/tofu/tailscale gha_agent_federated_identities`
+as the repository variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, and the proxy
+key as the `agents` environment secret `AGENT_PROXY_API_KEY` (above); the
+workflows live in [`soodoh/agent-workflows`](https://github.com/soodoh/agent-workflows).
+The agent job runs in the `agents` environment with `permissions: id-token: write`,
+then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
+`tags: tag:gha-agent`, which enrolls a preauthorized ephemeral node, and
+`ANTHROPIC_BASE_URL=https://llm.ts.diloreto.com:9443`. After deployment,
+`site.yml` checks both CLIProxyAPI ports from the host; from an owner device,
+`/v1/models` on port 9443 must answer 200 with the key and 401 without it.
 
 ### Wolf startup and memory containment
 

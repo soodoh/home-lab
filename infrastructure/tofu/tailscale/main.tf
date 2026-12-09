@@ -2,6 +2,7 @@ locals {
   tags = {
     docker_host = "tag:docker-host"
     proxmox     = "tag:proxmox"
+    gha_agent   = "tag:gha-agent"
   }
   owner_identity = var.tailscale_owner_identity
   wolf_security  = jsondecode(file("${path.module}/../../../services/data/wolf/security.json"))
@@ -10,13 +11,14 @@ locals {
     tagOwners = {
       (local.tags.docker_host) = ["autogroup:admin"]
       (local.tags.proxmox)     = ["autogroup:admin"]
+      (local.tags.gha_agent)   = ["autogroup:admin"]
     }
 
     grants = [
       {
         src = ["autogroup:owner", "autogroup:admin"]
         dst = [local.tags.docker_host]
-        ip  = ["tcp:22", "tcp:443", "tcp:8043"]
+        ip  = ["tcp:22", "tcp:443", "tcp:8043", "tcp:9443"]
       },
       {
         src = ["autogroup:owner"]
@@ -40,6 +42,12 @@ locals {
         src = [local.tags.docker_host]
         dst = [local.tags.proxmox]
         ip  = ["tcp:8006"]
+      },
+      # Ephemeral GitHub Actions agents reach only Traefik's CLIProxyAPI-only port.
+      {
+        src = [local.tags.gha_agent]
+        dst = [local.tags.docker_host]
+        ip  = ["tcp:9443"]
       },
     ]
 
@@ -95,6 +103,7 @@ locals {
           "${local.owner_identity}:22",
           "${local.tags.docker_host}:443",
           "${local.tags.docker_host}:8043",
+          "${local.tags.docker_host}:9443",
         ], [for port in local.wolf_security.tcp_ports : "${local.tags.docker_host}:${port}"])
         deny = [
           "${local.tags.docker_host}:8443",
@@ -117,6 +126,30 @@ locals {
       },
       {
         src   = local.tags.proxmox
+        proto = "udp"
+        deny  = [for port in local.wolf_security.udp_ports : "${local.tags.docker_host}:${port}"]
+      },
+      {
+        src    = local.tags.gha_agent
+        proto  = "tcp"
+        accept = ["${local.tags.docker_host}:9443"]
+        deny = concat(
+          [
+            "${local.tags.docker_host}:22",
+            "${local.tags.docker_host}:443",
+            "${local.tags.docker_host}:8043",
+            "${local.tags.docker_host}:8317",
+            "${local.tags.docker_host}:8443",
+            "${local.tags.docker_host}:8444",
+            "${local.tags.proxmox}:22",
+            "${local.tags.proxmox}:8006",
+            "${local.tags.proxmox}:9443",
+          ],
+          [for port in local.wolf_security.tcp_ports : "${local.tags.docker_host}:${port}"],
+        )
+      },
+      {
+        src   = local.tags.gha_agent
         proto = "udp"
         deny  = [for port in local.wolf_security.udp_ports : "${local.tags.docker_host}:${port}"]
       },
@@ -145,6 +178,11 @@ locals {
         dst    = [local.tags.proxmox]
         accept = ["proxmox", "ansible-deploy"]
         deny   = ["docker", "root"]
+      },
+      {
+        src  = local.tags.gha_agent
+        dst  = [local.tags.docker_host, local.tags.proxmox]
+        deny = ["ansible-deploy", "root", "proxmox", "docker"]
       },
     ]
   }

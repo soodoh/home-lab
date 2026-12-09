@@ -25,6 +25,7 @@ from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # 
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 CLI_PROXY = {
     "DOTFILES_CLI_PROXY_API_KEY": 'synthetic-"dotfiles"-client-key-fixture',
+    "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "synthetic-$github-actions-client-key-fixture",
     "HERMES_CLI_PROXY_API_KEY": "synthetic-$hermes-client-key-fixture-0",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
@@ -420,7 +421,10 @@ console.log("OpenFit credentials loaded");
             cli = yaml.safe_load(proxy_path.read_text())
             self.assertEqual(
                 cli["access"]["api-keys"],
-                [CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"]],
+                [
+                    CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], CLI_PROXY["HERMES_CLI_PROXY_API_KEY"],
+                    CLI_PROXY["PAPERCLIP_CLI_PROXY_API_KEY"], CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"],
+                ],
             )
             self.assertEqual(cli["remote-management"]["secret-key"], CLI_PROXY["MANAGEMENT_KEY"])
             self.assertEqual(cli["api-keys"]["openai-compatibility"], [{
@@ -459,8 +463,10 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
-            # The dotfiles key stays in the proxy config only; no service receives it.
-            self.assertNotIn(json.dumps(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"]), environment_path.read_text())
+            # The dotfiles and GitHub Actions keys stay in the proxy config only; no service receives them.
+            for name in ("DOTFILES_CLI_PROXY_API_KEY", "GITHUB_ACTIONS_CLI_PROXY_API_KEY"):
+                self.assertNotIn(json.dumps(CLI_PROXY[name]), environment_path.read_text())
+                self.assertNotIn(CLI_PROXY[name], environment_path.read_text())
 
             # Upstream order and duplicates do not trigger a change.
             catalog.ids.reverse()
@@ -554,6 +560,7 @@ console.log("OpenFit credentials loaded");
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
             self.assertNotIn("h" * 64, result.stdout + result.stderr)
             self.assertNotIn(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
+            self.assertNotIn(CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertEqual(catalog.requests, 1)
 
             compose = subprocess.run(

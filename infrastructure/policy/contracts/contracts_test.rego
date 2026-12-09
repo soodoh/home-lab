@@ -108,8 +108,8 @@ test_traefik_tailnet_requires_only_reviewed_tcp_bind if {
 		"path": "infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json",
 		"contents": {"tail_ingress_ipv4": "100.116.163.42"},
 	}
-	message := "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale IPv4"
-	good := ["100.116.163.42:443:443/tcp"]
+	message := "traefik-tailnet: publish only TCP 443 and 9443 on the reviewed Tailscale IPv4"
+	good := ["100.116.163.42:443:443/tcp", "100.116.163.42:9443:9443/tcp"]
 	infra := {"path": "services/infra.yml", "contents": {"services": {"traefik-tailnet": {"ports": good}}}}
 	not message in main.deny with input as [infra, tfvars]
 	message in main.deny with input as [infra]
@@ -117,10 +117,34 @@ test_traefik_tailnet_requires_only_reviewed_tcp_bind if {
 		["443:443"],
 		["0.0.0.0:443:443/tcp"],
 		["192.168.1.10:443:443/tcp"],
+		["100.116.163.42:443:443/tcp"],
+		["100.116.163.42:443:443/tcp", "9443:9443/tcp"],
+		["100.116.163.42:443:443/tcp", "0.0.0.0:9443:9443/tcp"],
 		array.concat(good, ["100.116.163.42:443:443/udp"]),
 	] {
 		bad := {"path": "services/infra.yml", "contents": {"services": {"traefik-tailnet": {"ports": ports}}}}
 		message in main.deny with input as [bad, tfvars]
+	}
+}
+
+tailnet_routes(routers) := {"path": "services/data/traefik-tailnet/dynamic/routes.yml", "contents": {"http": {"routers": routers}}}
+
+test_llm_ci_entry_point_serves_only_cli_proxy_api if {
+	llm_ci := {"rule": "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)", "entryPoints": ["llm-ci"], "service": "cli-proxy-api"}
+	komodo := {"rule": "Host(`komodo.ts.diloreto.com`)", "entryPoints": ["tailnet"], "service": "komodo"}
+	count(main.deny) == 0 with input as [tailnet_routes({"llm-ci": llm_ci, "komodo": komodo})]
+
+	"traefik-tailnet: router komodo must declare its entryPoints" in main.deny with input as [tailnet_routes({"komodo": object.remove(komodo, ["entryPoints"])})]
+	every name, route in {
+		"komodo": object.union(komodo, {"entryPoints": ["tailnet", "llm-ci"]}),
+		"other-host": object.union(llm_ci, {"rule": "Host(`komodo.ts.diloreto.com`)"}),
+		"path-widened": object.union(llm_ci, {"rule": "Host(`llm.ts.diloreto.com`) || Host(`komodo.ts.diloreto.com`)"}),
+		"management-path": object.union(llm_ci, {"rule": "Host(`llm.ts.diloreto.com`)"}),
+		"other-service": object.union(llm_ci, {"service": "komodo"}),
+		"both-entry-points": object.union(llm_ci, {"entryPoints": ["tailnet", "llm-ci"]}),
+		"with-middleware": object.union(llm_ci, {"middlewares": ["strip@file"]}),
+	} {
+		sprintf("traefik-tailnet: router %s must not use the llm-ci entry point", [name]) in main.deny with input as [tailnet_routes({name: route})]
 	}
 }
 

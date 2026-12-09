@@ -29,6 +29,21 @@ variable "tailscale_settings" {
   }
 }
 
+variable "tailscale_gha_agent_repositories" {
+  description = "Repositories whose GitHub Actions OIDC tokens may enroll ephemeral tag:gha-agent nodes."
+  type        = list(string)
+  nullable    = false
+
+  validation {
+    condition = (
+      length(var.tailscale_gha_agent_repositories) > 0 &&
+      length(distinct(var.tailscale_gha_agent_repositories)) == length(var.tailscale_gha_agent_repositories) &&
+      alltrue([for repo in var.tailscale_gha_agent_repositories : can(regex("^soodoh/[A-Za-z0-9._-]+$", repo))])
+    )
+    error_message = "Agent repositories must be distinct, exact soodoh/<repository> names without wildcards."
+  }
+}
+
 variable "tailscale_servers" {
   description = "Reviewed permanent server names and stable node IDs; never discover and automatically authorize replacement nodes."
   nullable    = false

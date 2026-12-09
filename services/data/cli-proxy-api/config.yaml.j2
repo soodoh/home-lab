@@ -13,6 +13,7 @@ access:
     - {{ sops_authority_data.cli_proxy.DOTFILES_CLI_PROXY_API_KEY | to_json }}
     - {{ sops_authority_data.cli_proxy.HERMES_CLI_PROXY_API_KEY | to_json }}
     - {{ sops_authority_data.cli_proxy.PAPERCLIP_CLI_PROXY_API_KEY | to_json }}
+    - {{ sops_authority_data.cli_proxy.GITHUB_ACTIONS_CLI_PROXY_API_KEY | to_json }}
 api-keys:
   openai-compatibility:
     - name: OpenRouter

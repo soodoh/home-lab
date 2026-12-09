@@ -139,6 +139,39 @@ The relay handshake does not authenticate a backend. Tailscale evaluates
 relay egress as the Docker-host node, not the work Mac. GOST cannot filter paths inside HTTPS tunnels. Treat loss of the proxy credential as loss
 of this network boundary and revoke it as described below.
 
+## GitHub Actions agent boundary
+
+Claude Code agent jobs in `soodoh/openbudget`, `soodoh/openfit` and
+`soodoh/openstudy` join the tailnet as ephemeral, preauthorized
+`tag:gha-agent` nodes and call CLIProxyAPI at
+`https://llm.ts.diloreto.com:9443`. Tailscale grants are per port, not per
+hostname, and TCP 443 also serves Komodo, Proxmox, Omada and the other
+private routes. So agents get only the Docker host's TCP 9443: private
+Traefik's `llm-ci` entry point, published only on the Tailscale IPv4, whose
+single router sends `llm.ts.diloreto.com` to CLIProxyAPI. Owner and
+administrator devices may also use it for checks. The ingress
+contracts refuse any other router on it, and every private router must name
+its entry points. No grant reaches agent nodes. The policy `tests` refuse
+agents SSH, 443, Omada's 8043, the Wolf ports and Proxmox on every policy
+write; no host firewall is involved, since Docker publishes the port and
+Tailscale enforces the grant.
+
+Each repository has its own federated identity in the `tailscale` root:
+GitHub's OIDC token for `repo:soodoh/<repo>:environment:agents` exchanges only
+for `auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists
+to leak; client IDs and audiences are not secret. Only jobs in the repository's
+`agents` environment can join, and its deployment-branch policy admits `main`
+alone, so a workflow edited on a branch can neither join nor read the agent
+secrets. Fork pull requests receive no OIDC token.
+
+Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
+three public repositories. CLIProxyAPI cannot scope it: it reaches the paid
+OpenRouter aliases. Port 9443 routes only `/v1/` paths, so CLIProxyAPI's
+management UI and API are not reachable there. Anyone who can make an agent job run arbitrary code
+can read the key. Watch OpenRouter spend, and revoke the key if it is misused
+([rotation](operations.md#cliproxyapi-client-keys)); removing the federated
+identities or the grant cuts tailnet access.
+
 ## Paperclip agent boundary
 
 Paperclip runs in passwordless `local_trusted` mode, which listens only on the
@@ -203,8 +236,8 @@ Periphery has the Docker socket, so it is root-equivalent on the Docker host. It
 other host mounts are read-only: the host lock and installed host commands, the
 Borgmatic and Proton mirror stamp directories used by backup admission (the Proton
 state directory also holds its rclone configuration), and the rendered Compose
-credentials. GitHub Actions validates source without deployment secrets or
-Tailscale federation. See [local deployment access](deployment-access.md#host-local-scheduled-deployment).
+credentials. This repository's GitHub Actions validates source without deployment
+secrets or Tailscale federation. See [local deployment access](deployment-access.md#host-local-scheduled-deployment).
 
 ## SSH and privilege
 
@@ -244,7 +277,7 @@ application authentication and Tailscale/host firewall policy. Proxmox needs its
 login; Z-Wave and Uchiyomi X remain Authentik-protected. The bridged private
 Traefik reaches Authentik's embedded proxy at `authentik-server:9000` without a host port;
 Z-Wave's UI port 8091 has no published host binding. Docker publishes private
-Traefik's TCP 443 only on the reviewed Docker-host Tailscale IPv4.
+Traefik's TCP 443 and 9443 only on the reviewed Docker-host Tailscale IPv4.
 
 ## Wolf container authority
 

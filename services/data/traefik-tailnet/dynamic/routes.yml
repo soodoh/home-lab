@@ -19,6 +19,16 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    # The only router on llm-ci, the port tag:gha-agent may reach.
+    llm-ci:
+      # Model API only: CLIProxyAPI's management UI and API stay off this port.
+      rule: "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)"
+      entryPoints: [llm-ci]
+      service: cli-proxy-api
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     komodo:
       rule: "Host(`komodo.ts.diloreto.com`)"
       entryPoints: [tailnet]

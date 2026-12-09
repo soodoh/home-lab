@@ -1,8 +1,16 @@
 ---
-# Private instance: Docker publishes TCP 443 ONLY on the reviewed Tailscale IPv4.
+# Private instance: Docker publishes TCP 443 and 9443 ONLY on the reviewed
+# Tailscale IPv4.
 entryPoints:
   tailnet:
     address: ":443/tcp"
+    http:
+      tls:
+        certResolver: tailnet
+  # Tailnet grants are per port, so GitHub Actions agents get a port that
+  # serves CLIProxyAPI alone; only the llm-ci router may use it.
+  llm-ci:
+    address: ":9443/tcp"
     http:
       tls:
         certResolver: tailnet

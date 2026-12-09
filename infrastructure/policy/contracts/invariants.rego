@@ -57,7 +57,7 @@ deny contains sprintf("traefik-public: forbidden private host in router %s", [na
 	forbidden_public_host_rule(object.get(route, "rule", ""))
 }
 
-deny contains "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale IPv4" if {
+deny contains "traefik-tailnet: publish only TCP 443 and 9443 on the reviewed Tailscale IPv4" if {
 	"services/infra.yml" in object.keys(files)
 	not valid_tailnet_https_binding
 }
@@ -65,7 +65,36 @@ deny contains "traefik-tailnet: publish only TCP 443 on the reviewed Tailscale I
 valid_tailnet_https_binding if {
 	tail_ingress_ipv4 := files["infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json"].tail_ingress_ipv4
 	net.cidr_contains("100.64.0.0/10", tail_ingress_ipv4)
-	infra_doc.services["traefik-tailnet"].ports == [sprintf("%s:443:443/tcp", [tail_ingress_ipv4])]
+	infra_doc.services["traefik-tailnet"].ports == [
+		sprintf("%s:443:443/tcp", [tail_ingress_ipv4]),
+		sprintf("%s:9443:9443/tcp", [tail_ingress_ipv4]),
+	]
+}
+
+# tag:gha-agent may reach only the llm-ci port, so that entry point must serve
+# CLIProxyAPI alone. A router without entryPoints would join every entry point.
+tailnet_routes_path := "services/data/traefik-tailnet/dynamic/routes.yml"
+
+tailnet_routers := object.get(object.get(files[tailnet_routes_path], "http", {}), "routers", {}) if {
+	tailnet_routes_path in object.keys(files)
+}
+
+deny contains sprintf("traefik-tailnet: router %s must declare its entryPoints", [name]) if {
+	some name, route in tailnet_routers
+	count(object.get(route, "entryPoints", [])) == 0
+}
+
+deny contains sprintf("traefik-tailnet: router %s must not use the llm-ci entry point", [name]) if {
+	some name, route in tailnet_routers
+	"llm-ci" in object.get(route, "entryPoints", [])
+	not llm_ci_router(route)
+}
+
+llm_ci_router(route) if {
+	route.entryPoints == ["llm-ci"]
+	route.rule == "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)"
+	route.service == "cli-proxy-api"
+	not "middlewares" in object.keys(route)
 }
 
 # AWS static credentials must never be injected via Compose environment variables.
