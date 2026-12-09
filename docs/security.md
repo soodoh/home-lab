@@ -149,7 +149,9 @@ and PID namespaces as UID 1000 and forwards only the fixed
 the single operator from encrypted identities before reaching it. A forwarder
 without the shared PID namespace, or running as another UID, receives no board
 access. Do not attach other services to `paperclip-ingress`: anything that
-reaches the forwarder is the board.
+reaches the forwarder is the board. `paperclip-llm-gate` shares only the
+network namespace and forwards Paperclip's loopback port 8317 to CLIProxyAPI,
+which agents already reach over `paperclip-llm`; it adds no destination.
 
 Paperclip's board/agent separation is not a security boundary. Agents run
 Claude Code without prompts as the server's UID, can read the server's

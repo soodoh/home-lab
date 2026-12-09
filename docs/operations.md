@@ -412,10 +412,12 @@ Once Komodo has deployed Paperclip, the verify play checks the Authentik gate,
 the forwarder's board access, public egress and every fenced destination.
 
 Agents use the image's Claude Code through CLIProxyAPI on the Claude
-subscription, like the work `cc` launcher: Compose sets `ANTHROPIC_BASE_URL`,
-and the start command exports the dedicated key's credential file as
-`ANTHROPIC_AUTH_TOKEN`. The verify play checks that both Hermes's and
-Paperclip's processes hold their own key and that CLIProxyAPI accepts it. That key also reaches
+subscription, through a Paperclip "Messages API" connection. Paperclip owns the
+credentials its agents use: a selected connection replaces any server
+environment, and its custom endpoints accept plain HTTP only on loopback. So
+`paperclip-llm-gate` forwards `http://127.0.0.1:8317` inside Paperclip's network
+namespace to CLIProxyAPI, and the connection holds Paperclip's dedicated key.
+The verify play checks that the relay reaches CLIProxyAPI. That key also reaches
 OpenRouter, so managed settings limit Claude Code to the three subscription
 models below; see the [agent boundary](security.md#paperclip-agent-boundary).
 Git-owned
@@ -427,16 +429,23 @@ copied skills from the dotfiles profile deliberately; they are not synced.
 
 After the first deployment, configure the application-owned state:
 
-1. Create a fine-grained GitHub token for the owner, limited to the agent
+1. Under **Connectors**, connect **Messages API** to `http://127.0.0.1:8317`
+   with Paperclip's key, sent as a Bearer token, and the models
+   `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`. Copy the key
+   without printing it:
+   `sops -d --extract '["PAPERCLIP_CLI_PROXY_API_KEY"]' secrets/cli-proxy-api.sops.yaml | pbcopy`.
+   Choose it for each agent under **Advanced / Custom Gateway**, not a
+   subscription sign-in, and run the agent's test.
+2. Create a fine-grained GitHub token for the owner, limited to the agent
    repositories, with read/write contents, pull requests and issues (workflows
    only if agents edit CI) and no administration. Store it as the company
    secret `GH_TOKEN`, which Paperclip also uses to clone private repositories,
    and bind it to each agent's `GH_TOKEN` environment variable.
-2. Create `claude_local` agents with an explicit CLIProxyAPI subscription model:
+3. Create `claude_local` agents with an explicit CLIProxyAPI subscription model:
    `claude-opus-5-5` at high effort for planning and review,
    `claude-sonnet-5-5` at high effort for engineering and `claude-haiku-5-5`
    for routine watchers. Per-task overrides can change model and effort.
-3. Protect each agent repository's default branch so changes arrive by pull
+4. Protect each agent repository's default branch so changes arrive by pull
    request.
 
 Paperclip keeps its database in `paperclip-db`, a dedicated PostgreSQL
@@ -447,7 +456,8 @@ disabled because agents could alter them. The rest of
 as files. Paperclip accepts its database only as `DATABASE_URL`, so Compose
 builds it from the rotated password file; the final `exec` must follow the
 image's CMD. `db_passwords` rotates the password and restarts `paperclip`,
-`paperclip-db` and `paperclip-gate`, which shares the server's namespaces. Generate `PAPERCLIP_DB_PASSWORD` as letters and digits only, since
+`paperclip-db`, `paperclip-gate` and `paperclip-llm-gate`, which share the
+server's namespaces. Generate `PAPERCLIP_DB_PASSWORD` as letters and digits only, since
 it is embedded unencoded in the URL:
 
 ```sh
@@ -918,7 +928,9 @@ openssl rand -hex 32 | jq -Rs 'rtrimstr("\n")' |
 
 To revoke or rotate a key, remove or replace its value, run `site.yml --tags compose`
 and deploy the client that uses it. Rotating the dotfiles key also requires
-updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials. Treat
+updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials;
+rotating Paperclip's key requires reconnecting its Messages API connection with
+the new value. Treat
 keys added in the management UI as drift from Git and SOPS.
 
 ### Wolf startup and memory containment

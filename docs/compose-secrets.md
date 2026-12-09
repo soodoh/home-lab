@@ -101,7 +101,7 @@ values from the same authoritative encrypted sources.
 | `traefik-tailnet` | `TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID` → `AWS_ACCESS_KEY_ID`; `TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY` → `AWS_SECRET_ACCESS_KEY` | `AWS_SHARED_CREDENTIALS_FILE=/run/secrets/traefik_tailnet_aws_credentials` | Render an AWS INI credentials file with a `[default]` profile. Remove both direct AWS credential variables, which take precedence. Lego's Route 53 provider **does not support** `AWS_ACCESS_KEY_ID_FILE` or `AWS_SECRET_ACCESS_KEY_FILE`. Keep region/zone as nonsecret env configuration; grant this file only to private Traefik. [T1] |
 | `nextcloud`, `nextcloud-cron` | `NEXTCLOUD_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/nextcloud_smtp_password` | Native PHP SMTP config reads the file on configuration load. Both containers need the mount; cron overrides the image entrypoint, so do not rely on an entrypoint export. The PHP/cron service user must be able to read the file. [N1] |
 | `hermes` | Authentik `hermes` OAuth provider `client_secret` → `HERMES_DASHBOARD_OIDC_CLIENT_SECRET`; `HERMES_CLI_PROXY_API_KEY` → `OPENAI_API_KEY` | `/run/secrets/hermes_dashboard_oidc_client_secret`, `/run/secrets/hermes_cli_proxy_api_key` | Hermes reads only its environment: a Compose entrypoint exports both files and execs the image's dispatcher, which must stay PID 1 to start s6. Keep the dispatcher path in step with the image. |
-| `paperclip` | `PAPERCLIP_CLI_PROXY_API_KEY` → `ANTHROPIC_AUTH_TOKEN`; `PAPERCLIP_DB_PASSWORD` → `DATABASE_URL` | `/run/secrets/paperclip_cli_proxy_api_key`, `/run/secrets/paperclip_pg_app_password` | The start command exports both before exec'ing the image's CMD; local agent runs inherit them. `paperclip-gate` shares its namespaces, so it is a consumer too. |
+| `paperclip` | `PAPERCLIP_DB_PASSWORD` → `DATABASE_URL` | `/run/secrets/paperclip_pg_app_password` | The start command exports it before exec'ing the image's CMD. `paperclip-gate` and `paperclip-llm-gate` share its namespaces, so they are consumers too. |
 | `nextcloud` | Authentik `nextcloud` OAuth provider `client_secret` | `/run/secrets/nextcloud_oidc_client_secret` (read via `occ user_oidc:provider --clientsecret-file`) | Preserve the Authentik SOPS authority; readable by `www-data` (group 33, mode `0440`). Recreate `nextcloud` after host credential updates so the bind mount exposes the updated inode before converging `nextcloud_oidc`. |
 | `frigate` | `FRIGATE_MQTT_PASSWORD` | File `/run/secrets/FRIGATE_MQTT_PASSWORD`; remove the value from `environment` | Frigate discovers files by their **exact uppercase names**, populating its substitution dictionary. Retain `{FRIGATE_MQTT_PASSWORD}` in app config. It does not require `FRIGATE_MQTT_PASSWORD_FILE`. [F1] |
 | `frigate` | `FRIGATE_CAMERA_*_PASSWORD` | Exact `/run/secrets/` names supplied by encrypted target bindings | Neutral Compose source names preserve the filenames Frigate and go2rtc already read. Inspect app-owned camera config separately for any inline URL credentials. [F1, F2] |
@@ -211,9 +211,9 @@ These are not included as additional passwords/API keys in the count:
 - [`cli-proxy-api.yml`](../services/cli-proxy-api.yml) already mounts its protected
   rendered YAML configuration. Its management key and upstream `OPENROUTER_API_KEY`
   stay out of Compose env. Each client has its own key, and the SOPS load refuses
-  two that match. `HERMES_CLI_PROXY_API_KEY` and `PAPERCLIP_CLI_PROXY_API_KEY`
-  reach their services as credential files (Paperclip exports its key as
-  `ANTHROPIC_AUTH_TOKEN`, which its agents inherit).
+  two that match. `HERMES_CLI_PROXY_API_KEY` reaches Hermes as a credential
+  file. `PAPERCLIP_CLI_PROXY_API_KEY` is stored in Paperclip's own Messages API
+  connection, which replaces server environment for its agents.
   `DOTFILES_CLI_PROXY_API_KEY` is only accepted by the proxy: the personal
   dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
   OAuth refresh/session files remain sensitive application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).

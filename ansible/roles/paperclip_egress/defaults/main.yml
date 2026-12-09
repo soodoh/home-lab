@@ -10,6 +10,8 @@ paperclip_egress_db_bridge: "{{ paperclip_egress_compose.networks['paperclip-db'
 paperclip_egress_gate_address: "{{ paperclip_egress_compose.services['paperclip'].networks['paperclip-ingress'].ipv4_address }}"
 # paperclip-gate's TCP-LISTEN port; the verify play proves Authentik still reaches it.
 paperclip_egress_gate_port: 3101
+# paperclip-llm-gate's loopback URL, which Paperclip's Claude connection uses.
+paperclip_egress_llm_gate_url: http://127.0.0.1:8317
 paperclip_egress_outpost_address: "{{ paperclip_egress_authentik_compose.services['authentik-server'].networks['paperclip-ingress'].ipv4_address }}"
 paperclip_egress_rule_path: /etc/home-lab/paperclip/firewall.nft
 paperclip_egress_service: home-lab-paperclip-firewall.service
