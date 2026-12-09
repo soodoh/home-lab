@@ -65,7 +65,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.5
+          version: 2026.12.6
           install_args: "--locked"
 
       - name: Install source-validation system tools
@@ -79,7 +79,7 @@ jobs:
       - name: Validate Renovate configuration natively
         env:
           # renovate: datasource=npm depName=renovate
-          RENOVATE_VERSION: 45.24.4
+          RENOVATE_VERSION: 45.25.2
         run: |
           umask 077
           work=$(mktemp -d)
@@ -204,7 +204,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.5
+          version: 2026.12.6
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
@@ -274,7 +274,7 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.5
+          version: 2026.12.6
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
