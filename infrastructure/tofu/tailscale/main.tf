@@ -3,15 +3,21 @@ locals {
     docker_host = "tag:docker-host"
     proxmox     = "tag:proxmox"
     gha_agent   = "tag:gha-agent"
+    tofu_apply  = "tag:tofu-apply"
   }
   owner_identity = var.tailscale_owner_identity
   wolf_security  = jsondecode(file("${path.module}/../../../services/data/wolf/security.json"))
 
   policy = {
+    # The apply client carries tag:tofu-apply. A credential may set only tags
+    # its own tags own, so this lets OpenTofu tag the servers and create or
+    # change the agent identity. No device carries tag:tofu-apply, and it has
+    # no grants.
     tagOwners = {
-      (local.tags.docker_host) = ["autogroup:admin"]
-      (local.tags.proxmox)     = ["autogroup:admin"]
-      (local.tags.gha_agent)   = ["autogroup:admin"]
+      (local.tags.tofu_apply)  = ["autogroup:admin"]
+      (local.tags.docker_host) = ["autogroup:admin", local.tags.tofu_apply]
+      (local.tags.proxmox)     = ["autogroup:admin", local.tags.tofu_apply]
+      (local.tags.gha_agent)   = ["autogroup:admin", local.tags.tofu_apply]
     }
 
     grants = [
