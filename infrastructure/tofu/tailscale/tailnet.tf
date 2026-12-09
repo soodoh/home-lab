@@ -53,15 +53,16 @@ resource "tailscale_device_tags" "servers" {
   depends_on = [tailscale_acl.policy]
 }
 
-# One OIDC trust per agent repository: a GitHub Actions job there may mint only
-# preauthorized auth keys for tag:gha-agent; tailscale/github-action marks them
-# ephemeral. The generated audiences and client IDs are not secret.
+# One OIDC trust per agent repository: only a job running in its `agents`
+# environment, which GitHub releases to `main` alone, may mint preauthorized
+# auth keys for tag:gha-agent; tailscale/github-action marks them ephemeral.
+# The generated audiences and client IDs are not secret.
 resource "tailscale_federated_identity" "gha_agent" {
   for_each = var.tailscale_enable_management ? toset(var.tailscale_gha_agent_repositories) : toset([])
 
   description = "GitHub Actions agent ${split("/", each.key)[1]}"
   issuer      = "https://token.actions.githubusercontent.com"
-  subject     = "repo:${each.key}:*"
+  subject     = "repo:${each.key}:environment:agents"
   scopes      = ["auth_keys"]
   tags        = [local.tags.gha_agent]
 

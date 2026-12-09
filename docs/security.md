@@ -157,11 +157,12 @@ write; no host firewall is involved, since Docker publishes the port and
 Tailscale enforces the grant.
 
 Each repository has its own federated identity in the `tailscale` root:
-GitHub's OIDC token for `repo:soodoh/<repo>:*` exchanges only for
-`auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists to
-leak; client IDs and audiences are not secret. Any workflow in those
-repositories with `id-token: write` can join, so grant it to agent jobs only.
-Fork pull requests receive no OIDC token.
+GitHub's OIDC token for `repo:soodoh/<repo>:environment:agents` exchanges only
+for `auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists
+to leak; client IDs and audiences are not secret. Only jobs in the repository's
+`agents` environment can join, and its deployment-branch policy admits `main`
+alone, so a workflow edited on a branch can neither join nor read the agent
+secrets. Fork pull requests receive no OIDC token.
 
 Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
 three public repositories. CLIProxyAPI cannot scope it: it reaches the paid

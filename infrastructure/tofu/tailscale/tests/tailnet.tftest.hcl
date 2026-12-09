@@ -171,7 +171,7 @@ run "gha_agent_credentials_enroll_only_tagged_nodes_from_agent_repositories" {
       alltrue([
         for repo, identity in tailscale_federated_identity.gha_agent :
         identity.issuer == "https://token.actions.githubusercontent.com" &&
-        identity.subject == "repo:${repo}:*" &&
+        identity.subject == "repo:${repo}:environment:agents" &&
         identity.scopes == toset(["auth_keys"]) &&
         identity.tags == toset(["tag:gha-agent"]) &&
         length(identity.description) <= 50

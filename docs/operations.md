@@ -936,12 +936,13 @@ and deploy the client that uses it. Rotating the dotfiles key also requires
 updating `CLIPROXYAPI_API_KEY` in the dotfiles' encrypted mise credentials;
 rotating Paperclip's key requires reconnecting its Messages API connection with
 the new value. Rotating the GitHub Actions key requires replacing the
-`CLI_PROXY_API_KEY` secret in each agent repository, without printing it:
+`AGENT_PROXY_API_KEY` secret in each agent repository's `agents` environment,
+without printing it:
 
 ```sh
 for repo in openbudget openfit openstudy; do
   sops -d --extract '["GITHUB_ACTIONS_CLI_PROXY_API_KEY"]' secrets/cli-proxy-api.sops.yaml |
-    gh secret set CLI_PROXY_API_KEY --repo "soodoh/$repo"
+    gh secret set AGENT_PROXY_API_KEY --repo "soodoh/$repo" --env agents
 done
 ```
 
@@ -964,8 +965,10 @@ km deploy stack home-lab
 
 Store each repository's `oauth_client_id` and `audience` from
 `terragrunt output --working-dir infrastructure/tofu/tailscale gha_agent_federated_identities`
-as the secrets `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, and the proxy key as
-`CLI_PROXY_API_KEY` (above). The agent job needs `permissions: id-token: write`,
+as the repository variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, and the proxy
+key as the `agents` environment secret `AGENT_PROXY_API_KEY` (above); the
+workflows live in [`soodoh/agent-workflows`](https://github.com/soodoh/agent-workflows).
+The agent job runs in the `agents` environment with `permissions: id-token: write`,
 then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
 `tags: tag:gha-agent`, which enrolls a preauthorized ephemeral node, and
 `ANTHROPIC_BASE_URL=https://llm.ts.diloreto.com:9443`. After deployment,
