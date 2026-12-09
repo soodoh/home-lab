@@ -978,7 +978,7 @@ then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
 The apply client holds no tag that owns `tag:gha-agent`, so Tailscale refuses
 to let it create the identity ("requested tags are invalid or not permitted").
 The owner creates it in the admin console (Trust credentials → Credential →
-OpenID Connect; issuer GitHub, subject `repo:soodoh/*:environment:agents`,
+OpenID Connect; issuer GitHub, subject `repo:soodoh@18269267/*:environment:agents`,
 Auth Keys write, tag `tag:gha-agent`) and imports it with the apply identity:
 `terragrunt import --working-dir infrastructure/tofu/tailscale -- 'tailscale_federated_identity.gha_agent[0]' <client ID>`.
 A new agent repository needs no Tailscale change.

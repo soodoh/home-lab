@@ -65,7 +65,7 @@ resource "tailscale_federated_identity" "gha_agent" {
 
   description = "GitHub Actions agents"
   issuer      = "https://token.actions.githubusercontent.com"
-  subject     = "repo:soodoh/*:environment:agents"
+  subject     = "repo:soodoh@18269267/*:environment:agents"
   scopes      = ["auth_keys"]
   tags        = [local.tags.gha_agent]
 
