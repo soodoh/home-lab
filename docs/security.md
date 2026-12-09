@@ -156,13 +156,14 @@ agents SSH, 443, Omada's 8043, the Wolf ports and Proxmox on every policy
 write; no host firewall is involved, since Docker publishes the port and
 Tailscale enforces the grant.
 
-Each repository has its own federated identity in the `tailscale` root:
-GitHub's OIDC token for `repo:soodoh/<repo>:environment:agents` exchanges only
-for `auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists
-to leak; client IDs and audiences are not secret. Only jobs in the repository's
-`agents` environment can join, and its deployment-branch policy admits `main`
-alone, so a workflow edited on a branch can neither join nor read the agent
-secrets. Fork pull requests receive no OIDC token.
+One federated identity in the `tailscale` root serves every agent repository:
+GitHub's OIDC token for `repo:soodoh/*:environment:agents` exchanges only for
+`auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists to
+leak; the client ID and audience are not secret. Only jobs in a soodoh
+repository's `agents` environment can join. Only the owner can create that
+environment, and its deployment-branch policy admits `main` alone, so a
+workflow edited on a branch can neither join nor read the agent secrets. Fork
+pull requests receive no OIDC token.
 
 Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
 three public repositories. CLIProxyAPI cannot scope it: it reaches the paid

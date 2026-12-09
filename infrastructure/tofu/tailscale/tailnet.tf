@@ -53,16 +53,19 @@ resource "tailscale_device_tags" "servers" {
   depends_on = [tailscale_acl.policy]
 }
 
-# One OIDC trust per agent repository: only a job running in its `agents`
-# environment, which GitHub releases to `main` alone, may mint preauthorized
-# auth keys for tag:gha-agent; tailscale/github-action marks them ephemeral.
-# The generated audiences and client IDs are not secret.
+# One OIDC trust for every soodoh repository's `agents` environment, which
+# GitHub releases to `main` alone: only such a job may mint preauthorized auth
+# keys for tag:gha-agent, and tailscale/github-action marks them ephemeral. A
+# new agent repository needs only that environment, not a new credential. The
+# owner created it in the admin console because the apply client holds no tag
+# that owns tag:gha-agent; it was imported. The audience and client ID are not
+# secret.
 resource "tailscale_federated_identity" "gha_agent" {
-  for_each = var.tailscale_enable_management ? toset(var.tailscale_gha_agent_repositories) : toset([])
+  count = var.tailscale_enable_management ? 1 : 0
 
-  description = "GitHub Actions agent ${split("/", each.key)[1]}"
+  description = "GitHub Actions agents"
   issuer      = "https://token.actions.githubusercontent.com"
-  subject     = "repo:${each.key}:environment:agents"
+  subject     = "repo:soodoh/*:environment:agents"
   scopes      = ["auth_keys"]
   tags        = [local.tags.gha_agent]
 

@@ -71,7 +71,7 @@ The [`tailscale` root](../infrastructure/tofu/tailscale/tailnet.tf) declares nat
 provider ownership of the complete DNS configuration, reviewed tailnet settings,
 permanent server tag assignments and the
 [GitHub Actions agent](security.md#github-actions-agent-boundary) federated
-identities, in addition to the access policy.
+identity, in addition to the access policy.
 [`tailnet.sops.json`](../secrets/tailnet.sops.json) pins server names and stable
 node IDs and supplies the owner identity and local SSH usernames. Ansible and the
 Proxmox provider reuse those server names. A same-name replacement is refused until
@@ -112,7 +112,7 @@ review remain required. See [deletion review](operations.md#deletion-and-replace
 
 CI validates the complete root and runs native mock-provider tests against the
 production definitions and desired inputs. They cover DNS, settings, permanent
-tags, identity replacement refusal, the agent grant and federated identities, and
+tags, identity replacement refusal, the agent grant and federated identity, and
 the management gate. Live state changes still require a remote-backed plan.
 
 ## GitHub merge protection

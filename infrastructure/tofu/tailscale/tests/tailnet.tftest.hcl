@@ -162,33 +162,19 @@ run "gha_agents_reach_only_the_ci_llm_port" {
   }
 }
 
-run "gha_agent_credentials_enroll_only_tagged_nodes_from_agent_repositories" {
+run "gha_agent_credential_enrolls_only_tagged_nodes_from_agents_environments" {
   command = plan
 
   assert {
     condition = (
-      toset(keys(tailscale_federated_identity.gha_agent)) == toset(["soodoh/openbudget", "soodoh/openfit", "soodoh/openstudy"]) &&
-      alltrue([
-        for repo, identity in tailscale_federated_identity.gha_agent :
-        identity.issuer == "https://token.actions.githubusercontent.com" &&
-        identity.subject == "repo:${repo}:environment:agents" &&
-        identity.scopes == toset(["auth_keys"]) &&
-        identity.tags == toset(["tag:gha-agent"]) &&
-        length(identity.description) <= 50
-      ])
+      length(tailscale_federated_identity.gha_agent) == 1 &&
+      tailscale_federated_identity.gha_agent[0].issuer == "https://token.actions.githubusercontent.com" &&
+      tailscale_federated_identity.gha_agent[0].subject == "repo:soodoh/*:environment:agents" &&
+      tailscale_federated_identity.gha_agent[0].scopes == toset(["auth_keys"]) &&
+      tailscale_federated_identity.gha_agent[0].tags == toset(["tag:gha-agent"])
     )
-    error_message = "Each agent repository's OIDC trust may mint only auth keys for tag:gha-agent."
+    error_message = "Only soodoh agents-environment jobs may mint auth keys, and only for tag:gha-agent."
   }
-}
-
-run "gha_agent_repository_wildcards_are_refused" {
-  command = plan
-
-  variables {
-    tailscale_gha_agent_repositories = ["soodoh/*"]
-  }
-
-  expect_failures = [var.tailscale_gha_agent_repositories]
 }
 
 run "same_name_replacement_is_refused" {
