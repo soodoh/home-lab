@@ -156,8 +156,12 @@ agents SSH, 443, Omada's 8043, the Wolf ports and Proxmox on every policy
 write; no host firewall is involved, since Docker publishes the port and
 Tailscale enforces the grant.
 
-One federated identity in the `tailscale` root serves every agent repository:
-GitHub's OIDC token for `repo:soodoh/*:environment:agents` exchanges only for
+One federated identity in the `tailscale` root serves every agent repository.
+The subject pins the owner's immutable account ID (18269267), so each agent
+repository must use GitHub's immutable OIDC subject format; the bootstrap in
+`soodoh/agent-workflows` turns it on. A renamed or reclaimed `soodoh` login
+cannot match.
+GitHub's OIDC token for `repo:soodoh@18269267/*:environment:agents` exchanges only for
 `auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists to
 leak; the client ID and audience are not secret. Only jobs in a soodoh
 repository's `agents` environment can join. Only the owner can create that

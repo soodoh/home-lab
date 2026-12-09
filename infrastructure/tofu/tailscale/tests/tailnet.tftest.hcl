@@ -169,7 +169,7 @@ run "gha_agent_credential_enrolls_only_tagged_nodes_from_agents_environments" {
     condition = (
       length(tailscale_federated_identity.gha_agent) == 1 &&
       tailscale_federated_identity.gha_agent[0].issuer == "https://token.actions.githubusercontent.com" &&
-      tailscale_federated_identity.gha_agent[0].subject == "repo:soodoh/*:environment:agents" &&
+      tailscale_federated_identity.gha_agent[0].subject == "repo:soodoh@18269267/*:environment:agents" &&
       tailscale_federated_identity.gha_agent[0].scopes == toset(["auth_keys"]) &&
       tailscale_federated_identity.gha_agent[0].tags == toset(["tag:gha-agent"])
     )
