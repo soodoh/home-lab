@@ -11,8 +11,7 @@ activation. Never print resolved Compose, container environment values or
 application configuration containing credentials.
 
 All pinned applications use native file readers or supported image startup
-adapters, including Openfit's mounted `/app/.env` secret file, except
-Paperclip's database URL (below). The
+adapters, including Openfit's mounted `/app/.env` secret file. The
 OpenVPN username and AWS access-key ID are credential-pair components. Other
 usernames, OAuth client IDs and camera addresses are cataloged separately below.
 Shared Arr keys have one authority but separately scoped consumer delivery.
@@ -48,17 +47,6 @@ even after initialization. Keep it mounted as a protected startup input;
 OIDC-only mode and ingress still block setup. Do not retain a bootstrap admin
 password after the temporary account is retired, publish uninitialized setup,
 or copy a setup token to shell history.
-
-Paperclip reads its database only from `DATABASE_URL` and has no file
-interface. Its Compose `command` is a `/bin/sh` wrapper that reads
-`PAPERCLIP_DB_PASSWORD` from the mounted `paperclip_pg_app_password` file,
-exports `DATABASE_URL` and `exec`s the image's CMD. The password stays out of
-Compose and Docker metadata but sits in the server's process environment, so
-every agent process inherits it and can read it from `/proc/*/environ`.
-Paperclip's managed Claude settings blank `DATABASE_URL` for Claude Code's own
-tools, which hides it from casual use but is not a boundary.
-`paperclip-db` reads the same SOPS password natively through
-`POSTGRES_PASSWORD_FILE` from a separate reader-specific file.
 
 These declarations are **not proof of current live state**. Frigate camera
 URLs use its native credential placeholders, and Recyclarr API-key references
@@ -101,7 +89,6 @@ values from the same authoritative encrypted sources.
 | `traefik-tailnet` | `TRAEFIK_TAILNET_AWS_ACCESS_KEY_ID` → `AWS_ACCESS_KEY_ID`; `TRAEFIK_TAILNET_AWS_SECRET_ACCESS_KEY` → `AWS_SECRET_ACCESS_KEY` | `AWS_SHARED_CREDENTIALS_FILE=/run/secrets/traefik_tailnet_aws_credentials` | Render an AWS INI credentials file with a `[default]` profile. Remove both direct AWS credential variables, which take precedence. Lego's Route 53 provider **does not support** `AWS_ACCESS_KEY_ID_FILE` or `AWS_SECRET_ACCESS_KEY_FILE`. Keep region/zone as nonsecret env configuration; grant this file only to private Traefik. [T1] |
 | `nextcloud`, `nextcloud-cron` | `NEXTCLOUD_SMTP_PASSWORD` → `SMTP_PASSWORD` | `SMTP_PASSWORD_FILE=/run/secrets/nextcloud_smtp_password` | Native PHP SMTP config reads the file on configuration load. Both containers need the mount; cron overrides the image entrypoint, so do not rely on an entrypoint export. The PHP/cron service user must be able to read the file. [N1] |
 | `hermes` | Authentik `hermes` OAuth provider `client_secret` → `HERMES_DASHBOARD_OIDC_CLIENT_SECRET`; `HERMES_CLI_PROXY_API_KEY` → `OPENAI_API_KEY` | `/run/secrets/hermes_dashboard_oidc_client_secret`, `/run/secrets/hermes_cli_proxy_api_key` | Hermes reads only its environment: a Compose entrypoint exports both files and execs the image's dispatcher, which must stay PID 1 to start s6. Keep the dispatcher path in step with the image. |
-| `paperclip` | `PAPERCLIP_DB_PASSWORD` → `DATABASE_URL` | `/run/secrets/paperclip_pg_app_password` | The start command exports it before exec'ing the image's CMD. `paperclip-gate` and `paperclip-llm-gate` share its namespaces, so they are consumers too. |
 | `nextcloud` | Authentik `nextcloud` OAuth provider `client_secret` | `/run/secrets/nextcloud_oidc_client_secret` (read via `occ user_oidc:provider --clientsecret-file`) | Preserve the Authentik SOPS authority; readable by `www-data` (group 33, mode `0440`). Recreate `nextcloud` after host credential updates so the bind mount exposes the updated inode before converging `nextcloud_oidc`. |
 | `frigate` | `FRIGATE_MQTT_PASSWORD` | File `/run/secrets/FRIGATE_MQTT_PASSWORD`; remove the value from `environment` | Frigate discovers files by their **exact uppercase names**, populating its substitution dictionary. Retain `{FRIGATE_MQTT_PASSWORD}` in app config. It does not require `FRIGATE_MQTT_PASSWORD_FILE`. [F1] |
 | `frigate` | `FRIGATE_CAMERA_*_PASSWORD` | Exact `/run/secrets/` names supplied by encrypted target bindings | Neutral Compose source names preserve the filenames Frigate and go2rtc already read. Inspect app-owned camera config separately for any inline URL credentials. [F1, F2] |
@@ -212,8 +199,7 @@ These are not included as additional passwords/API keys in the count:
   rendered YAML configuration. Its management key and upstream `OPENROUTER_API_KEY`
   stay out of Compose env. Each client has its own key, and the SOPS load refuses
   two that match. `HERMES_CLI_PROXY_API_KEY` reaches Hermes as a credential
-  file. `PAPERCLIP_CLI_PROXY_API_KEY` is stored in Paperclip's own Messages API
-  connection, which replaces server environment for its agents.
+  file.
   `DOTFILES_CLI_PROXY_API_KEY` is only accepted by the proxy: the personal
   dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
   `GITHUB_ACTIONS_CLI_PROXY_API_KEY` is likewise only accepted by the proxy; the

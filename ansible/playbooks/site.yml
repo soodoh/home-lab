@@ -57,13 +57,6 @@
             name: wolf_security
           tags: [wolf]
 
-        # Every run that provisions Compose state and credentials fences
-        # Paperclip first, so Komodo never starts its agents unfenced.
-        - name: Converge Paperclip egress fence
-          ansible.builtin.import_role:
-            name: paperclip_egress
-          tags: [paperclip, compose]
-
         - name: Converge native Docker maintenance
           ansible.builtin.import_role:
             name: docker_maintenance
@@ -186,64 +179,9 @@
       until: cli_proxy_agent_port.stdout == item.status
       when: not ansible_check_mode
 
-    # Ansible creates Paperclip's state directory before Komodo can deploy it,
-    # so these run only once Paperclip is a deployed Compose service.
-    - name: Verify the Paperclip gate and agent fences
-      ansible.builtin.import_role:
-        name: paperclip_egress
-        tasks_from: verify
-      when:
-        - not ansible_check_mode
-        - "'paperclip' in compose_native_observed_services"
-
-    # CLAUDE_CODE_PLUGIN_DIRS loads the Git-owned skills as a session-only
-    # plugin; older bundled Claude Code releases ignore it silently.
-    - name: Verify Paperclip agents load the shared skills plugin
-      ansible.builtin.command:
-        argv: [/usr/bin/docker, exec, --user, '1000', paperclip, claude, plugin, list, --json]
-      become: true
-      changed_when: false
-      check_mode: false
-      register: paperclip_claude_plugins
-      failed_when: >-
-        paperclip_claude_plugins.rc != 0
-        or (paperclip_claude_plugins.stdout | from_json
-            | selectattr('id', 'equalto', 'home-lab@inline')
-            | selectattr('scope', 'equalto', 'session')
-            | map(attribute='errors', default=[])
-            | list) != [[]]
-      when:
-        - not ansible_check_mode
-        - "'paperclip' in compose_native_observed_services"
-
-    # New-runner Claude agents fail their test unless the server's verifier
-    # resolves the Claude ACP package inside its configured provider root.
-    - name: Verify Paperclip's runner verifier accepts the Claude provider package
-      ansible.builtin.command:
-        argv:
-          - /usr/bin/docker
-          - exec
-          - --user
-          - '1000'
-          - paperclip
-          - node
-          - --input-type=module
-          - -e
-          - >-
-            const m = await import('/app/server/dist/vendor/paperclip-runner/drivers/acpx/installation-integrity.js');
-            m.createAcpxPackageJsonResolver(process.env.PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT,
-            process.env.PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST)('@agentclientprotocol/claude-agent-acp');
-      become: true
-      changed_when: false
-      check_mode: false
-      when:
-        - not ansible_check_mode
-        - "'paperclip' in compose_native_observed_services"
-
     # These secrets arrive as files that the start command exports. Read the
     # key from the app's own processes, which its services inherit, as their
-    # uid: the containers lack CAP_SYS_PTRACE. Paperclip's key lives in its own
-    # connection; paperclip_egress verifies the relay it uses.
+    # uid: the containers lack CAP_SYS_PTRACE.
     - name: Verify Hermes processes reach CLIProxyAPI with their own key
       ansible.builtin.command:
         argv: >-

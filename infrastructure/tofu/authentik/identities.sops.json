@@ -21,8 +21,7 @@
 		]
 	},
 	"direct_users": {
-		"uchiyomi-x": "ENC[AES256_GCM,data:67zzNA==,iv:sO17tAPQIqnsW4FzNJ9gToOnpQhL+Cn4ZnY50dEZJ/U=,tag:VsfuC7hHgSU5t8JH3vSOCA==,type:str]",
-		"paperclip": "ENC[AES256_GCM,data:e+V4Qg==,iv:Wllt+gxPYwAV9IDC4KEqiim5b5XJ3RAfDpz0FV9Yp/g=,tag:70wfEkOawT8eMdsDuHxqIw==,type:str]"
+		"uchiyomi-x": "ENC[AES256_GCM,data:67zzNA==,iv:sO17tAPQIqnsW4FzNJ9gToOnpQhL+Cn4ZnY50dEZJ/U=,tag:VsfuC7hHgSU5t8JH3vSOCA==,type:str]"
 	},
 	"sops": {
 		"age": [
@@ -35,8 +34,8 @@
 				"recipient": "age1atumjua6hxyls6z8v20tsgy72304x72lqjstwmwzqy5ma4txyfsse7xakv"
 			}
 		],
-		"lastmodified": "2026-12-08T14:46:54Z",
-		"mac": "ENC[AES256_GCM,data:x7FqYyAAq8D2Q8xBOPYvvx5kMkg4syPCPEuYL0PXOvphJeo20x9UR+Up/hSarfDXkabRqhax0/qxJWJK26k2CqHqgGWBYAKjdHCZpfwicpWFI05m0KExDli3aF3eb9kxac972DPgzJEKromTVN0MBedSRdWUkyJALpyeQny/T1Q=,iv:2ml+ANeUV9ezv5Md2GYFyc1m98EGhYHGEa9XxJLTTks=,tag:S8ww0WfvB2tLSplBmNmKtw==,type:str]",
+		"lastmodified": "2026-12-09T20:12:14Z",
+		"mac": "ENC[AES256_GCM,data:C39W1dvl0GPvexg6D7SJDIBx0yduF77dA/9NYKZIfj+gfztg346p0seTqx87aboKKni4m08S/qQKtP2rUtPOJmoqvaT7NmA33j3Ibn5Kx+TVtsT9x+7Ra6KzQAxCD+qpiDrXKO0VrqOmLfMGgqIzsTBIorh/EwS5KoO3QH/GUAM=,iv:Mtaj5EggPWUJWZp/dy+Ne9hAVIbCosWyYWx5tGofX6Q=,tag:0C9UBEQ80rB62mO7BtnGvg==,type:str]",
 		"unencrypted_suffix": "_unencrypted",
 		"version": "3.13.3"
 	}

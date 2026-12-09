@@ -37,7 +37,6 @@ VALID = {
         "OPENROUTER_API_KEY": "sk-or-fixture",
         "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
         "HERMES_CLI_PROXY_API_KEY": "h" * 32,
-        "PAPERCLIP_CLI_PROXY_API_KEY": "p" * 32,
         "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "g" * 32,
     },
 }
@@ -117,7 +116,7 @@ class CredentialAuthorityRulesTest(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn("reason=shared_values", output)
-        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY/HERMES_CLI_PROXY_API_KEY/PAPERCLIP_CLI_PROXY_API_KEY/GITHUB_ACTIONS_CLI_PROXY_API_KEY", output)
+        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY/HERMES_CLI_PROXY_API_KEY/GITHUB_ACTIONS_CLI_PROXY_API_KEY", output)
         self.assertNotIn(shared, output)
 
     def test_each_rule_refuses_its_invalid_shape_by_key_without_the_value(self) -> None:

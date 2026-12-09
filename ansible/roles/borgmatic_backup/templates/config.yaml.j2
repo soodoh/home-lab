@@ -47,7 +47,6 @@ source_directories:
   - /srv/home-lab-state/karaoke-eternal-data
   - /srv/home-lab-state/cli-proxy-api/auths
   - /srv/home-lab-state/hermes-data
-  - /srv/home-lab-state/paperclip
   - /srv/home-lab-state/livesync-data
   - /mnt/games/roms
   - /mnt/games/wolf/cfg
@@ -104,9 +103,6 @@ exclude_patterns:
   # BookOrbit read-aloud job folders and the re-downloadable speech model
   - /srv/home-lab-state/bookorbit-data/read-aloud
   # Application caches, logs, and transient files
-  - /srv/home-lab-state/paperclip/.cache
-  - /srv/home-lab-state/paperclip/.npm
-  - "/srv/home-lab-state/paperclip/**/node_modules"
   - /srv/home-lab-state/hermes-data/cache
   - /srv/home-lab-state/hermes-data/logs
   - /srv/home-lab-state/livesync-data/.delete
@@ -164,13 +160,6 @@ postgresql_databases:
     pg_dump_command: /usr/bin/docker exec bookorbit-db pg_dump
     pg_restore_command: /usr/bin/docker exec -i bookorbit-db pg_restore
     psql_command: /usr/bin/docker exec -i bookorbit-db psql
-  - name: paperclip
-    username: paperclip
-    format: custom
-    compression: 0
-    pg_dump_command: /usr/bin/docker exec paperclip-db pg_dump
-    pg_restore_command: /usr/bin/docker exec -i paperclip-db pg_restore
-    psql_command: /usr/bin/docker exec -i paperclip-db psql
   - name: yomi
     hostname: uchiyomi
     username: yomi
