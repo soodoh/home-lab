@@ -466,6 +466,11 @@ sops set secrets/production.sops.yaml '["PAPERCLIP_DB_PASSWORD"]' "\"$(openssl r
 
 Renovate opens Paperclip updates as manual pull requests: read the release
 notes for migrations, breaking changes and a changed CMD before merging.
+Compose points the server's runner verifier at the image's provider pack
+(`PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT`), because the official image fails
+every Claude Runner agent's test otherwise
+([#18557](https://github.com/paperclipai/paperclip/issues/18557)). Remove both
+variables once a release includes the upstream fix, #20710.
 
 ### Obsidian Self-hosted LiveSync
 

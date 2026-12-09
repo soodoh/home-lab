@@ -184,6 +184,30 @@
         - not ansible_check_mode
         - "'paperclip' in compose_native_observed_services"
 
+    # New-runner Claude agents fail their test unless the server's verifier
+    # resolves the Claude ACP package inside its configured provider root.
+    - name: Verify Paperclip's runner verifier accepts the Claude provider package
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - exec
+          - --user
+          - '1000'
+          - paperclip
+          - node
+          - --input-type=module
+          - -e
+          - >-
+            const m = await import('/app/server/dist/vendor/paperclip-runner/drivers/acpx/installation-integrity.js');
+            m.createAcpxPackageJsonResolver(process.env.PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT,
+            process.env.PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST)('@agentclientprotocol/claude-agent-acp');
+      become: true
+      changed_when: false
+      check_mode: false
+      when:
+        - not ansible_check_mode
+        - "'paperclip' in compose_native_observed_services"
+
     # These secrets arrive as files that the start command exports. Read the
     # key from the app's own processes, which its services inherit, as their
     # uid: the containers lack CAP_SYS_PTRACE. Paperclip's key lives in its own
