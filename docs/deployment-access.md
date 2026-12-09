@@ -21,9 +21,10 @@ The desired deployment network policy is limited to:
 
 | Source | Destination | Ports |
 | --- | --- | --- |
-| Owner and administrator devices | Docker host | TCP 22, private ingress 443, and direct Omada TLS 8043 |
+| Owner and administrator devices | Docker host | TCP 22, private ingress 443, direct Omada TLS 8043 and CLIProxyAPI 9443 |
 | Owner and administrator devices | Proxmox host | TCP 22 and TCP 8006 |
 | Docker host | Proxmox host | TCP 8006; SSH remains denied |
+| GitHub Actions agents (ephemeral `tag:gha-agent`) | Docker host | TCP 9443, private Traefik's CLIProxyAPI-only entry point; everything else denied |
 
 Snapshot control is a systemd socket-activated bounded JSON worker, not a login
 or general network proxy. The listener pins the Proxmox Tailscale IPv4 and binds
@@ -67,8 +68,10 @@ from the same revision before Komodo deploys it.
 ## Native tailnet ownership
 
 The [`tailscale` root](../infrastructure/tofu/tailscale/tailnet.tf) declares native
-provider ownership of the complete DNS configuration, reviewed tailnet settings
-and permanent server tag assignments, in addition to the access policy.
+provider ownership of the complete DNS configuration, reviewed tailnet settings,
+permanent server tag assignments and the
+[GitHub Actions agent](security.md#github-actions-agent-boundary) federated
+identities, in addition to the access policy.
 [`tailnet.sops.json`](../secrets/tailnet.sops.json) pins server names and stable
 node IDs and supplies the owner identity and local SSH usernames. Ansible and the
 Proxmox provider reuse those server names. A same-name replacement is refused until
@@ -97,11 +100,11 @@ combined with updates. Preserve independent console access and require fresh
 observation, separate apply approval and a no-op plan afterward, as described in
 [operations](operations.md#plan-and-apply-opentofu-resources).
 
-The plan client needs `dns:read`, `feature_settings:read`, `devices:core:read` and
-policy read scope. The separate apply client needs `dns`, `feature_settings`,
-`devices:core` and policy authority for the permanent servers. Credentials and
-scope grants remain independently owned; never revoke or alter them based merely
-on removal of an unrelated deployment identity.
+The plan client needs `dns:read`, `feature_settings:read`, `devices:core:read`,
+`federated_keys:read` and policy read scope. The separate apply client needs `dns`,
+`feature_settings`, `devices:core`, `federated_keys` and policy authority for the
+permanent servers. Credentials and scope grants remain independently owned; never
+revoke or alter them based merely on removal of an unrelated deployment identity.
 
 Removing a provider declaration must produce a reviewed destroy plan, not a
 manual state deletion. Exact-plan deletion approval and independent consumer
@@ -109,8 +112,8 @@ review remain required. See [deletion review](operations.md#deletion-and-replace
 
 CI validates the complete root and runs native mock-provider tests against the
 production definitions and desired inputs. They cover DNS, settings, permanent
-tags, identity replacement refusal and the management gate. Live state changes
-still require a remote-backed plan.
+tags, identity replacement refusal, the agent grant and federated identities, and
+the management gate. Live state changes still require a remote-backed plan.
 
 ## GitHub merge protection
 
@@ -125,8 +128,8 @@ compatibility lanes and refuses failed, cancelled or skipped lanes. See the
 Provider applies and controller installation remain independently approved.
 Keep repository squash merge and auto-merge enabled.
 
-GitHub Actions validates source only. It requires no deployment environment,
-SOPS secret, OIDC deployment grant or Tailscale federation. Changes to host-local
+This repository's GitHub Actions validates source only. It requires no deployment
+environment, SOPS secret, OIDC deployment grant or Tailscale federation. Changes to host-local
 controller code and dependencies remain manually installed after their own review,
 even if their source pins automerge into main. The daily job still executes only
 the installed implementation; no CI job refreshes it or applies provider changes.

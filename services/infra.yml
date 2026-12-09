@@ -168,8 +168,10 @@ services:
     pids_limit: 256
     # Publish only on the reviewed Tailscale IP; internal bridges reach private
     # backends and traefik-tailnet-egress reaches Proxmox LAN and Route53 ACME.
+    # 9443 serves only CLIProxyAPI, for GitHub Actions agents.
     ports:
       - 100.116.163.42:443:443/tcp
+      - 100.116.163.42:9443:9443/tcp
     networks:
       - traefik-tailnet-egress
       - auth-ingress

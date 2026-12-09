@@ -97,6 +97,100 @@ run "only_reviewed_servers_receive_their_policy_tags" {
   }
 }
 
+run "gha_agents_reach_only_the_ci_llm_port" {
+  command = plan
+
+  assert {
+    condition = (
+      jsondecode(tailscale_acl.policy[0].acl).tagOwners["tag:gha-agent"] == ["autogroup:admin"] &&
+      length([
+        for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
+        if contains(grant.src, "tag:gha-agent")
+        ]) == 1 && length([
+        for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
+        if grant.src == ["tag:gha-agent"] && grant.dst == ["tag:docker-host"] && grant.ip == ["tcp:9443"]
+      ]) == 1
+    )
+    error_message = "GitHub Actions agents may hold exactly one grant: the Docker host's CLIProxyAPI-only TCP 9443."
+  }
+
+  assert {
+    condition = alltrue([
+      for grant in jsondecode(tailscale_acl.policy[0].acl).grants :
+      !contains(grant.dst, "tag:gha-agent") && !contains(grant.dst, "*")
+    ])
+    error_message = "No grant may reach GitHub Actions agent nodes."
+  }
+
+  assert {
+    condition = length([
+      for rule in jsondecode(tailscale_acl.policy[0].acl).ssh : rule
+      if contains(rule.src, "tag:gha-agent")
+    ]) == 0
+    error_message = "GitHub Actions agents must not authorize any Tailscale SSH login."
+  }
+
+  assert {
+    condition = length([
+      for test in jsondecode(tailscale_acl.policy[0].acl).tests : test
+      if test.src == "tag:gha-agent" && test.proto == "tcp" && test.accept == ["tag:docker-host:9443"] &&
+      length(setsubtract(toset([
+        "tag:docker-host:22", "tag:docker-host:443", "tag:docker-host:8043",
+        "tag:docker-host:47984", "tag:docker-host:47989", "tag:docker-host:48010",
+        "tag:proxmox:22", "tag:proxmox:8006",
+      ]), toset(test.deny))) == 0
+    ]) == 1
+    error_message = "Live policy validation must admit TCP 9443 and refuse SSH, private ingress, Omada, Wolf and Proxmox for agents."
+  }
+
+  assert {
+    condition = length([
+      for test in jsondecode(tailscale_acl.policy[0].acl).tests : test
+      if test.src == "tag:gha-agent" && test.proto == "udp" &&
+      toset(test.deny) == toset(["tag:docker-host:47999", "tag:docker-host:48100", "tag:docker-host:48200"])
+    ]) == 1
+    error_message = "Live policy validation must refuse every Wolf UDP port for agents."
+  }
+
+  assert {
+    condition = length([
+      for test in jsondecode(tailscale_acl.policy[0].acl).sshTests : test
+      if test.src == "tag:gha-agent" && toset(test.dst) == toset(["tag:docker-host", "tag:proxmox"]) &&
+      toset(test.deny) == toset(["ansible-deploy", "root", "proxmox", "docker"])
+    ]) == 1
+    error_message = "Live policy validation must deny every SSH identity to agents."
+  }
+}
+
+run "gha_agent_credentials_enroll_only_tagged_nodes_from_agent_repositories" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(tailscale_federated_identity.gha_agent)) == toset(["soodoh/openbudget", "soodoh/openfit", "soodoh/openstudy"]) &&
+      alltrue([
+        for repo, identity in tailscale_federated_identity.gha_agent :
+        identity.issuer == "https://token.actions.githubusercontent.com" &&
+        identity.subject == "repo:${repo}:*" &&
+        identity.scopes == toset(["auth_keys"]) &&
+        identity.tags == toset(["tag:gha-agent"]) &&
+        length(identity.description) <= 50
+      ])
+    )
+    error_message = "Each agent repository's OIDC trust may mint only auth keys for tag:gha-agent."
+  }
+}
+
+run "gha_agent_repository_wildcards_are_refused" {
+  command = plan
+
+  variables {
+    tailscale_gha_agent_repositories = ["soodoh/*"]
+  }
+
+  expect_failures = [var.tailscale_gha_agent_repositories]
+}
+
 run "same_name_replacement_is_refused" {
   command = plan
 
@@ -146,7 +240,8 @@ run "management_disabled_has_no_resources" {
       length(tailscale_dns_configuration.tailnet) == 0 &&
       length(tailscale_tailnet_settings.tailnet) == 0 &&
       length(tailscale_device_tags.servers) == 0 &&
-      length(data.tailscale_device.servers) == 0
+      length(data.tailscale_device.servers) == 0 &&
+      length(tailscale_federated_identity.gha_agent) == 0
     )
     error_message = "The existing management gate must disable all provider ownership and server discovery."
   }

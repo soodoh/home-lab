@@ -46,12 +46,13 @@ sops_authority_key_rules:
     - {key: qbittorrent_password, pattern: '^[^\r\n]{32,}\Z', required: true}
   cli_proxy:
     - {key: OPENROUTER_API_KEY, pattern: '^[!-~]+\Z'}
-    # CLIProxyAPI client keys: the personal dotfiles, Hermes and Paperclip.
+    # CLIProxyAPI client keys: the personal dotfiles, Hermes, Paperclip and GitHub Actions agents.
     - {key: DOTFILES_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
     - {key: HERMES_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
     - {key: PAPERCLIP_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
+    - {key: GITHUB_ACTIONS_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
 
 # Keys in each group must hold different values, so each can be revoked alone.
 sops_authority_distinct_keys:
   cli_proxy:
-    - [DOTFILES_CLI_PROXY_API_KEY, HERMES_CLI_PROXY_API_KEY, PAPERCLIP_CLI_PROXY_API_KEY]
+    - [DOTFILES_CLI_PROXY_API_KEY, HERMES_CLI_PROXY_API_KEY, PAPERCLIP_CLI_PROXY_API_KEY, GITHUB_ACTIONS_CLI_PROXY_API_KEY]

@@ -130,6 +130,7 @@
       check_mode: false
       when: not ansible_check_mode
 
+    # 443 is the private ingress; 9443 is the GitHub Actions agents' port.
     - name: Verify CLIProxyAPI management UI through strict tailnet TLS
       ansible.builtin.command:
         argv:
@@ -144,8 +145,9 @@
           - --output
           - /dev/null
           - --resolve
-          - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
-          - https://llm.ts.diloreto.com/management.html
+          - "llm.ts.diloreto.com:{{ item }}:{{ tailscale_deploy_access_ipv4 }}"
+          - "https://llm.ts.diloreto.com:{{ item }}/management.html"
+      loop: [443, 9443]
       changed_when: false
       check_mode: false
       retries: 12
