@@ -953,9 +953,9 @@ Treat keys added in the management UI as drift from Git and SOPS.
 Claude Code agent jobs in `soodoh/openbudget`, `soodoh/openfit` and
 `soodoh/openstudy` reach CLIProxyAPI on private Traefik's port 9443; see the
 [agent boundary](security.md#github-actions-agent-boundary). The `tailscale`
-root owns `tag:gha-agent`, its single grant and one federated identity per
-repository. Apply it before deploying, then render and deploy the proxy key
-and Traefik port:
+root owns `tag:gha-agent`, its single grant and one federated identity shared
+by every repository's `agents` environment. Apply it before deploying, then
+render and deploy the proxy key and Traefik port:
 
 ```sh
 ansible-playbook ansible/playbooks/site.yml --tags compose --check
@@ -963,9 +963,9 @@ ansible-playbook ansible/playbooks/site.yml --tags compose -e mutation_confirmed
 km deploy stack home-lab
 ```
 
-Store each repository's `oauth_client_id` and `audience` from
-`terragrunt output --working-dir infrastructure/tofu/tailscale gha_agent_federated_identities`
-as the repository variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, and the proxy
+Store the `oauth_client_id` and `audience` from
+`terragrunt output --working-dir infrastructure/tofu/tailscale gha_agent_federated_identity`
+in each agent repository as the repository variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`, and the proxy
 key as the `agents` environment secret `AGENT_PROXY_API_KEY` (above); the
 workflows live in [`soodoh/agent-workflows`](https://github.com/soodoh/agent-workflows).
 The agent job runs in the `agents` environment with `permissions: id-token: write`,
@@ -974,6 +974,14 @@ then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
 `ANTHROPIC_BASE_URL=https://llm.ts.diloreto.com:9443`. After deployment,
 `site.yml` checks both CLIProxyAPI ports from the host; from an owner device,
 `/v1/models` on port 9443 must answer 200 with the key and 401 without it.
+
+The apply client holds no tag that owns `tag:gha-agent`, so Tailscale refuses
+to let it create the identity ("requested tags are invalid or not permitted").
+The owner creates it in the admin console (Trust credentials → Credential →
+OpenID Connect; issuer GitHub, subject `repo:soodoh/*:environment:agents`,
+Auth Keys write, tag `tag:gha-agent`) and imports it with the apply identity:
+`terragrunt import --working-dir infrastructure/tofu/tailscale -- 'tailscale_federated_identity.gha_agent[0]' <client ID>`.
+A new agent repository needs no Tailscale change.
 
 ### Wolf startup and memory containment
 
