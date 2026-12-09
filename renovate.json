@@ -62,15 +62,6 @@
       "labels": ["compose-routine"]
     },
     {
-      "description": "Keep Paperclip stable releases manual: calendar versions read as minor updates but ship schema migrations and breaking changes",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/paperclipai/paperclip"],
-      "groupName": null,
-      "groupSlug": null,
-      "automerge": false,
-      "labels": ["compose-manual"]
-    },
-    {
       "description": "Track qBittorrent application releases: strict SemVer rejects zero-padded Ubuntu tags; exclude year-style tags and the obsolete 14.3.9 alias",
       "matchDatasources": [
         "docker"

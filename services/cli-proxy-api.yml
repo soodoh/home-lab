@@ -41,9 +41,6 @@ services:
         # rather than the shared ICC-off egress bridge.
         aliases:
           - cli-proxy-api-internal
-      paperclip-llm:
-        aliases:
-          - cli-proxy-api-internal
 
 networks:
   cli-proxy-ingress:

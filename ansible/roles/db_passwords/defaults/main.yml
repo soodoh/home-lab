@@ -10,11 +10,6 @@ db_passwords_postgres_targets:
     user: bookorbit
     database: bookorbit
     sops_key: BOOKORBIT_DB_PASSWORD
-  - name: paperclip
-    container: paperclip-db
-    user: paperclip
-    database: paperclip
-    sops_key: PAPERCLIP_DB_PASSWORD
 
 db_passwords_mariadb_target:
   name: nextcloud

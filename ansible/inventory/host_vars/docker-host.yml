@@ -27,6 +27,4 @@ compose_native_required_healthy_containers:
   - uchiyomi-x
   - uchiyomi-x-engine
   - uchiyomi-x-solver
-  - paperclip
-  - paperclip-db
 compose_native_wait_timeout: 600

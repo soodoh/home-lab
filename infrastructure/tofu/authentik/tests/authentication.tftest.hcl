@@ -25,7 +25,7 @@ variables {
       personal  = ["test-operator", "test-partner"]
       operators = ["test-operator"]
     }
-    direct_users = { uchiyomi-x = "test-operator", paperclip = "test-operator" }
+    direct_users = { uchiyomi-x = "test-operator" }
   }
   authentik_client_secrets = {
     schemaVersion = 2
@@ -72,11 +72,6 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   override_data {
     target = data.authentik_user.application_users["uchiyomi-x"]
-    values = { pk = 5003 }
-  }
-
-  override_data {
-    target = data.authentik_user.application_users["paperclip"]
     values = { pk = 5003 }
   }
 
@@ -169,18 +164,18 @@ run "authentication_and_onboarding_preserve_behavior" {
         binding.user == null &&
         !binding.negate
       )
-      if !contains(["uchiyomi-x", "paperclip"], local.application_policy_bindings[key].application_slug)
+      if local.application_policy_bindings[key].application_slug != "uchiyomi-x"
     ])
-    error_message = "Every human application except uchiyomi-x and paperclip must grant access solely through a non-negated managed group."
+    error_message = "Every human application except uchiyomi-x must grant access solely through a non-negated managed group."
   }
 
-  # Targeted exceptions: Uchiyomi X and Paperclip grant direct-user access to the
-  # designated operator without a group
+  # Targeted exception: Uchiyomi X grants direct-user access to the designated
+  # operator without a group
   assert {
     condition = (
-      toset(keys(data.authentik_user.application_users)) == toset(["uchiyomi-x", "paperclip"]) &&
+      toset(keys(data.authentik_user.application_users)) == toset(["uchiyomi-x"]) &&
       alltrue([
-        for slug in ["uchiyomi-x", "paperclip"] : (
+        for slug in ["uchiyomi-x"] : (
           data.authentik_user.application_users[slug].username == "test-operator" &&
           length([for b in values(local.application_policy_bindings) : b if b.application_slug == slug]) == 1
         )
@@ -192,10 +187,10 @@ run "authentication_and_onboarding_preserve_behavior" {
           !binding.negate &&
           binding.target == authentik_application.applications[local.application_policy_bindings[key].application_slug].uuid
         )
-        if contains(["uchiyomi-x", "paperclip"], local.application_policy_bindings[key].application_slug)
+        if local.application_policy_bindings[key].application_slug == "uchiyomi-x"
       ])
     )
-    error_message = "Uchiyomi X and Paperclip must grant access to the designated operator directly, without a group."
+    error_message = "Uchiyomi X must grant access to the designated operator directly, without a group."
   }
 
   # Targeted exception: BookOrbit exact web + native callbacks and strict two-member group
