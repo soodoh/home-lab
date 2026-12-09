@@ -64,6 +64,12 @@ services:
       PAPERCLIP_DB_BACKUP_ENABLED: "false"
       CLAUDE_CONFIG_DIR: /paperclip/.claude
       CLAUDE_CODE_PLUGIN_DIRS: /opt/home-lab/claude-plugin
+      # The server's runner verifier otherwise roots at /app/server, whose
+      # pnpm-linked provider packages resolve outside it, so every Claude
+      # Runner agent fails its test. Bind it to the image's own provider pack.
+      # Remove once paperclipai/paperclip#20710 ships (issue #18557).
+      PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT: /opt/paperclip-runner/provider-pack
+      PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST: /opt/paperclip-runner/provider-pack/package.json
     volumes:
       - type: bind
         source: /srv/home-lab-state/paperclip
