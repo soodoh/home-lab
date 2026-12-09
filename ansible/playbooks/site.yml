@@ -130,7 +130,6 @@
       check_mode: false
       when: not ansible_check_mode
 
-    # 443 is the private ingress; 9443 is the GitHub Actions agents' port.
     - name: Verify CLIProxyAPI management UI through strict tailnet TLS
       ansible.builtin.command:
         argv:
@@ -145,15 +144,46 @@
           - --output
           - /dev/null
           - --resolve
-          - "llm.ts.diloreto.com:{{ item }}:{{ tailscale_deploy_access_ipv4 }}"
-          - "https://llm.ts.diloreto.com:{{ item }}/management.html"
-      loop: [443, 9443]
+          - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
+          - https://llm.ts.diloreto.com/management.html
       changed_when: false
       check_mode: false
       retries: 12
       delay: 5
       register: cli_proxy_ui_health
       until: cli_proxy_ui_health.rc == 0
+      when: not ansible_check_mode
+
+    # 9443 is the GitHub Actions agents' port: it serves only /v1/, so an
+    # unauthenticated model request gets 401 and the management UI gets 404.
+    - name: Verify the GitHub Actions agent port serves only the model API
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/curl
+          - --silent
+          - --show-error
+          - --connect-timeout
+          - '10'
+          - --max-time
+          - '30'
+          - --output
+          - /dev/null
+          - --write-out
+          - '%{http_code}'
+          - --resolve
+          - "llm.ts.diloreto.com:9443:{{ tailscale_deploy_access_ipv4 }}"
+          - "https://llm.ts.diloreto.com:9443{{ item.path }}"
+      loop:
+        - { path: /v1/models, status: '401' }
+        - { path: /management.html, status: '404' }
+      loop_control:
+        label: "{{ item.path }}"
+      changed_when: false
+      check_mode: false
+      retries: 12
+      delay: 5
+      register: cli_proxy_agent_port
+      until: cli_proxy_agent_port.stdout == item.status
       when: not ansible_check_mode
 
     # Ansible creates Paperclip's state directory before Komodo can deploy it,

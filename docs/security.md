@@ -165,8 +165,8 @@ Fork pull requests receive no OIDC token.
 
 Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
 three public repositories. CLIProxyAPI cannot scope it: it reaches the paid
-OpenRouter aliases, and port 9443 also serves the management API, which its
-own key still protects. Anyone who can make an agent job run arbitrary code
+OpenRouter aliases. Port 9443 routes only `/v1/` paths, so CLIProxyAPI's
+management UI and API are not reachable there. Anyone who can make an agent job run arbitrary code
 can read the key. Watch OpenRouter spend, and revoke the key if it is misused
 ([rotation](operations.md#cliproxyapi-client-keys)); removing the federated
 identities or the grant cuts tailnet access.
