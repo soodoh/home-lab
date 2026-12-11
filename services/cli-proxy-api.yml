@@ -59,11 +59,6 @@ services:
     networks:
       egress: {}
       cli-proxy-ingress: {}
-      hermes-llm:
-        # Distinct alias so Docker DNS resolves exclusively to this ICC-on bridge
-        # rather than the shared ICC-off egress bridge.
-        aliases:
-          - cli-proxy-api-internal
 
 secrets:
   cli_proxy_costs_hmac_secret:

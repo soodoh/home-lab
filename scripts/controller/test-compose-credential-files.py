@@ -26,7 +26,6 @@ BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 CLI_PROXY = {
     "DOTFILES_CLI_PROXY_API_KEY": 'synthetic-"dotfiles"-client-key-fixture',
     "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "synthetic-$github-actions-client-key-fixture",
-    "HERMES_CLI_PROXY_API_KEY": "synthetic-$hermes-client-key-fixture-0",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
     "CLIPROXY_COSTS_HMAC_SECRET": "c0ffee" * 10 + "c0de",
@@ -248,7 +247,7 @@ console.log("OpenFit credentials loaded");
             production = _synthetic_production()
             oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
                 name: {"client_secret": name[0] * 64}
-                for name in ("vaultwarden", "hermes", "nextcloud", "openfit", "uchiyomi", "uchiyomi-x")
+                for name in ("vaultwarden", "nextcloud", "openfit", "uchiyomi", "uchiyomi-x")
             }}
             catalog = self._openrouter_catalog()
             age_key, recipient, sops_bin = make_age_key(work)
@@ -344,7 +343,6 @@ console.log("OpenFit credentials loaded");
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "vaultwarden": {"client_secret": "s" * 64},
-                    "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
@@ -421,7 +419,7 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(
                 cli["access"]["api-keys"],
                 [
-                    CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], CLI_PROXY["HERMES_CLI_PROXY_API_KEY"],
+                    CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"],
                     CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"],
                 ],
             )
@@ -453,11 +451,8 @@ console.log("OpenFit credentials loaded");
                 | {"VAULTWARDEN_SSO_CLIENT_ID", CATALOG_REVISION},
             )
             # Secrets reach their services as files; production.env stays non-secret.
-            self.assertEqual((work / "hermes-dashboard-oidc-client-secret").read_text(), "h" * 64)
-            self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), CLI_PROXY["HERMES_CLI_PROXY_API_KEY"])
             self.assertEqual((work / "cli-proxy-costs-hmac-secret").read_text(), CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"])
-            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"]):
-                self.assertNotIn(value, environment_path.read_text())
+            self.assertNotIn(CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"], environment_path.read_text())
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
@@ -510,7 +505,6 @@ console.log("OpenFit credentials loaded");
                 "schemaVersion": 2,
                 "oauthProviders": {
                     "vaultwarden": {"client_secret": "s" * 64},
-                    "hermes": {"client_secret": "h" * 64},
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
@@ -556,7 +550,6 @@ console.log("OpenFit credentials loaded");
             self.assertEqual((creds_dir / "nextcloud-oidc-client-secret").read_text(), "n" * 64)
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
-            self.assertNotIn("h" * 64, result.stdout + result.stderr)
             self.assertNotIn(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertNotIn(CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertEqual(catalog.requests, 1)
@@ -821,7 +814,7 @@ console.log("OpenFit credentials loaded");
                  "network": "container:abc123", "pid": "container:abc123"},
                 {"name": "portal", "service": "portal"},
                 {"name": "nextcloud", "service": "nextcloud"},
-                {"name": "hermes", "service": "hermes"},
+                {"name": "worker", "service": "worker"},
             ])
 
             def restart(services: list[str]) -> subprocess.CompletedProcess[str]:
@@ -862,16 +855,16 @@ console.log("OpenFit credentials loaded");
             stack = komodo / "stacks" / "home-lab"
             (stack / "services").mkdir(parents=True)
             (stack / "docker-compose.yml").write_text(
-                "include:\n  - ./services/hermes.yml\n  - ./services/portal.yml\n", encoding="utf-8")
+                "include:\n  - ./services/worker.yml\n  - ./services/portal.yml\n", encoding="utf-8")
             # A variable the rendered production.env no longer defines must not matter.
-            (stack / "services" / "hermes.yml").write_text(
-                "services:\n  hermes:\n    environment:\n      KEY: ${RETIRED_KEY:?gone}\n"
-                "    ports:\n      - ${HERMES_IP}:9119:9119\n", encoding="utf-8")
+            (stack / "services" / "worker.yml").write_text(
+                "services:\n  worker:\n    environment:\n      KEY: ${RETIRED_KEY:?gone}\n"
+                "    ports:\n      - ${WORKER_IP}:9119:9119\n", encoding="utf-8")
             (stack / "services" / "portal.yml").write_text(
                 "services:\n  portal: {}\n  portal-gate:\n    network_mode: service:portal\n",
                 encoding="utf-8")
             containers = [
-                {"name": "hermes", "service": "hermes"},
+                {"name": "worker", "service": "worker"},
                 {"name": "portal", "service": "portal"},
                 {"name": "portal-gate", "service": "portal-gate", "health": "running"},
             ]
@@ -891,7 +884,7 @@ console.log("OpenFit credentials loaded");
                     "tasks": [
                         {"ansible.builtin.include_role": {"name": "compose_native", "tasks_from": "observe"}},
                         {"ansible.builtin.assert": {"that": [
-                            "compose_native_observed_services | sort == ['hermes', 'portal', 'portal-gate']",
+                            "compose_native_observed_services | sort == ['portal', 'portal-gate', 'worker']",
                             f"compose_native_observed_dir == '{stack}'",
                         ]}},
                     ],

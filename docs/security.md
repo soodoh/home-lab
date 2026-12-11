@@ -66,9 +66,7 @@ inherit it. [`services/credentials.json`](../services/credentials.json) declares
 raw/structured credential files, actual host reader permissions and the explicit
 remaining interpolation inputs. Openfit is excluded: its two secrets remain in
 the protected `production.env` and its container environment. Other migrated
-inputs use existing application/image file interfaces. Hermes reads
-some secrets only from its environment, so its Compose start command exports
-the mounted files before exec'ing the image's own entrypoint.
+inputs use existing application/image file interfaces.
 LinuxServer and PostgreSQL still export file contents inside the process tree;
 file delivery is not universal memory or log redaction. Host files are plaintext,
 individually mounted read-only and included in encrypted backup/recovery scope.

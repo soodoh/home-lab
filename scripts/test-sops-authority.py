@@ -36,7 +36,6 @@ VALID = {
     "cli_proxy": {
         "OPENROUTER_API_KEY": "sk-or-fixture",
         "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
-        "HERMES_CLI_PROXY_API_KEY": "h" * 32,
         "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "g" * 32,
         "CLIPROXY_COSTS_HMAC_SECRET": "c" * 64,
     },
@@ -57,7 +56,7 @@ INVALID = [
     ("authentik", ["oauthProviders", "hass", "client_secret"], "h" * 47 + "!", "authentik.oauthProviders.hass.client_secret"),
     ("download_clients", ["qbittorrent_password"], "q" * 31, "download_clients.qbittorrent_password"),
     ("cli_proxy", ["OPENROUTER_API_KEY"], "sk or fixture", "cli_proxy.OPENROUTER_API_KEY"),
-    ("cli_proxy", ["HERMES_CLI_PROXY_API_KEY"], "h" * 31, "cli_proxy.HERMES_CLI_PROXY_API_KEY"),
+    ("cli_proxy", ["GITHUB_ACTIONS_CLI_PROXY_API_KEY"], "g" * 31, "cli_proxy.GITHUB_ACTIONS_CLI_PROXY_API_KEY"),
     ("cli_proxy", ["CLIPROXY_COSTS_HMAC_SECRET"], "C" * 64, "cli_proxy.CLIPROXY_COSTS_HMAC_SECRET"),
 ]
 
@@ -113,12 +112,12 @@ class CredentialAuthorityRulesTest(unittest.TestCase):
 
     def test_cli_proxy_client_keys_must_be_distinct_without_the_value(self) -> None:
         shared = "s" * 40
-        payload = dict(VALID["cli_proxy"], HERMES_CLI_PROXY_API_KEY=shared, GITHUB_ACTIONS_CLI_PROXY_API_KEY=shared)
+        payload = dict(VALID["cli_proxy"], DOTFILES_CLI_PROXY_API_KEY=shared, GITHUB_ACTIONS_CLI_PROXY_API_KEY=shared)
         result = self.load({"cli_proxy": payload})
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn("reason=shared_values", output)
-        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY/HERMES_CLI_PROXY_API_KEY/GITHUB_ACTIONS_CLI_PROXY_API_KEY", output)
+        self.assertIn("cli_proxy.DOTFILES_CLI_PROXY_API_KEY/GITHUB_ACTIONS_CLI_PROXY_API_KEY", output)
         self.assertNotIn(shared, output)
 
     def test_each_rule_refuses_its_invalid_shape_by_key_without_the_value(self) -> None:

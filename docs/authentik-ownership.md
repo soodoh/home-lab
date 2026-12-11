@@ -26,7 +26,6 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Jellyfin (existing media entitlement) | family | Jellyfin, Seerr |
 | Karaoke Users | family | Karaoke Eternal |
 | Books Users | personal | BookOrbit |
-| Hermes Users | personal | Hermes |
 | Nextcloud Users | personal | Nextcloud |
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
@@ -39,11 +38,6 @@ operator group or assign BookOrbit roles from token claims. Keep the stable
 `bookorbit` issuer and subject. Allow only the exact authorization callbacks
 `https://books.diloreto.com/oauth2-callback` for browsers and
 `bookorbit://oauth2-callback` for the native app.
-Hermes has its own confidential authorization-code + refresh-token client and
-supplied RSA signer (`hermes-oidc.pem`), with `offline_access` enabled so
-Hermex on iOS can refresh bearer sessions via Hermes's `/auth/native/*` PKCE
-broker. Its only access binding is `Hermes Users` (`personal`); allow only
-the exact callback `https://hermes.diloreto.com/auth/callback`.
 Uchiyomi has a separate create-only OIDC application, client and signer in the
 same authorities. `Uchiyomi Users` controls login, and the signed `App Operators`
 group claim maps the in-app admin role. Uchiyomi X has a separate OIDC client
@@ -145,7 +139,7 @@ outside this root; a change to their recipient policy requires separate approval
 
 ## Signing material
 
-Dedicated OIDC signing certificates (`bookorbit-oidc.pem`, `hermes-oidc.pem`,
+Dedicated OIDC signing certificates (`bookorbit-oidc.pem`,
 `komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`,
 `uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are
 public certificate material
