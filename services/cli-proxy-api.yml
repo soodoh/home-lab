@@ -6,9 +6,10 @@ x-logging: &default-logging
 
 services:
   cli-proxy-api:
-    # Temporary fork for Antigravity enterprise login; return to eceasy/cli-proxy-api
-    # once upstream ships it. See docs/operations.md#cliproxyapi-fork-image.
-    image: ghcr.io/soodoh/cli-proxy-api:v8.1.20-4-g592207905@sha256:5c775cd765df0094a6e69d1ad4c0a32f37912b0d9a4341eca80388186a776a32
+    # Temporary fork for Antigravity enterprise login, which also bundles the
+    # cliproxy-costs plugin; see docs/operations.md#cliproxyapi-fork-image before
+    # returning to eceasy/cli-proxy-api.
+    image: ghcr.io/soodoh/cli-proxy-api:v8.1.20-5-g10d30008b@sha256:d677bcae05ef9b43ebdba3cb2d8c405ab063c9ec03532b209c0afb75400ec12d
     container_name: cli-proxy-api
     restart: unless-stopped
     logging: *default-logging
@@ -20,9 +21,24 @@ services:
     labels:
       # Compose must rebind the file after Ansible atomically replaces it.
       io.home-lab.openrouter-catalog: ${CLI_PROXY_OPENROUTER_CATALOG_REVISION:-unrendered}
+    # The cliproxy-costs plugin reads its client-fingerprint secret only from the
+    # environment. Export it from the mounted file and exec the image's command.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        CLIPROXY_COSTS_HMAC_SECRET="$$(cat /run/secrets/cli_proxy_costs_hmac_secret)";
+        export CLIPROXY_COSTS_HMAC_SECRET;
+        exec ./CLIProxyAPI
+    secrets:
+      - cli_proxy_costs_hmac_secret
     tmpfs:
       - /tmp
       - /CLIProxyAPI/static
+      # The plugin host dlopens only private copies of plugin libraries, made in
+      # this directory beside the read-only image copy. It alone may hold
+      # executable files; /tmp stays noexec.
+      - /CLIProxyAPI/plugins/.shadow:exec,mode=0700,size=64m
     mem_limit: 1g
     pids_limit: 128
     ports:
@@ -35,6 +51,11 @@ services:
       - type: bind
         source: /srv/home-lab-state/cli-proxy-api/auths
         target: /root/.cli-proxy-api
+      - type: bind
+        source: /srv/home-lab-state/cli-proxy-api/costs
+        target: /CLIProxyAPI/costs
+        bind:
+          create_host_path: false
     networks:
       egress: {}
       cli-proxy-ingress: {}
@@ -43,6 +64,10 @@ services:
         # rather than the shared ICC-off egress bridge.
         aliases:
           - cli-proxy-api-internal
+
+secrets:
+  cli_proxy_costs_hmac_secret:
+    file: /etc/docker-compose/credentials/cli-proxy-costs-hmac-secret
 
 networks:
   cli-proxy-ingress:

@@ -125,6 +125,10 @@ runtime config. The management UI has no account-only role: its key can read,
 replace or delete OAuth auth files and change settings. Treat UI settings edits
 as drift from Git and SOPS. OAuth refresh/session files in the bind mount are
 sensitive and intentionally enter the encrypted local/NFS/Proton backup chain.
+The bundled [cost plugin](operations.md#cliproxyapi-cost-plugin) is third-party
+native code inside the proxy process, which holds those tokens and every key.
+Its ledger stores account, session and request identifiers, not prompts, and
+takes the same backup chain; its data routes require the management key.
 Never expose the OAuth callback port on any host network interface. The public `gost.diloreto.com` WebSocket proxy has no destination whitelist and
 relays all traffic reachable from the Docker host's `egress` network once
 authenticated. Authentik

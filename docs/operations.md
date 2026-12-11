@@ -827,8 +827,8 @@ supports private staging, not production activation.
 CLIProxyAPI temporarily runs `ghcr.io/soodoh/cli-proxy-api`, built from the
 `custom` branch of [`soodoh/CLIProxyAPI`](https://github.com/soodoh/CLIProxyAPI):
 upstream `main` plus Antigravity enterprise login (Google enterprise AI
-subscriptions). The image's layout, entrypoint and paths match upstream's
-`eceasy/cli-proxy-api`, so the Compose hardening, mounts and config are unchanged.
+subscriptions). Its image also bundles the [cost plugin](#cliproxyapi-cost-plugin);
+otherwise its layout and paths match upstream's `eceasy/cli-proxy-api`.
 
 To add an enterprise account, start an Antigravity login through the v8
 management API with `auth_mode=business_licensed_enterprise` and the licensed
@@ -837,7 +837,7 @@ Google Cloud `project_id` (query or body of
 request answers 400; a failed licence check saves nothing.
 
 Each push to `custom` publishes tags named by `git describe` (for example
-`v8.1.20-4-g592207905`), `sha-<commit>` and `latest`. Renovate treats the
+`v8.1.20-5-g10d30008b`), `sha-<commit>` and `latest`. Renovate treats the
 `-<n>-g<commit>` suffix as a separate variant and proposes no updates, so upstream
 releases reach this service only when the fork is rebased and its new tag and
 index digest are pinned here by hand.
@@ -849,7 +849,46 @@ upstream release, through
 `eceasy/cli-proxy-api` at that release with its digest, then remove this
 section, the Compose comment and the [outstanding-work](migrations.md) entry.
 Enterprise credentials stay in the auth directory across the switch; confirm
-they still route after deployment.
+they still route after deployment. Upstream images lack the cost plugin: deliver
+it another way, or remove its config block, Compose entrypoint, secret, tmpfs
+and ledger mount in the same change.
+
+### CLIProxyAPI cost plugin
+
+The fork image bundles [CLIProxy Costs](https://github.com/MelonSmasher/cliproxy-costs)
+at `/CLIProxyAPI/plugins/`, built in the fork's `Dockerfile` from a pinned commit.
+It prices each request from a public rate-card feed and records usage in a
+SQLite ledger at `/srv/home-lab-state/cli-proxy-api/costs/ledger.db`, which
+Borgmatic dumps with the other SQLite databases. The
+[config template](../services/data/cli-proxy-api/config.yaml.j2) enables it
+with response injection off, so clients receive unchanged responses, and prices
+`openrouter/` routes from the feed's OpenRouter catalog. The plugin rejects
+unknown config keys and then does not load; see its
+[configuration reference](https://github.com/MelonSmasher/cliproxy-costs/blob/main/docs/config.md)
+for client, credential and subscription labels.
+
+From an owner device, open
+`https://llm.ts.diloreto.com/v0/resource/plugins/cliproxy-costs/dashboard` and
+enter the management key. Its data routes are management API routes; port 9443
+serves neither.
+
+The plugin host never loads a library in place: it copies it to
+`plugins/.shadow` and loads the copy, falling back to `/tmp`. The image is
+read-only and `/tmp` is `noexec`, so Compose mounts an executable tmpfs at
+`plugins/.shadow`. If loading or registration fails, CLIProxyAPI only logs a
+warning and keeps serving; `site.yml`'s verify play fails because the dashboard
+answers 404.
+
+Per-client breakdowns use fingerprints keyed by `CLIPROXY_COSTS_HMAC_SECRET` in
+`secrets/cli-proxy-api.sops.yaml`, which the Compose entrypoint exports from its
+credential file. Rotating it starts new fingerprints, splitting each client's
+history.
+
+Release v0.1.1 registers only with hosts that offer plugin JSON schema 6, so
+the fork applies a one-line patch that admits newer hosts; those hosts still
+speak schema 6 to it. To update the plugin, change `CLIPROXY_COSTS_COMMIT` and
+`CLIPROXY_COSTS_VERSION` in the fork's `Dockerfile`, drop the patch once a
+release accepts newer schemas, then pin the published image here.
 
 ### CLIProxyAPI OpenRouter catalog
 

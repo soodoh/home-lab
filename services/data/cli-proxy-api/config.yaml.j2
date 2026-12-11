@@ -25,5 +25,26 @@ api-keys:
         - name: {{ model | to_json }}
           alias: {{ (model if model.startswith('openrouter/') else 'openrouter/' ~ model) | to_json }}
 {% endfor %}
+# The image bundles the cliproxy-costs plugin. The image and config are
+# read-only, so the management UI's plugin store cannot add plugins.
+plugins:
+  enabled: true
+  dir: /CLIProxyAPI/plugins
+  configs:
+    cliproxy-costs:
+      enabled: true
+      db-path: /CLIProxyAPI/costs/ledger.db
+      # Price openrouter/<vendor>/<model> routes from the feed's OpenRouter
+      # catalog; the plugin also looks up the ID without its first segment.
+      pricing:
+        provider-map:
+          openai-compatible-openrouter: openrouter
+      # Record and report only; client responses stay unchanged.
+      inject:
+        body: false
+        headers: false
+      currency:
+        source: "off"
+        currencies: [USD]
 debug: false
 logging-to-file: false

@@ -123,7 +123,8 @@
       check_mode: false
       when: not ansible_check_mode
 
-    - name: Verify CLIProxyAPI management UI through strict tailnet TLS
+    # The cost dashboard is served only once the bundled plugin registers.
+    - name: Verify CLIProxyAPI management UI and cost dashboard through strict tailnet TLS
       ansible.builtin.command:
         argv:
           - /usr/bin/curl
@@ -138,7 +139,10 @@
           - /dev/null
           - --resolve
           - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
-          - https://llm.ts.diloreto.com/management.html
+          - "https://llm.ts.diloreto.com{{ item }}"
+      loop:
+        - /management.html
+        - /v0/resource/plugins/cliproxy-costs/dashboard
       changed_when: false
       check_mode: false
       retries: 12
@@ -148,7 +152,8 @@
       when: not ansible_check_mode
 
     # 9443 is the GitHub Actions agents' port: it serves only /v1/, so an
-    # unauthenticated model request gets 401 and the management UI gets 404.
+    # unauthenticated model request gets 401 and the management UI and cost
+    # dashboard get 404.
     - name: Verify the GitHub Actions agent port serves only the model API
       ansible.builtin.command:
         argv:
@@ -169,6 +174,7 @@
       loop:
         - { path: /v1/models, status: '401' }
         - { path: /management.html, status: '404' }
+        - { path: /v0/resource/plugins/cliproxy-costs/dashboard, status: '404' }
       loop_control:
         label: "{{ item.path }}"
       changed_when: false

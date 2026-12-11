@@ -46,6 +46,7 @@ source_directories:
   - /srv/home-lab-state/mindwtr-data
   - /srv/home-lab-state/karaoke-eternal-data
   - /srv/home-lab-state/cli-proxy-api/auths
+  - /srv/home-lab-state/cli-proxy-api/costs
   - /srv/home-lab-state/hermes-data
   - /srv/home-lab-state/livesync-data
   - /mnt/games/roms
@@ -100,6 +101,7 @@ exclude_patterns:
   - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
   - /srv/home-lab-state/hermes-data/state.db*
   - /srv/home-lab-state/hermes-data/response_store.db*
+  - /srv/home-lab-state/cli-proxy-api/costs/ledger.db*
   # BookOrbit read-aloud job folders and the re-downloadable speech model
   - /srv/home-lab-state/bookorbit-data/read-aloud
   # Application caches, logs, and transient files
@@ -216,6 +218,8 @@ sqlite_databases:
     path: /srv/home-lab-state/jellyfin-data/config/data/playback_reporting.db
   - name: hermes
     path: /srv/home-lab-state/hermes-data/state.db
+  - name: cliproxy_costs
+    path: /srv/home-lab-state/cli-proxy-api/costs/ledger.db
 
 mongodb_databases:
   - name: all
