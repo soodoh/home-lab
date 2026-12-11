@@ -19,12 +19,24 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
-    # The only router on llm-ci, the port tag:gha-agent may reach.
+    # The only routers on llm-ci, the port tag:gha-agent may reach.
     llm-ci:
-      # Model API only: CLIProxyAPI's management UI and API stay off this port.
-      rule: "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)"
+      # Model API only (/v1/ for Anthropic/OpenAI, /v1beta/ for Gemini/agy):
+      # CLIProxyAPI's management UI and API stay off this port.
+      rule: "Host(`llm.ts.diloreto.com`) && (PathPrefix(`/v1/`) || PathPrefix(`/v1beta/`))"
       entryPoints: [llm-ci]
       service: cli-proxy-api
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    llm-ci-usage:
+      # Read-only credential-free provider usage/spend snapshot for GHA agents.
+      # Higher priority than llm-ci's /v1/ prefix so /v1/provider-status reaches the sidecar.
+      rule: "Host(`llm.ts.diloreto.com`) && Path(`/v1/provider-status`)"
+      priority: 100
+      entryPoints: [llm-ci]
+      service: cli-proxy-usage-status
       tls:
         certResolver: tailnet
         domains:
@@ -168,6 +180,10 @@ http:
       loadBalancer:
         servers:
           - url: http://cli-proxy-api:8317
+    cli-proxy-usage-status:
+      loadBalancer:
+        servers:
+          - url: http://cli-proxy-usage-status:8318
     komodo:
       loadBalancer:
         servers:

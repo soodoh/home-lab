@@ -58,11 +58,65 @@ services:
           create_host_path: false
     networks:
       egress: {}
+      cli-proxy-ingress:
+        aliases:
+          - cli-proxy-internal
+
+  # Read-only provider usage/spend status sidecar for GitHub Actions agents.
+  # Holds MANAGEMENT_KEY internally and serves only a credential-free
+  # ai-usage-compatible snapshot at /v1/provider-status authenticated with
+  # GITHUB_ACTIONS_CLI_PROXY_API_KEY.
+  cli-proxy-usage-status:
+    image: python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
+    container_name: cli-proxy-usage-status
+    restart: unless-stopped
+    logging: *default-logging
+    user: "65534:65534"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    pids_limit: 64
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CLIPROXY_BASE_URL: http://cli-proxy-internal:8317
+      CLIPROXY_MANAGEMENT_KEY_FILE: /run/secrets/cli_proxy_management_key
+      AGENT_CLIENT_API_KEY_FILE: /run/secrets/cli_proxy_gha_api_key
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "8318"
+      CACHE_TTL_SECONDS: "60"
+      ANTIGRAVITY_WEEKLY_BUDGET_USD: "100"
+      ANTIGRAVITY_WEEK_STARTS: tuesday
+      ANTIGRAVITY_TIME_ZONE: America/Los_Angeles
+    command: ["python3", "/app/server.py"]
+    secrets:
+      - cli_proxy_management_key
+      - cli_proxy_gha_api_key
+    volumes:
+      - type: bind
+        source: ./data/cli-proxy-api/usage-status/server.py
+        target: /app/server.py
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8318/healthz', timeout=5).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
       cli-proxy-ingress: {}
 
 secrets:
   cli_proxy_costs_hmac_secret:
     file: /etc/docker-compose/credentials/cli-proxy-costs-hmac-secret
+  cli_proxy_management_key:
+    file: /etc/docker-compose/credentials/cli-proxy-management-key
+  cli_proxy_gha_api_key:
+    file: /etc/docker-compose/credentials/cli-proxy-gha-api-key
 
 networks:
   cli-proxy-ingress:

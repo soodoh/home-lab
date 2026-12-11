@@ -172,12 +172,15 @@ workflow edited on a branch can neither join nor read the agent secrets. Fork
 pull requests receive no OIDC token.
 
 Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
-three public repositories. CLIProxyAPI cannot scope it: it reaches the paid
-OpenRouter aliases. Port 9443 routes only `/v1/` paths, so CLIProxyAPI's
-management UI and API are not reachable there. Anyone who can make an agent job run arbitrary code
-can read the key. Watch OpenRouter spend, and revoke the key if it is misused
-([rotation](operations.md#cliproxyapi-client-keys)); removing the federated
-identities or the grant cuts tailnet access.
+agent repositories. CLIProxyAPI cannot scope it: it reaches the paid
+OpenRouter aliases. Port 9443 routes only `/v1/` and `/v1beta/` model paths
+(for Anthropic/OpenAI and Gemini/`agy` harnesses) plus `/v1/provider-status`
+(a read-only sidecar that holds `MANAGEMENT_KEY` server-side and returns only
+credential-free usage/spend summaries), so CLIProxyAPI's management UI and API
+stay unreachable from `tag:gha-agent`. Anyone who can make an agent job run
+arbitrary code can read the client key. Watch OpenRouter spend, and revoke the
+key if it is misused ([rotation](operations.md#cliproxyapi-client-keys));
+removing the federated identities or the grant cuts tailnet access.
 
 ## Automatic Compose deployment credentials
 

@@ -92,8 +92,15 @@ deny contains sprintf("traefik-tailnet: router %s must not use the llm-ci entry 
 
 llm_ci_router(route) if {
 	route.entryPoints == ["llm-ci"]
-	route.rule == "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)"
+	route.rule == "Host(`llm.ts.diloreto.com`) && (PathPrefix(`/v1/`) || PathPrefix(`/v1beta/`))"
 	route.service == "cli-proxy-api"
+	not "middlewares" in object.keys(route)
+}
+
+llm_ci_router(route) if {
+	route.entryPoints == ["llm-ci"]
+	route.rule == "Host(`llm.ts.diloreto.com`) && Path(`/v1/provider-status`)"
+	route.service == "cli-proxy-usage-status"
 	not "middlewares" in object.keys(route)
 }
 

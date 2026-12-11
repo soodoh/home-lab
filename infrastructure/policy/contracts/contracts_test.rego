@@ -130,9 +130,10 @@ test_traefik_tailnet_requires_only_reviewed_tcp_bind if {
 tailnet_routes(routers) := {"path": "services/data/traefik-tailnet/dynamic/routes.yml", "contents": {"http": {"routers": routers}}}
 
 test_llm_ci_entry_point_serves_only_cli_proxy_api if {
-	llm_ci := {"rule": "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v1/`)", "entryPoints": ["llm-ci"], "service": "cli-proxy-api"}
+	llm_ci := {"rule": "Host(`llm.ts.diloreto.com`) && (PathPrefix(`/v1/`) || PathPrefix(`/v1beta/`))", "entryPoints": ["llm-ci"], "service": "cli-proxy-api"}
+	llm_ci_usage := {"rule": "Host(`llm.ts.diloreto.com`) && Path(`/v1/provider-status`)", "entryPoints": ["llm-ci"], "service": "cli-proxy-usage-status"}
 	komodo := {"rule": "Host(`komodo.ts.diloreto.com`)", "entryPoints": ["tailnet"], "service": "komodo"}
-	count(main.deny) == 0 with input as [tailnet_routes({"llm-ci": llm_ci, "komodo": komodo})]
+	count(main.deny) == 0 with input as [tailnet_routes({"llm-ci": llm_ci, "llm-ci-usage": llm_ci_usage, "komodo": komodo})]
 
 	"traefik-tailnet: router komodo must declare its entryPoints" in main.deny with input as [tailnet_routes({"komodo": object.remove(komodo, ["entryPoints"])})]
 	every name, route in {
@@ -143,6 +144,7 @@ test_llm_ci_entry_point_serves_only_cli_proxy_api if {
 		"other-service": object.union(llm_ci, {"service": "komodo"}),
 		"both-entry-points": object.union(llm_ci, {"entryPoints": ["tailnet", "llm-ci"]}),
 		"with-middleware": object.union(llm_ci, {"middlewares": ["strip@file"]}),
+		"usage-wrong-path": object.union(llm_ci_usage, {"rule": "Host(`llm.ts.diloreto.com`) && PathPrefix(`/v8/management/`)"}),
 	} {
 		sprintf("traefik-tailnet: router %s must not use the llm-ci entry point", [name]) in main.deny with input as [tailnet_routes({name: route})]
 	}
