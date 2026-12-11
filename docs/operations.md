@@ -834,10 +834,10 @@ To add an enterprise account, start an Antigravity login through the v8
 management API with `auth_mode=business_licensed_enterprise` and the licensed
 Google Cloud `project_id` (query or body of
 `/v8/management/oauth/auth-url?provider=antigravity`). Without a project the
-request answers 400; a failed licence check saves nothing. Give the credential a
-prefix such as `docusign`: `routing.force-model-prefix` publishes a prefixed
-credential's models only as `<prefix>/<model>`, so they do not appear twice in
-`/v1/models` or take over bare model names.
+request answers 400; a failed licence check saves nothing. Leave Antigravity
+credentials unprefixed: the Antigravity CLI (`agy`) sends only bare model IDs.
+CLIProxyAPI routes on the model ID alone, so it rotates bare-ID requests across
+every Antigravity account; a prefix makes an account unreachable from `agy`.
 
 Each push to `custom` publishes tags named by `git describe` (for example
 `v8.1.20-5-g10d30008b`), `sha-<commit>` and `latest`. Renovate treats the

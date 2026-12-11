@@ -7,10 +7,6 @@ remote-management:
   secret-key: {{ sops_authority_data.cli_proxy.MANAGEMENT_KEY | to_json }}
   disable-control-panel: false
 auth-dir: /root/.cli-proxy-api
-routing:
-  # Prefixed credentials, such as the DocuSign Antigravity account, publish
-  # only <prefix>/<model> IDs instead of also claiming the bare model names.
-  force-model-prefix: true
 access:
   api-keys:
     # One distinct key per client, so each can be revoked alone.
