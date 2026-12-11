@@ -946,9 +946,10 @@ workflows live in [`soodoh/agent-workflows`](https://github.com/soodoh/agent-wor
 The agent job runs in the `agents` environment with `permissions: id-token: write`,
 then `tailscale/github-action` v4 with `oauth-client-id`, `audience` and
 `tags: tag:gha-agent`, which enrolls a preauthorized ephemeral node, and
-`ANTHROPIC_BASE_URL=https://llm.ts.diloreto.com:9443`. After deployment,
-`site.yml` checks both CLIProxyAPI ports from the host; from an owner device,
-`/v1/models` on port 9443 must answer 200 with the key and 401 without it.
+`ANTHROPIC_BASE_URL=https://llm.ts.diloreto.com:9443`. After deployment, `site.yml` checks both CLIProxyAPI ports from the host; from
+an owner device, `/v1/models`, `/v1beta/models` (for `agy`), and
+`/v1/provider-status` (the read-only usage/spend sidecar) on port 9443 must
+answer 200 with the key and 401 without it.
 
 The apply client carries `tag:tofu-apply`, which owns `tag:gha-agent`, so
 OpenTofu creates and changes the identity like any other resource. Changing the

@@ -151,10 +151,10 @@
       until: cli_proxy_ui_health.rc == 0
       when: not ansible_check_mode
 
-    # 9443 is the GitHub Actions agents' port: it serves only /v1/, so an
-    # unauthenticated model request gets 401 and the management UI and cost
-    # dashboard get 404.
-    - name: Verify the GitHub Actions agent port serves only the model API
+    # 9443 is the GitHub Actions agents' port: it serves /v1/ and /v1beta/
+    # model endpoints plus /v1/provider-status, so unauthenticated requests
+    # get 401 and the management UI and cost dashboard get 404.
+    - name: Verify the GitHub Actions agent port serves only the model API and usage status
       ansible.builtin.command:
         argv:
           - /usr/bin/curl
@@ -173,6 +173,8 @@
           - "https://llm.ts.diloreto.com:9443{{ item.path }}"
       loop:
         - { path: /v1/models, status: '401' }
+        - { path: /v1beta/models, status: '401' }
+        - { path: /v1/provider-status, status: '401' }
         - { path: /management.html, status: '404' }
         - { path: /v0/resource/plugins/cliproxy-costs/dashboard, status: '404' }
       loop_control:
