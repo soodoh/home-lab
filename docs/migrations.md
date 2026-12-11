@@ -63,6 +63,14 @@ Keep native APT cases separately opt-in: they require the approved, isolated Lin
 fixture, not a deployment host. Source/configuration tests do not replace live
 application access or negative-path qualification.
 
+## CLIProxyAPI upstream image
+
+CLIProxyAPI runs a temporary fork for Antigravity enterprise login. Switch back
+to `eceasy/cli-proxy-api` when upstream releases that feature
+([#8971](https://github.com/router-for-me/CLIProxyAPI/pull/8971) or
+[#8689](https://github.com/router-for-me/CLIProxyAPI/pull/8689)); see the
+[fork image](operations.md#cliproxyapi-fork-image) procedure.
+
 ## Deferred ingress qualifications
 
 Private-route UDP/HTTP3 negatives remain unqualified. Test these against

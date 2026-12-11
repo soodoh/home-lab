@@ -822,6 +822,35 @@ After an interrupted deployment, inspect live Compose state and preserve any
 recovery artifacts before retrying. [Recovery](../recovery/README.md) currently
 supports private staging, not production activation.
 
+### CLIProxyAPI fork image
+
+CLIProxyAPI temporarily runs `ghcr.io/soodoh/cli-proxy-api`, built from the
+`custom` branch of [`soodoh/CLIProxyAPI`](https://github.com/soodoh/CLIProxyAPI):
+upstream `main` plus Antigravity enterprise login (Google enterprise AI
+subscriptions). The image's layout, entrypoint and paths match upstream's
+`eceasy/cli-proxy-api`, so the Compose hardening, mounts and config are unchanged.
+
+To add an enterprise account, start an Antigravity login through the v8
+management API with `auth_mode=business_licensed_enterprise` and the licensed
+Google Cloud `project_id` (query or body of
+`/v8/management/oauth/auth-url?provider=antigravity`). Without a project the
+request answers 400; a failed licence check saves nothing.
+
+Each push to `custom` publishes tags named by `git describe` (for example
+`v8.1.20-4-g592207905`), `sha-<commit>` and `latest`. Renovate treats the
+`-<n>-g<commit>` suffix as a separate variant and proposes no updates, so upstream
+releases reach this service only when the fork is rebased and its new tag and
+index digest are pinned here by hand.
+
+Return to the upstream image once Antigravity enterprise login ships in an
+upstream release, through
+[#8971](https://github.com/router-for-me/CLIProxyAPI/pull/8971) or
+[#8689](https://github.com/router-for-me/CLIProxyAPI/pull/8689): pin
+`eceasy/cli-proxy-api` at that release with its digest, then remove this
+section, the Compose comment and the [outstanding-work](migrations.md) entry.
+Enterprise credentials stay in the auth directory across the switch; confirm
+they still route after deployment.
+
 ### CLIProxyAPI OpenRouter catalog
 
 The Ansible Compose preparation fetches OpenRouter's authenticated text catalog

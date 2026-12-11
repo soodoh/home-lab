@@ -6,7 +6,9 @@ x-logging: &default-logging
 
 services:
   cli-proxy-api:
-    image: eceasy/cli-proxy-api:v8.1.18@sha256:070b9b60b93edfb691a80b00335fda5822afd08e99cff5c26bdc36640d745f41
+    # Temporary fork for Antigravity enterprise login; return to eceasy/cli-proxy-api
+    # once upstream ships it. See docs/operations.md#cliproxyapi-fork-image.
+    image: ghcr.io/soodoh/cli-proxy-api:v8.1.20-4-g592207905@sha256:5c775cd765df0094a6e69d1ad4c0a32f37912b0d9a4341eca80388186a776a32
     container_name: cli-proxy-api
     restart: unless-stopped
     logging: *default-logging
