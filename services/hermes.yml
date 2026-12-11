@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   hermes:
-    image: nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+    image: nousresearch/hermes-agent:v1.0.1@sha256:46cb0bc70cdcbacd875b6594c28bc57c71b802fb8858742f2661cdc2405268d2
     container_name: hermes
     restart: unless-stopped
     stop_grace_period: 30s
