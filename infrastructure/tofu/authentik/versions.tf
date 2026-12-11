@@ -4,7 +4,7 @@ terraform {
   required_providers {
     authentik = {
       source  = "registry.terraform.io/goauthentik/authentik"
-      version = "2026.8.2"
+      version = "2026.11.0"
     }
   }
 
