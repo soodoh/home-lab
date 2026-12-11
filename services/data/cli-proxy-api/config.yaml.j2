@@ -7,6 +7,10 @@ remote-management:
   secret-key: {{ sops_authority_data.cli_proxy.MANAGEMENT_KEY | to_json }}
   disable-control-panel: false
 auth-dir: /root/.cli-proxy-api
+routing:
+  # Prefixed credentials, such as the DocuSign Antigravity account, publish
+  # only <prefix>/<model> IDs instead of also claiming the bare model names.
+  force-model-prefix: true
 access:
   api-keys:
     # One distinct key per client, so each can be revoked alone.
@@ -34,11 +38,18 @@ plugins:
     cliproxy-costs:
       enabled: true
       db-path: /CLIProxyAPI/costs/ledger.db
-      # Price openrouter/<vendor>/<model> routes from the feed's OpenRouter
-      # catalog; the plugin also looks up the ID without its first segment.
+      # Price openrouter/<vendor>/<model> and copilot/<model> routes from the
+      # feed's OpenRouter and GitHub Copilot catalogs; the plugin also looks up
+      # the ID without its first segment.
       pricing:
         provider-map:
           openai-compatible-openrouter: openrouter
+          copilot: github-copilot
+        # Copilot's Claude routes report Anthropic usage, where input excludes
+        # cache reads. Its GPT/Gemini routes report OpenAI usage, so their
+        # cached input is counted twice and their cost is overstated.
+        provider-families:
+          copilot: anthropic
       # Record and report only; client responses stay unchanged.
       inject:
         body: false

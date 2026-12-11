@@ -834,7 +834,10 @@ To add an enterprise account, start an Antigravity login through the v8
 management API with `auth_mode=business_licensed_enterprise` and the licensed
 Google Cloud `project_id` (query or body of
 `/v8/management/oauth/auth-url?provider=antigravity`). Without a project the
-request answers 400; a failed licence check saves nothing.
+request answers 400; a failed licence check saves nothing. Give the credential a
+prefix such as `docusign`: `routing.force-model-prefix` publishes a prefixed
+credential's models only as `<prefix>/<model>`, so they do not appear twice in
+`/v1/models` or take over bare model names.
 
 Each push to `custom` publishes tags named by `git describe` (for example
 `v8.1.20-5-g10d30008b`), `sha-<commit>` and `latest`. Renovate treats the
@@ -861,8 +864,12 @@ It prices each request from a public rate-card feed and records usage in a
 SQLite ledger at `/srv/home-lab-state/cli-proxy-api/costs/ledger.db`, which
 Borgmatic dumps with the other SQLite databases. The
 [config template](../services/data/cli-proxy-api/config.yaml.j2) enables it
-with response injection off, so clients receive unchanged responses, and prices
-`openrouter/` routes from the feed's OpenRouter catalog. The plugin rejects
+with response injection off, so clients receive unchanged responses. It prices
+`openrouter/` routes from the feed's OpenRouter catalog and `copilot/` routes
+from its GitHub Copilot catalog. Copilot reads token usage in Anthropic's shape,
+where input excludes cache reads. That fits Copilot's Claude routes, but it
+overstates the cost of cached input on GPT and Gemini routes, which report
+OpenAI-shaped usage. The plugin rejects
 unknown config keys and then does not load; see its
 [configuration reference](https://github.com/MelonSmasher/cliproxy-costs/blob/main/docs/config.md)
 for client, credential and subscription labels.
