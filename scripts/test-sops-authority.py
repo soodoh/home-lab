@@ -38,6 +38,7 @@ VALID = {
         "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
         "HERMES_CLI_PROXY_API_KEY": "h" * 32,
         "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "g" * 32,
+        "CLIPROXY_COSTS_HMAC_SECRET": "c" * 64,
     },
 }
 
@@ -57,6 +58,7 @@ INVALID = [
     ("download_clients", ["qbittorrent_password"], "q" * 31, "download_clients.qbittorrent_password"),
     ("cli_proxy", ["OPENROUTER_API_KEY"], "sk or fixture", "cli_proxy.OPENROUTER_API_KEY"),
     ("cli_proxy", ["HERMES_CLI_PROXY_API_KEY"], "h" * 31, "cli_proxy.HERMES_CLI_PROXY_API_KEY"),
+    ("cli_proxy", ["CLIPROXY_COSTS_HMAC_SECRET"], "C" * 64, "cli_proxy.CLIPROXY_COSTS_HMAC_SECRET"),
 ]
 
 

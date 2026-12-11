@@ -48,6 +48,8 @@ sops_authority_key_rules:
     - {key: DOTFILES_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
     - {key: HERMES_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
     - {key: GITHUB_ACTIONS_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
+    # HMAC key for the cliproxy-costs plugin's per-client fingerprints.
+    - {key: CLIPROXY_COSTS_HMAC_SECRET, pattern: '^[0-9a-f]{64}\Z', required: true}
 
 # Keys in each group must hold different values, so each can be revoked alone.
 sops_authority_distinct_keys:

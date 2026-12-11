@@ -29,6 +29,7 @@ CLI_PROXY = {
     "HERMES_CLI_PROXY_API_KEY": "synthetic-$hermes-client-key-fixture-0",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
+    "CLIPROXY_COSTS_HMAC_SECRET": "c0ffee" * 10 + "c0de",
 }
 CATALOG_REVISION = "CLI_PROXY_OPENROUTER_CATALOG_REVISION"
 
@@ -454,7 +455,8 @@ console.log("OpenFit credentials loaded");
             # Secrets reach their services as files; production.env stays non-secret.
             self.assertEqual((work / "hermes-dashboard-oidc-client-secret").read_text(), "h" * 64)
             self.assertEqual((work / "hermes-cli-proxy-api-key").read_text(), CLI_PROXY["HERMES_CLI_PROXY_API_KEY"])
-            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"]):
+            self.assertEqual((work / "cli-proxy-costs-hmac-secret").read_text(), CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"])
+            for value in ("h" * 64, CLI_PROXY["HERMES_CLI_PROXY_API_KEY"], CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"]):
                 self.assertNotIn(value, environment_path.read_text())
             self.assertEqual(json.loads(env_lines["NEXTCLOUD_MAIL_FROM_ADDRESS"]), production["NEXTCLOUD_MAIL_FROM_ADDRESS"])
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
@@ -568,6 +570,13 @@ console.log("OpenFit credentials loaded");
             env_lines = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line)
             proxy = services["cli-proxy-api"]
             self.assertEqual(proxy["labels"]["io.home-lab.openrouter-catalog"], env_lines[CATALOG_REVISION])
+            # The cost plugin's ledger must land on a writable bind mount, not the read-only image.
+            plugins = yaml.safe_load((creds_dir / "cli-proxy-api-config.yaml").read_text())["plugins"]
+            ledger_dir = str(Path(plugins["configs"]["cliproxy-costs"]["db-path"]).parent)
+            writable_binds = {m["target"] for m in proxy["volumes"] if m["type"] == "bind" and not m.get("read_only")}
+            self.assertIn(ledger_dir, writable_binds)
+            self.assertEqual([secret["source"] for secret in proxy["secrets"]], ["cli_proxy_costs_hmac_secret"])
+            self.assertNotIn(CLI_PROXY["CLIPROXY_COSTS_HMAC_SECRET"], compose.stdout)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], compose.stdout)
             camera_mounts = {
                 mount["source"]: mount["target"]

@@ -204,6 +204,9 @@ These are not included as additional passwords/API keys in the count:
   dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
   `GITHUB_ACTIONS_CLI_PROXY_API_KEY` is likewise only accepted by the proxy; the
   agent repositories hold it as a GitHub Actions secret.
+  `CLIPROXY_COSTS_HMAC_SECRET` reaches the proxy as a credential file that its
+  Compose entrypoint exports: the bundled cost plugin reads it only from the
+  environment.
   OAuth refresh/session files remain sensitive application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).
 - [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
   CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,
