@@ -88,7 +88,6 @@ services:
   t3code-dind:
     image: docker:29.10.2-dind-rootless@sha256:050be9f76fef6484506bdafa3ff56fe4632d37dbc0c6ae961cf85be06a89da1a
     container_name: t3code-dind
-    hostname: t3code-dind-internal
     restart: unless-stopped
     logging: *default-logging
     privileged: true
@@ -96,6 +95,7 @@ services:
     pids_limit: 2048
     environment:
       DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:t3code-dind-internal
       TZ: $TZ
     volumes:
       - type: bind
