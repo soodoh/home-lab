@@ -1602,7 +1602,7 @@
         "core_default_app_access": true,
         "enterprise_audit_include_expanded_diff": false,
         "flows_continuous_login": false,
-        "flows_refresh_others": false
+        "rbac_custom_permissions": false
       },
       "footer_links": [],
       "gdpr_compliance": true,
