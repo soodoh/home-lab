@@ -74,3 +74,4 @@
     enabled: true
     state: started
   become: true
+  when: not ansible_check_mode
