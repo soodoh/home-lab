@@ -7,6 +7,20 @@ remote-management:
   secret-key: {{ sops_authority_data.cli_proxy.MANAGEMENT_KEY | to_json }}
   disable-control-panel: false
 auth-dir: /root/.cli-proxy-api
+routing:
+  # Prefer one credential consistently instead of alternating accounts across
+  # sessions, keep each conversation and its spawned subagents pinned to one
+  # account, and never fail over mid-session across accounts.
+  strategy: fill-first
+  session-affinity: true
+  session-affinity-subagents: true
+  session-affinity-rebind-on: "never"
+oauth:
+  providers:
+    antigravity:
+      # Match Antigravity CLI (agy) upstream traffic and refresh tokens only on demand.
+      client-profile: cli
+      refresh-mode: lazy
 access:
   api-keys:
     # One distinct key per client, so each can be revoked alone.

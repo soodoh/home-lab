@@ -9,7 +9,7 @@ services:
     # Temporary fork for Antigravity enterprise login, which also bundles the
     # cliproxy-costs plugin; see docs/operations.md#cliproxyapi-fork-image before
     # returning to eceasy/cli-proxy-api.
-    image: ghcr.io/soodoh/cli-proxy-api:v8.1.20-5-g10d30008b@sha256:d677bcae05ef9b43ebdba3cb2d8c405ab063c9ec03532b209c0afb75400ec12d
+    image: ghcr.io/soodoh/cli-proxy-api:v8.1.22-14-g50e85fb66@sha256:7bef60f4f76b2a4626ba53ddf80245422565110c992297cd962905890e5699d4
     container_name: cli-proxy-api
     restart: unless-stopped
     logging: *default-logging
