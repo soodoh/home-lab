@@ -71,22 +71,26 @@ over Tailscale SSH.
 OpenFit has its own confidential authorization-code OIDC client and supplied
 RSA signer (`openfit-oidc.pem`), allowing only the exact Better Auth callback
 `https://openfit.diloreto.com/api/auth/callback/authentik`. Its only access
-binding is `App Operators` (`operators`). OpenFit runs with
-`DISABLE_REGISTRATION=true`, `DISABLE_EMAIL_PASSWORD_REGISTRATION=true`,
-`OIDC_1_ALLOW_ACCOUNT_CREATION=false`, no `ADMIN_USER`/`ADMIN_PASSWORD` local
-seeding, and a Traefik `openfit-deny-local-auth` rule blocking local email
-sign-in/sign-up/registration endpoints on public ingress.
+binding is `App Operators` (`operators`). OpenFit runs as non-root UID/GID
+`1000:1000` with `OPENFIT_DISABLE_REGISTRATION=true`,
+`OPENFIT_DISABLE_EMAIL_PASSWORD_REGISTRATION=true`,
+`OPENFIT_OIDC_1_ALLOW_ACCOUNT_CREATION=false`, no `OPENFIT_ADMIN_USER`/
+`OPENFIT_ADMIN_PASSWORD_FILE` local seeding, and a Traefik
+`openfit-deny-local-auth` rule blocking local email sign-in/sign-up/registration
+endpoints on public ingress.
 
 The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
 checks Nextcloud's discovery URL and OpenFit's issuer against each Authentik
 application's `slug` and its linked per-provider OAuth client in the same
-checkout. It also checks Nextcloud's configured client ID, both apps' strict
-redirects, and that Compose does not override OpenFit's client ID. `authentik`
-in the Nextcloud backchannel logout and OpenFit callback paths is the app-local
-identifier, not the public issuer slug. The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
-uses the declared Compose secret assignment and Bun from the pinned OpenFit
-image to verify that the Ansible-rendered dotenv supplies Authentik's public
-desired client ID and both synthetic secrets, without any local admin seed keys.
+checkout. It also checks Nextcloud's and OpenFit's configured client IDs, both
+apps' strict redirects, and that Compose does not inject OpenFit's client secret
+as a raw environment variable. `authentik` in the Nextcloud backchannel logout
+and OpenFit callback paths is the app-local identifier, not the public issuer
+slug. The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
+verifies that OpenFit's real startup script fails closed without its mounted
+secret files and that UID `1000` in the pinned OpenFit image reads both
+Ansible-rendered secret files via `OPENFIT_BETTER_AUTH_SECRET_FILE` and
+`OPENFIT_OIDC_1_CLIENT_SECRET_FILE`.
 
 These tests do not compare live Authentik or deployed application state. Review
 provider and consumer changes together and verify live sign-in separately after

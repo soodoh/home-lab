@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   openfit:
-    image: ghcr.io/soodoh/openfit:0.9.3@sha256:c6ddcea94aa0a6ed0ffb7a3226a6d547511b86c33f1a23e69afaed45637c364c
+    image: ghcr.io/soodoh/openfit:0.10.3@sha256:10cd8fc5f1d8398f89f20b3fdfae55bf035f4b5a8aca8ee0db7e53294a57c28b
     container_name: openfit
     restart: unless-stopped
     logging: *default-logging
@@ -20,34 +20,32 @@ services:
     mem_limit: 1g
     pids_limit: 256
     volumes:
-      - /srv/home-lab-state/openfit-data:/app/data
+      - /srv/home-lab-state/openfit-data:/data
     environment:
       TZ: $TZ
-      BETTER_AUTH_BASE_URL: $OPENFIT_BASE_URL
-      DISABLE_REGISTRATION: "true"
-      DISABLE_EMAIL_PASSWORD_REGISTRATION: "true"
-      OIDC_1_PROVIDER_ID: authentik
-      OIDC_1_PROVIDER_NAME: Authentik
-      OIDC_1_ISSUER: https://auth.diloreto.com/application/o/openfit
-      OIDC_1_SCOPES: openid,email,profile
-      OIDC_1_ALLOW_ACCOUNT_CREATION: "false"
+      OPENFIT_ORIGIN: $OPENFIT_BASE_URL
+      OPENFIT_BETTER_AUTH_SECRET_FILE: /run/secrets/openfit_better_auth_secret
+      OPENFIT_DISABLE_REGISTRATION: "true"
+      OPENFIT_DISABLE_EMAIL_PASSWORD_REGISTRATION: "true"
+      OPENFIT_OIDC_1_PROVIDER_ID: authentik
+      OPENFIT_OIDC_1_PROVIDER_NAME: Authentik
+      OPENFIT_OIDC_1_CLIENT_ID: openfit
+      OPENFIT_OIDC_1_CLIENT_SECRET_FILE: /run/secrets/openfit_oidc_client_secret
+      OPENFIT_OIDC_1_ISSUER: https://auth.diloreto.com/application/o/openfit
+      OPENFIT_OIDC_1_SCOPES: openid,email,profile
+      OPENFIT_OIDC_1_ALLOW_ACCOUNT_CREATION: "false"
     secrets:
-      - source: openfit_env
-        target: /app/.env
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/"]
-      interval: 30s
-      timeout: 10s
-      start_period: 60s
-      start_interval: 5s
-      retries: 3
+      - openfit_better_auth_secret
+      - openfit_oidc_client_secret
     networks:
       - egress
       - openfit-ingress
 
 secrets:
-  openfit_env:
-    file: /etc/docker-compose/credentials/openfit.env
+  openfit_better_auth_secret:
+    file: /etc/docker-compose/credentials/openfit-better-auth-secret
+  openfit_oidc_client_secret:
+    file: /etc/docker-compose/credentials/openfit-oidc-client-secret
 
 networks:
   openfit-ingress:

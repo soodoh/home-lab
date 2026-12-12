@@ -81,15 +81,17 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         self.assertEqual(provider["logout_uri"], f"{app_url}/apps/user_oidc/backchannel-logout/{identifier}")
 
     def assert_openfit_pairing(self, desired: dict, environment: dict) -> None:
-        provider = self.assert_oauth_pairing(desired, "openfit", environment["OIDC_1_ISSUER"])
-        identifier = environment["OIDC_1_PROVIDER_ID"]
+        provider = self.assert_oauth_pairing(desired, "openfit", environment["OPENFIT_OIDC_1_ISSUER"])
+        self.assertEqual(environment["OPENFIT_OIDC_1_CLIENT_ID"], provider["client_id"])
+        identifier = environment["OPENFIT_OIDC_1_PROVIDER_ID"]
         self.assertEqual(identifier, "authentik")
         self.assertEqual(provider["allowed_redirect_uris"], [{
             "matching_mode": "strict",
             "redirect_uri_type": "authorization",
             "url": f"https://openfit.diloreto.com/api/auth/callback/{identifier}",
         }])
-        self.assertNotIn("OIDC_1_CLIENT_ID", environment, "OpenFit's client ID comes from the rendered dotenv file")
+        for forbidden in ("OIDC_1_CLIENT_SECRET", "OPENFIT_OIDC_1_CLIENT_SECRET"):
+            self.assertNotIn(forbidden, environment, "OpenFit's client secret comes from a mounted secret file")
 
     def test_checked_in_nextcloud_and_openfit_pairings(self) -> None:
         self.assert_nextcloud_pairing(DESIRED, NEXTCLOUD_DEFAULTS)
@@ -99,7 +101,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         for app_key, pairing, consumer, field, suffix in (
             ("nextcloud", self.assert_nextcloud_pairing, NEXTCLOUD_DEFAULTS,
              "nextcloud_oidc_discovery_uri", NEXTCLOUD_DISCOVERY_SUFFIX),
-            ("openfit", self.assert_openfit_pairing, OPENFIT_ENVIRONMENT, "OIDC_1_ISSUER", ""),
+            ("openfit", self.assert_openfit_pairing, OPENFIT_ENVIRONMENT, "OPENFIT_OIDC_1_ISSUER", ""),
         ):
             with self.subTest(app=app_key):
                 desired = deepcopy(DESIRED)
