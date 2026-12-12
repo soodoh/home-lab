@@ -22,6 +22,7 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/bookorbit-postgres, kind: directory, uid: 999, gid: 999, mode: '0700'}
   - {path: /srv/home-lab-state/mousehole-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/mindwtr-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
+  - {path: /srv/home-lab-state/openfit-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi/data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/uchiyomi/config, kind: directory, uid: 1000, gid: 1000, mode: '0700'}

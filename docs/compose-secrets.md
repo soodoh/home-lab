@@ -135,35 +135,29 @@ environment adapter.
 
 ## Openfit runtime delivery and obsolete input
 
-Openfit's application and admin seeder have no per-value `_FILE` interface.
-Its pinned source uses Bun for both seeding and server startup, with working
-directory `/app`; Bun has a native dotenv file loader. Compose mounts the
-protected rendered `/etc/docker-compose/credentials/openfit.env` file at
-`/app/.env` via `secrets:` without replacing the image entrypoint.
-Bun loads `BETTER_AUTH_SECRET`, `OIDC_1_CLIENT_ID` and `OIDC_1_CLIENT_SECRET`
-directly into `process.env` while keeping them absent from `production.env` and
-Docker's stored `Config.Env`. [O1–O5]
+OpenFit `0.10+` runs as non-root UID/GID `1000:1000` with its SQLite database
+and uploads under `/data` and natively reads secrets from files named by
+`OPENFIT_*_FILE` environment variables (refusing raw secret environment
+variables fail-closed). Ansible renders `/etc/docker-compose/credentials/openfit-better-auth-secret`
+(`OPENFIT_SECRET`) and `/etc/docker-compose/credentials/openfit-oidc-client-secret`
+(`oauthProviders.openfit.client_secret`) with `0:1000` mode `0440`, and
+`services/openfit.yml` mounts them via Compose `secrets:` to
+`/run/secrets/openfit_better_auth_secret` (`OPENFIT_BETTER_AUTH_SECRET_FILE`)
+and `/run/secrets/openfit_oidc_client_secret` (`OPENFIT_OIDC_1_CLIENT_SECRET_FILE`).
+The public OIDC client ID (`OPENFIT_OIDC_1_CLIENT_ID=openfit`) stays in
+`services/openfit.yml` and is checked against Authentik's `desired.json`.
 
-Direct credential variables are removed from `services/openfit.yml`, and the
-pinned image contains no `.env.production.local`, `.env.local` or
-`.env.production` file shadowing `/app/.env`. Because Bun expands `$`
-references even inside single-quoted values, `services/data/credentials/openfit.env.j2`
-escapes literal `$` as `\$` and wraps values in single quotes (falling back to
-backticks if a value contains `'`). The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
-uses native Compose and Bun in the pinned image to load the exact Ansible-rendered
-fixture via the declared secret target. It verifies the required values and
-absence of admin seed keys without starting Openfit. With the mount removed, the
-same probe must report all three required keys missing, not just a startup error.
-Do not copy the existing Compose dotenv serialization blindly. Openfit's
-Dockerfile does not freeze its separate runtime dependency install, so build-lock
-inspection alone does not prove the installed Better Auth version. [O3–O5]
+The [credential-delivery test](../scripts/controller/test-compose-credential-files.py)
+runs the pinned OpenFit image with native Compose secrets to verify that
+`scripts/start.js` fails closed without the secret files and that UID `1000`
+reads both Ansible-rendered secret files without any local admin seed keys.
 
-`OPENFIT_SECRET` → `BETTER_AUTH_SECRET` and Authentik's
-`oauthProviders.openfit.client_secret` → `OIDC_1_CLIENT_SECRET` remain ongoing
-runtime secrets. Local `ADMIN_USER`/`ADMIN_PASSWORD` bootstrap seeding has been
-removed in favor of Authentik OIDC-only authentication (`DISABLE_REGISTRATION=true`,
-`DISABLE_EMAIL_PASSWORD_REGISTRATION=true`, `OIDC_1_ALLOW_ACCOUNT_CREATION=false`,
-and Traefik blocking local email auth routes). [O1, O2]
+Local `OPENFIT_ADMIN_USER`/`OPENFIT_ADMIN_PASSWORD_FILE` bootstrap seeding
+remains omitted in favor of Authentik OIDC-only authentication
+(`OPENFIT_DISABLE_REGISTRATION=true`,
+`OPENFIT_DISABLE_EMAIL_PASSWORD_REGISTRATION=true`,
+`OPENFIT_OIDC_1_ALLOW_ACCOUNT_CREATION=false`, and Traefik blocking local email
+auth routes).
 
 `ZWAVE_SECRET` is an **unused/no-op injection** in pinned Z-Wave JS UI 11.24.1:
 its tracked application source contains no consumer, and its image starts Node
