@@ -67,7 +67,7 @@ services:
   # ai-usage-compatible snapshot at /v1/provider-status authenticated with
   # GITHUB_ACTIONS_CLI_PROXY_API_KEY.
   cli-proxy-usage-status:
-    image: python:3.15-alpine@sha256:bbd1ee7fbacaa4773bb3043ab007801c98685f4b0098083e75e85b5a155e49cb
+    image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     container_name: cli-proxy-usage-status
     restart: unless-stopped
     logging: *default-logging
