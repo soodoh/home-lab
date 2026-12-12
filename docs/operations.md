@@ -217,13 +217,6 @@ terragrunt plan --working-dir "$root" -- -input=false
 terragrunt apply --working-dir "$root" -- -input=false
 ```
 
-Until a pinned Authentik provider supports the running 2026.11 server, its
-`authentik_system_settings` read fails (`no value given for required property
-flows_refresh_others`). Plan and apply the `authentik` root with
-`-exclude=authentik_system_settings.managed` after `--`; the settings stay
-tracked but unenforced. Remove this note with the provider update, and review
-the first full plan.
-
 For Omada, the provider binds the reviewed `omada_domain.endpoint` from
 `domain.auto.tfvars.json` directly when managing resources with Terragrunt.
 `desired.json` and `domain.auto.tfvars.json` define public policy; the age-encrypted
