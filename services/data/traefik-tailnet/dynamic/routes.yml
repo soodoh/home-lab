@@ -22,6 +22,7 @@ http:
     t3code:
       rule: "Host(`t3.ts.diloreto.com`)"
       entryPoints: [tailnet]
+      middlewares: [t3code-proto]
       service: t3code
       tls:
         certResolver: tailnet
@@ -165,6 +166,14 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+
+  middlewares:
+    t3code-proto:
+      headers:
+        customRequestHeaders:
+          # Traefik v3 sets X-Forwarded-Proto: wss on WebSocket upgrades, while
+          # t3code's DPoP URL verifier only normalizes scheme when it is "https".
+          X-Forwarded-Proto: "https"
 
   serversTransports:
     omada-backend:
