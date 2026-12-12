@@ -296,15 +296,18 @@ deny contains sprintf("credentials: %s may only be rotated by db_passwords", [en
 }
 
 # Container runtime hardening contracts across all Compose services (including standalone Komodo).
-no_new_privileges_exempt_services := {"wolf"}
+privileged_allowed_services := {"t3code-dind"}
 
-cap_drop_exempt_services := {"wolf", "komodo-periphery"}
+no_new_privileges_exempt_services := {"wolf", "t3code-dind"}
+
+cap_drop_exempt_services := {"wolf", "komodo-periphery", "t3code-dind"}
 
 host_network_allowed_services := {"homeassistant", "wolf"}
 
 deny contains sprintf("compose_hardening: %s (%s) must not run privileged", [name, path]) if {
 	some path in all_pinned_compose_paths
 	some name, svc in object.get(files[path], "services", {})
+	not name in privileged_allowed_services
 	object.get(svc, "privileged", false) == true
 }
 

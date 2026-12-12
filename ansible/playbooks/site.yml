@@ -67,6 +67,11 @@
             name: prowlarr_mam_keepalive
           tags: [prowlarr-keepalive]
 
+        - name: Converge daily T3 Code dotfiles sync timer
+          ansible.builtin.import_role:
+            name: t3code_dotfiles_sync
+          tags: [t3code-sync]
+
         - name: Provision Compose credentials, runtime paths, and shared ingress network
           ansible.builtin.import_role:
             name: compose_native

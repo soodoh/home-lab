@@ -255,6 +255,17 @@ test_compose_hardening_invariants if {
 		}}},
 	}
 	count(main.deny) == 0 with input as [compose_root, exempt_wolf]
+
+	exempt_dind := {
+		"path": "services/sample.yml",
+		"contents": {"services": {"t3code-dind": {
+			"image": sprintf("docker:29.10.2-dind-rootless@sha256:%s", [sample_sha]),
+			"privileged": true,
+			"mem_limit": "16g",
+			"pids_limit": 2048,
+		}}},
+	}
+	count(main.deny) == 0 with input as [compose_root, exempt_dind]
 }
 
 test_credential_consumers_must_match_compose_mounts if {

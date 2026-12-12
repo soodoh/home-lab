@@ -19,6 +19,14 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    t3code:
+      rule: "Host(`t3.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: t3code
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     # The only routers on llm-ci, the port tag:gha-agent may reach.
     llm-ci:
       # Model API only (/v1/ for Anthropic/OpenAI, /v1beta/ for Gemini/agy):
@@ -180,6 +188,10 @@ http:
       loadBalancer:
         servers:
           - url: http://cli-proxy-api:8317
+    t3code:
+      loadBalancer:
+        servers:
+          - url: http://t3code:3773
     cli-proxy-usage-status:
       loadBalancer:
         servers:

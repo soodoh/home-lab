@@ -1,0 +1,76 @@
+---
+- name: Require mutation admission before converging T3 Code dotfiles sync
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
+- name: Ensure shared host flock file exists for T3 Code dotfiles sync
+  ansible.builtin.include_role:
+    name: host_primitives
+    tasks_from: host-lock
+
+- name: Install native T3 Code dotfiles sync helper
+  ansible.builtin.copy:
+    src: t3code-dotfiles-sync.sh
+    dest: "{{ t3code_dotfiles_sync_helper_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install native T3 Code dotfiles sync service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ t3code_dotfiles_sync_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Sync soodoh/dotfiles into self-hosted T3 Code in place
+      After=network-online.target docker.service
+      Wants=network-online.target
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=15min
+      Environment=T3CODE_CONTAINER={{ t3code_dotfiles_sync_container }}
+      Environment=DOTFILES_REPO_URL={{ t3code_dotfiles_sync_repo_url }}
+      ExecStart={{ host_primitives_lock_command }} --skip -- \
+        {{ t3code_dotfiles_sync_helper_path }}
+      UMask=0077
+      NoNewPrivileges=true
+      PrivateTmp=true
+  become: true
+  notify: Reload systemd daemon for T3 Code dotfiles sync
+
+- name: Install native daily T3 Code dotfiles sync timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ t3code_dotfiles_sync_timer }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Schedule daily T3 Code dotfiles sync
+
+      [Timer]
+      OnCalendar={{ t3code_dotfiles_sync_calendar }}
+      RandomizedDelaySec={{ t3code_dotfiles_sync_randomized_delay }}
+      Persistent=true
+      Unit={{ t3code_dotfiles_sync_service }}
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  notify: Reload systemd daemon for T3 Code dotfiles sync
+
+- name: Flush systemd daemon reload before enabling T3 Code dotfiles sync timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the native T3 Code dotfiles sync timer
+  ansible.builtin.systemd_service:
+    name: "{{ t3code_dotfiles_sync_timer }}"
+    enabled: true
+    state: started
+  become: true

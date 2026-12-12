@@ -181,6 +181,7 @@ services:
       - komodo-ingress
       - omada-ingress
       - seerr-api-ingress
+      - t3code-ingress
     environment:
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/traefik_tailnet_aws_credentials
       AWS_REGION: us-east-1

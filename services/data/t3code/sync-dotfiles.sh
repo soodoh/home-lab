@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DOTFILES_REPO_URL="${DOTFILES_REPO_URL:-https://github.com/soodoh/dotfiles.git}"
+DOTFILES_REPO_DIR="${DOTFILES_REPO_DIR:-$HOME/.local/share/dotfiles-repo}"
+DOTFILES_PROFILE="${MISE_ENV:-personal,personal-linux}"
+
+mkdir -p "$HOME/.local/share" "$HOME/.config" "$HOME/Projects"
+
+if [ -d "$DOTFILES_REPO_DIR/.git" ]; then
+  if ! git -C "$DOTFILES_REPO_DIR" fetch --quiet origin main; then
+    echo "t3code-sync: offline or fetch failed; keeping existing dotfiles checkout" >&2
+  else
+    git -C "$DOTFILES_REPO_DIR" pull --ff-only --quiet origin main
+  fi
+else
+  git clone --branch main --single-branch "$DOTFILES_REPO_URL" "$DOTFILES_REPO_DIR"
+fi
+
+mise trust --yes --all "$DOTFILES_REPO_DIR" >/dev/null 2>&1 || true
+
+# Apply dotfile symlinks and merged harness settings (personal + personal-linux).
+mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" dot apply --yes
+
+# Point Claude Code at the internal CLIProxyAPI bridge when overridden by the container.
+if [ -n "${CLIPROXYAPI_BASE_URL:-}" ] && [ -f "$HOME/.claude/settings.json" ]; then
+  claude_base="${CLIPROXYAPI_BASE_URL%/}"
+  python3 - "$HOME/.claude/settings.json" "$claude_base" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+data.setdefault("env", {})["ANTHROPIC_BASE_URL"] = sys.argv[2]
+path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+fi
+
+# Bootstrap t3 and gh first so remote access and interactive `gh auth login` work
+# immediately even on a cold volume before GitHub API auth is configured.
+mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked node npm:t3 aqua:cli/cli
+
+# Install full shared + personal toolchain (harnesses, nvim, LSPs, runtimes).
+# On a cold volume before `gh auth login`, unauthenticated GitHub rate limits may
+# interrupt full installs; do not block `t3 serve` from booting so the operator
+# can authenticate interactively in T3's terminal and restart the container.
+if mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked; then
+  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" exec -- \
+    bun ci --cwd "$DOTFILES_REPO_DIR/pi-extensions"
+  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" exec -- \
+    nvim --headless '+Lazy! restore' +qa
+  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" run configure:docker-compose-plugin
+else
+  echo "t3code-sync: full mise install incomplete (run 'gh auth login' in T3 terminal and restart t3code if GitHub rate-limited)" >&2
+fi

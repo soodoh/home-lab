@@ -47,6 +47,7 @@ source_directories:
   - /srv/home-lab-state/karaoke-eternal-data
   - /srv/home-lab-state/cli-proxy-api/auths
   - /srv/home-lab-state/cli-proxy-api/costs
+  - /srv/home-lab-state/t3code-data
   - /srv/home-lab-state/livesync-data
   - /mnt/games/roms
   - /mnt/games/wolf/cfg
@@ -103,6 +104,18 @@ exclude_patterns:
   - /srv/home-lab-state/bookorbit-data/read-aloud
   # Application caches, logs, and transient files
   - /srv/home-lab-state/livesync-data/.delete
+  # Self-hosted T3 Code regenerable toolchains, package caches, and build artifacts
+  - /srv/home-lab-state/t3code-data/.local/share/mise
+  - /srv/home-lab-state/t3code-data/.local/share/nvim/lazy
+  - /srv/home-lab-state/t3code-data/.local/share/nvim/site
+  - /srv/home-lab-state/t3code-data/.cache
+  - /srv/home-lab-state/t3code-data/.npm
+  - /srv/home-lab-state/t3code-data/.bun
+  - /srv/home-lab-state/t3code-data/.cargo
+  - /srv/home-lab-state/t3code-data/go
+  - /srv/home-lab-state/t3code-data/**/node_modules
+  - /srv/home-lab-state/t3code-data/**/target
+  - /srv/home-lab-state/t3code-data/**/.venv
   - /srv/home-lab-state/hass-data/.cache
   - /srv/home-lab-state/hass-data/backups
   - /srv/home-lab-state/hass-data/backup

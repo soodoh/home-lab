@@ -37,6 +37,7 @@ VALID = {
         "OPENROUTER_API_KEY": "sk-or-fixture",
         "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
         "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "g" * 32,
+        "T3CODE_CLI_PROXY_API_KEY": "t" * 32,
         "CLIPROXY_COSTS_HMAC_SECRET": "c" * 64,
     },
 }

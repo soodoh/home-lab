@@ -1,0 +1,134 @@
+---
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  t3code:
+    # Public OSS base image built from soodoh/dotfiles (ghcr.io/jdx/mise Debian
+    # slim + build-essential, fish, openssh-client, python3; zero proprietary
+    # harnesses baked in).
+    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:60bfce9da65a49e84a7a2c2ab138f719bd380b8319ad56e577ab3b6c71053d5e
+    container_name: t3code
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *default-logging
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 16g
+    pids_limit: 2048
+    depends_on:
+      - t3code-dind
+    entrypoint: ["/opt/t3code/entrypoint.sh"]
+    environment:
+      HOME: /home/dev
+      TZ: $TZ
+      MISE_ENV: personal,personal-linux
+      MISE_TRUSTED_CONFIG_PATHS: /home/dev:/home/dev/.local/share/dotfiles-repo
+      CLIPROXYAPI_BASE_URL: http://cli-proxy-internal:8317/
+      GOOGLE_GEMINI_BASE_URL: http://cli-proxy-internal:8317
+      T3CODE_HOST: 0.0.0.0
+      T3CODE_PORT: "3773"
+      T3CODE_TELEMETRY_ENABLED: "false"
+      DOCKER_HOST: tcp://t3code-dind-internal:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+    secrets:
+      - t3code_cli_proxy_api_key
+      - t3code_context7_api_key
+      - t3code_ynab_api_token
+      - t3code_bw_clientid
+      - t3code_bw_clientsecret
+    volumes:
+      - type: bind
+        source: /srv/home-lab-state/t3code-data
+        target: /home/dev
+        bind:
+          create_host_path: false
+      - t3code-dind-certs-client:/certs/client:ro
+      - type: bind
+        source: ./data/t3code/entrypoint.sh
+        target: /opt/t3code/entrypoint.sh
+        read_only: true
+      - type: bind
+        source: ./data/t3code/sync-dotfiles.sh
+        target: /opt/t3code/sync-dotfiles.sh
+        read_only: true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import socket; s=socket.create_connection(('127.0.0.1', 3773), 3); s.close()",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    networks:
+      egress: {}
+      cli-proxy-ingress: {}
+      t3code-ingress: {}
+      t3code-dind-net: {}
+
+  # Isolated rootless Docker-in-Docker sidecar for agent build/test containers.
+  # Keeps host /var/run/docker.sock completely out of t3code; requires a narrow
+  # privileged exemption in infrastructure/policy/contracts/invariants.rego.
+  t3code-dind:
+    image: docker:29.10.2-dind-rootless@sha256:050be9f76fef6484506bdafa3ff56fe4632d37dbc0c6ae961cf85be06a89da1a
+    container_name: t3code-dind
+    restart: unless-stopped
+    logging: *default-logging
+    privileged: true
+    mem_limit: 16g
+    pids_limit: 2048
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      TZ: $TZ
+    volumes:
+      - type: bind
+        source: /srv/home-lab-state/t3code-dind
+        target: /home/rootless/.local/share/docker
+        bind:
+          create_host_path: false
+      - t3code-dind-certs-ca:/certs/ca
+      - t3code-dind-certs-client:/certs/client
+    networks:
+      egress: {}
+      t3code-dind-net:
+        aliases:
+          - t3code-dind-internal
+
+secrets:
+  t3code_cli_proxy_api_key:
+    file: /etc/docker-compose/credentials/t3code-cli-proxy-api-key
+  t3code_context7_api_key:
+    file: /etc/docker-compose/credentials/t3code-context7-api-key
+  t3code_ynab_api_token:
+    file: /etc/docker-compose/credentials/t3code-ynab-api-token
+  t3code_bw_clientid:
+    file: /etc/docker-compose/credentials/t3code-bw-clientid
+  t3code_bw_clientsecret:
+    file: /etc/docker-compose/credentials/t3code-bw-clientsecret
+
+volumes:
+  t3code-dind-certs-ca:
+  t3code-dind-certs-client:
+
+networks:
+  t3code-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.34.0/29"
+  t3code-dind-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.35.0/29"

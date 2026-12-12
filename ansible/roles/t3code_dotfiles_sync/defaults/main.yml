@@ -1,0 +1,8 @@
+---
+t3code_dotfiles_sync_service: home-lab-t3code-dotfiles-sync.service
+t3code_dotfiles_sync_timer: home-lab-t3code-dotfiles-sync.timer
+t3code_dotfiles_sync_helper_path: /usr/local/libexec/home-lab/t3code-dotfiles-sync.sh
+t3code_dotfiles_sync_calendar: "*-*-* 06:30:00"
+t3code_dotfiles_sync_randomized_delay: 5m
+t3code_dotfiles_sync_container: t3code
+t3code_dotfiles_sync_repo_url: https://github.com/soodoh/dotfiles.git
