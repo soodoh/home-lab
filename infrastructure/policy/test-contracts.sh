@@ -12,6 +12,7 @@ conftest test --strict --combine \
   --policy "$contracts_dir" \
   docker-compose.yml \
   komodo/compose.yml \
+  mise.toml \
   services/*.yml \
   services/data/traefik/traefik.yml \
   services/data/traefik/dynamic/routes.yml \
@@ -19,6 +20,8 @@ conftest test --strict --combine \
   services/data/traefik-tailnet/dynamic/routes.yml \
   services/credentials.json \
   infrastructure/tofu/authentik/desired.json \
+  infrastructure/tofu/authentik/versions.tf \
+  infrastructure/tofu/authentik-access/versions.tf \
   infrastructure/tofu/aws-foundation/tail-ingress.auto.tfvars.json \
   infrastructure/tofu/authentik/*.sops.json \
   secrets/*.sops.json \

@@ -421,3 +421,97 @@ test_ingress_refuses_env_urls_resolving_across_icc_off_bridges if {
 	ingress_denials(icc_bundle("http://worker:8787")) == {"ingress: app reaches worker over ICC-off egress; use an alias on a shared ICC-on network"}
 	ingress_denials(icc_bundle("http://worker-container:8787")) == {"ingress: app reaches worker-container over ICC-off egress; use an alias on a shared ICC-on network"}
 }
+
+version_parity_denials(bundle) := {m | some m in main.deny with input as bundle; startswith(m, "version_parity:")}
+
+tofu_authentik_versions(path, ver) := {
+	"path": path,
+	"contents": {"terraform": [{"required_providers": [{"authentik": {
+		"source": "registry.terraform.io/goauthentik/authentik",
+		"version": ver,
+	}}]}]},
+}
+
+authentik_parity_bundle(server_tag, worker_tag, ldap_tag, app_prov, access_prov) := [
+	{"path": "services/authentik.yml", "contents": {"services": {
+		"authentik-server": {"image": sprintf("ghcr.io/goauthentik/server:%s@sha256:%s", [server_tag, sample_sha])},
+		"authentik-worker": {"image": sprintf("ghcr.io/goauthentik/server:%s@sha256:%s", [worker_tag, sample_sha])},
+		"authentik-ldap": {"image": sprintf("ghcr.io/goauthentik/ldap:%s@sha256:%s", [ldap_tag, sample_sha])},
+	}}},
+	tofu_authentik_versions("infrastructure/tofu/authentik/versions.tf", app_prov),
+	tofu_authentik_versions("infrastructure/tofu/authentik-access/versions.tf", access_prov),
+]
+
+test_version_parity_authentik_images_and_provider if {
+	# Matching exact tags and same YYYY.MM minor line pass, including independent patch versions.
+	count(version_parity_denials(authentik_parity_bundle("2026.11.0", "2026.11.0", "2026.11.0", "2026.11.0", "2026.11.0"))) == 0
+	count(version_parity_denials(authentik_parity_bundle("2026.11.2", "2026.11.2", "2026.11.2", "2026.11.0", "2026.11.0"))) == 0
+
+	# Skew between server/worker/ldap images is refused.
+	img_skew := version_parity_denials(authentik_parity_bundle("2026.11.1", "2026.11.1", "2026.11.0", "2026.11.0", "2026.11.0"))
+	count(img_skew) == 1
+
+	# Skew between Authentik OpenTofu roots is refused.
+	root_skew := version_parity_denials(authentik_parity_bundle("2026.11.0", "2026.11.0", "2026.11.0", "2026.11.1", "2026.11.0"))
+	count(root_skew) == 1
+
+	# Minor-line skew between Compose images and OpenTofu provider is refused.
+	minor_skew := version_parity_denials(authentik_parity_bundle("2026.12.0", "2026.12.0", "2026.12.0", "2026.11.0", "2026.11.0"))
+	"version_parity: Authentik authentik-server (2026.12.0) must match infrastructure/tofu/authentik/versions.tf provider minor line (2026.11.0)" in minor_skew
+	"version_parity: Authentik authentik-ldap (2026.12.0) must match infrastructure/tofu/authentik-access/versions.tf provider minor line (2026.11.0)" in minor_skew
+}
+
+test_version_parity_komodo_core_periphery_and_cli if {
+	good := [
+		{"path": "komodo/compose.yml", "contents": {"services": {
+			"komodo-core": {"image": sprintf("ghcr.io/moghtech/komodo-core:2.3.4@sha256:%s", [sample_sha])},
+			"komodo-periphery": {"image": sprintf("ghcr.io/moghtech/komodo-periphery:2.3.4@sha256:%s", [sample_sha])},
+		}}},
+		{"path": "mise.toml", "contents": {"tools": {"github:moghtech/komodo": {"version": "2.3.4", "bin": "km"}}}},
+	]
+	count(version_parity_denials(good)) == 0
+
+	cli_behind := [
+		{"path": "komodo/compose.yml", "contents": {"services": {
+			"komodo-core": {"image": sprintf("ghcr.io/moghtech/komodo-core:2.3.5@sha256:%s", [sample_sha])},
+			"komodo-periphery": {"image": sprintf("ghcr.io/moghtech/komodo-periphery:2.3.5@sha256:%s", [sample_sha])},
+		}}},
+		{"path": "mise.toml", "contents": {"tools": {"github:moghtech/komodo": {"version": "2.3.4", "bin": "km"}}}},
+	]
+	"version_parity: Komodo komodo-core (2.3.5) must match mise.toml km CLI (2.3.4)" in version_parity_denials(cli_behind)
+
+	periphery_behind := [
+		{"path": "komodo/compose.yml", "contents": {"services": {
+			"komodo-core": {"image": sprintf("ghcr.io/moghtech/komodo-core:2.3.5@sha256:%s", [sample_sha])},
+			"komodo-periphery": {"image": sprintf("ghcr.io/moghtech/komodo-periphery:2.3.4@sha256:%s", [sample_sha])},
+		}}},
+		{"path": "mise.toml", "contents": {"tools": {"github:moghtech/komodo": {"version": "2.3.5", "bin": "km"}}}},
+	]
+	"version_parity: Komodo core (2.3.5) and periphery (2.3.4) must share one version" in version_parity_denials(periphery_behind)
+}
+
+test_version_parity_bookorbit_and_mindwtr_pairs if {
+	bookorbit_ok := [{"path": "services/bookorbit.yml", "contents": {"services": {
+		"bookorbit": {"image": sprintf("ghcr.io/bookorbit/bookorbit:3.12.0@sha256:%s", [sample_sha])},
+		"bookorbit-read-aloud-worker": {"image": sprintf("ghcr.io/bookorbit/bookorbit-read-aloud-worker:3.12.0@sha256:%s", [sample_sha])},
+	}}}]
+	count(version_parity_denials(bookorbit_ok)) == 0
+
+	bookorbit_skew := [{"path": "services/bookorbit.yml", "contents": {"services": {
+		"bookorbit": {"image": sprintf("ghcr.io/bookorbit/bookorbit:3.13.0@sha256:%s", [sample_sha])},
+		"bookorbit-read-aloud-worker": {"image": sprintf("ghcr.io/bookorbit/bookorbit-read-aloud-worker:3.12.0@sha256:%s", [sample_sha])},
+	}}}]
+	version_parity_denials(bookorbit_skew) == {"version_parity: BookOrbit app (3.13.0) and read-aloud worker (3.12.0) must share one version"}
+
+	mindwtr_ok := [{"path": "services/apps.yml", "contents": {"services": {
+		"mindwtr-cloud": {"image": sprintf("ghcr.io/dongdongbh/mindwtr-cloud:1.3.9@sha256:%s", [sample_sha])},
+		"mindwtr-app": {"image": sprintf("ghcr.io/dongdongbh/mindwtr-app:1.3.9@sha256:%s", [sample_sha])},
+	}}}]
+	count(version_parity_denials(mindwtr_ok)) == 0
+
+	mindwtr_skew := [{"path": "services/apps.yml", "contents": {"services": {
+		"mindwtr-cloud": {"image": sprintf("ghcr.io/dongdongbh/mindwtr-cloud:1.4.0@sha256:%s", [sample_sha])},
+		"mindwtr-app": {"image": sprintf("ghcr.io/dongdongbh/mindwtr-app:1.3.9@sha256:%s", [sample_sha])},
+	}}}]
+	version_parity_denials(mindwtr_skew) == {"version_parity: Mindwtr cloud (1.4.0) and app (1.3.9) must share one version"}
+}

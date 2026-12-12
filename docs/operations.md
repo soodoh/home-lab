@@ -100,7 +100,13 @@ an up-to-date successful combined `validate` CI check:
 
 - **Routine Compose images:** the approved application-image policy described below;
   qBittorrent patch/digest updates have separate automatic PRs, while its minor/major
-  updates retain tracker-compatibility review.
+  updates retain tracker-compatibility review. Lockstep groups whose components must
+  move to the same version (**Komodo** `core`/`periphery`/`km`, **BookOrbit** app +
+  read-aloud worker, **Mindwtr** cloud + app, and **Authentik** images +
+  `goauthentik/authentik` provider minors) each get their own automatic non-major PR
+  gated by [`version_parity.rego`](../infrastructure/policy/contracts/version_parity.rego)
+  so staggered releases wait until all members match without blocking unrelated routine
+  updates.
 - **Development and CI tooling:** non-major CI validators, the Renovate validator,
   versioned Action references, JavaScript development dependencies, shared
   `ansible-core`, the three declared Ansible collections, the pinned Borgmatic
@@ -140,11 +146,11 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 
 | Label | Scope | Merge policy |
 | --- | --- | --- |
-| `compose-routine` | Admitted non-major images and existing Wolf channel digests | Automatic; grouped except qBittorrent patch/digest PRs (Authentik and Jellyfin patches/digests included) |
-| `tooling-routine` | Admitted controller, runtime, development and CI source pins above | Grouped, automatic |
-| `compose-manual` | Image majors, qBittorrent minors, Authentik minors/majors paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Authentik + provider, Jellyfin + provider and BookOrbit app + read-aloud worker majors each grouped; others ungrouped) |
+| `compose-routine` | Admitted non-major images, existing Wolf channel digests, and parity-gated lockstep non-major groups (Komodo + `km`, BookOrbit, Mindwtr, Authentik images and Authentik minor + `goauthentik/authentik`) | Automatic; grouped into `routine Compose images`, dedicated lockstep groups, or separate qBittorrent patch/digest PRs (Jellyfin and Omada patches/digests included) |
+| `tooling-routine` | Admitted controller, runtime, development and CI source pins above (excluding `km`, grouped with Komodo) | Grouped, automatic |
+| `compose-manual` | Image majors, qBittorrent minors, Authentik majors (including CalVer year rollovers) paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, Omada minors/majors paired with `wncservices/omada`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Komodo + `km`, BookOrbit, Mindwtr, Authentik + provider majors, and Jellyfin/Omada + provider minor/majors each grouped; others ungrouped) |
 | `tooling-manual` | Tooling majors and otherwise unadmitted non-image dependencies | Ungrouped, manual |
-| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `goauthentik/authentik` and `ThePhaseless/jellyfin` minors paired with their images); majors ungrouped/manual |
+| `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `goauthentik/authentik`, `ThePhaseless/jellyfin`, and `wncservices/omada` minors paired with their images); majors ungrouped/manual |
 
 Unadmitted updates and major releases remain separate manual PRs. Non-major is
 not a compatibility guarantee, particularly for Python/Ansible and pre-1.0

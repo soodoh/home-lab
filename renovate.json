@@ -197,8 +197,7 @@
         "aqua:jqlang/jq",
         "aqua:koalaman/shellcheck",
         "aqua:open-policy-agent/conftest",
-        "aqua:opentofu/opentofu",
-        "github:moghtech/komodo"
+        "aqua:opentofu/opentofu"
       ],
       "matchUpdateTypes": ["minor", "patch", "digest", "lockFileMaintenance"],
       "groupName": "development and CI tooling",
@@ -273,7 +272,71 @@
       "automerge": false
     },
     {
-      "description": "Group BookOrbit app and read-aloud worker major updates manually because the worker must match the app release; non-majors share the routine group",
+      "description": "Group Komodo core and periphery non-major updates with the mise km CLI; Conftest enforces exact version parity before automerge",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/moghtech/komodo-core",
+        "ghcr.io/moghtech/komodo-periphery"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Komodo",
+      "groupSlug": "komodo",
+      "automerge": true,
+      "labels": ["compose-routine"]
+    },
+    {
+      "description": "Group mise km CLI non-major updates with Komodo core and periphery; Conftest enforces exact version parity before automerge",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["mise.toml"],
+      "matchDepNames": ["github:moghtech/komodo"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "lockFileMaintenance"],
+      "groupName": "Komodo",
+      "groupSlug": "komodo",
+      "automerge": true,
+      "labels": ["compose-routine"]
+    },
+    {
+      "description": "Group Komodo core and periphery major updates manually with the mise km CLI",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/moghtech/komodo-core",
+        "ghcr.io/moghtech/komodo-periphery"
+      ],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Komodo major",
+      "groupSlug": "komodo-major",
+      "automerge": false,
+      "labels": ["compose-manual"]
+    },
+    {
+      "description": "Group mise km CLI major updates manually with Komodo core and periphery",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["mise.toml"],
+      "matchDepNames": ["github:moghtech/komodo"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Komodo major",
+      "groupSlug": "komodo-major",
+      "automerge": false,
+      "labels": ["compose-manual"]
+    },
+    {
+      "description": "Group BookOrbit app and read-aloud worker non-major updates in their own PR; Conftest enforces exact version parity before automerge",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/bookorbit/bookorbit",
+        "ghcr.io/bookorbit/bookorbit-read-aloud-worker"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "BookOrbit",
+      "groupSlug": "bookorbit-images",
+      "automerge": true,
+      "labels": ["compose-routine"]
+    },
+    {
+      "description": "Group BookOrbit app and read-aloud worker major updates manually because the worker must match the app release",
       "matchManagers": ["docker-compose"],
       "matchDatasources": ["docker"],
       "matchPackageNames": [
@@ -281,20 +344,109 @@
         "ghcr.io/bookorbit/bookorbit-read-aloud-worker"
       ],
       "matchUpdateTypes": ["major"],
-      "groupName": "BookOrbit app and read-aloud worker",
-      "groupSlug": "bookorbit-images",
+      "groupName": "BookOrbit major",
+      "groupSlug": "bookorbit-images-major",
       "automerge": false,
       "labels": ["compose-manual"]
     },
     {
-      "description": "Separate Jellyfin patch/digest updates from minor/major updates so patches stay routine while minors stay paired with the Jellyfin OpenTofu provider",
+      "description": "Group Mindwtr cloud and app non-major updates in their own PR; Conftest enforces exact version parity before automerge",
       "matchManagers": ["docker-compose"],
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/jellyfin/jellyfin"],
+      "matchPackageNames": [
+        "ghcr.io/dongdongbh/mindwtr-cloud",
+        "ghcr.io/dongdongbh/mindwtr-app"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Mindwtr",
+      "groupSlug": "mindwtr-images",
+      "automerge": true,
+      "labels": ["compose-routine"]
+    },
+    {
+      "description": "Group Mindwtr cloud and app major updates manually so both components upgrade together",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/dongdongbh/mindwtr-cloud",
+        "ghcr.io/dongdongbh/mindwtr-app"
+      ],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Mindwtr major",
+      "groupSlug": "mindwtr-images-major",
+      "automerge": false,
+      "labels": ["compose-manual"]
+    },
+    {
+      "description": "Separate Authentik patch/digest updates from minor/major updates across images and the OpenTofu provider so patches stay independent of waiting minor bumps",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap",
+        "registry.terraform.io/goauthentik/authentik",
+        "goauthentik/authentik"
+      ],
       "separateMinorPatch": true
     },
     {
-      "description": "Group Jellyfin minor/major image and ThePhaseless/jellyfin OpenTofu provider updates manually because each provider release targets one Jellyfin minor line",
+      "description": "Group Authentik server and LDAP image patch/digest updates in their own PR; Conftest enforces exact tag parity before automerge",
+      "matchManagers": ["docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap"
+      ],
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "Authentik images",
+      "groupSlug": "authentik-images",
+      "automerge": true,
+      "labels": ["compose-routine"]
+    },
+    {
+      "description": "Group Authentik minor images and goauthentik/authentik OpenTofu provider updates; Conftest enforces YYYY.MM minor-line parity before automerge",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap",
+        "registry.terraform.io/goauthentik/authentik",
+        "goauthentik/authentik"
+      ],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "Authentik and OpenTofu provider",
+      "groupSlug": "authentik-and-provider",
+      "automerge": true,
+      "labels": ["compose-routine"],
+      "prBodyNotes": [
+        "Conftest enforces exact Authentik image tag parity and matching `YYYY.MM` minor lines with `goauthentik/authentik` before automerge; check for any live schema-flag changes on the next `terragrunt plan`."
+      ]
+    },
+    {
+      "description": "Group Authentik major (including CalVer year rollover) images and goauthentik/authentik OpenTofu provider updates manually",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server",
+        "ghcr.io/goauthentik/ldap",
+        "registry.terraform.io/goauthentik/authentik",
+        "goauthentik/authentik"
+      ],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Authentik and OpenTofu provider major",
+      "groupSlug": "authentik-and-provider-major",
+      "automerge": false,
+      "labels": ["compose-manual"],
+      "prBodyNotes": [
+        "Verify that the selected `goauthentik/authentik` OpenTofu provider release supports the target Authentik release and review breaking changes before merging."
+      ]
+    },
+    {
+      "description": "Separate Jellyfin patch/digest updates from minor/major updates across image and OpenTofu provider so patches stay routine while minors stay paired",
+      "matchPackageNames": [
+        "ghcr.io/jellyfin/jellyfin",
+        "registry.terraform.io/thephaseless/jellyfin",
+        "thephaseless/jellyfin",
+        "ThePhaseless/jellyfin"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Group Jellyfin minor/major image and ThePhaseless/jellyfin OpenTofu provider updates manually because the provider uses independent 0.x versioning targeting Jellyfin minor lines",
       "matchPackageNames": [
         "ghcr.io/jellyfin/jellyfin",
         "registry.terraform.io/thephaseless/jellyfin",
@@ -311,30 +463,28 @@
       ]
     },
     {
-      "description": "Separate Authentik patch/digest updates from minor/major updates so patches stay routine while minors stay paired with the Authentik OpenTofu provider",
-      "matchManagers": ["docker-compose"],
-      "matchDatasources": ["docker"],
+      "description": "Separate Omada patch/digest updates from minor/major updates across image and OpenTofu provider so patches stay routine while minors stay paired",
       "matchPackageNames": [
-        "ghcr.io/goauthentik/server",
-        "ghcr.io/goauthentik/ldap"
+        "mbentley/omada-controller",
+        "registry.terraform.io/wncservices/omada",
+        "wncservices/omada"
       ],
       "separateMinorPatch": true
     },
     {
-      "description": "Group Authentik minor/major images and goauthentik/authentik OpenTofu provider updates manually because each provider release targets one Authentik CalVer minor line",
+      "description": "Group Omada minor/major image and wncservices/omada OpenTofu provider updates manually because the pre-1.0 provider targets Omada internal APIs with independent versioning",
       "matchPackageNames": [
-        "ghcr.io/goauthentik/server",
-        "ghcr.io/goauthentik/ldap",
-        "registry.terraform.io/goauthentik/authentik",
-        "goauthentik/authentik"
+        "mbentley/omada-controller",
+        "registry.terraform.io/wncservices/omada",
+        "wncservices/omada"
       ],
       "matchUpdateTypes": ["minor", "major"],
-      "groupName": "Authentik and OpenTofu provider",
-      "groupSlug": "authentik-and-provider",
+      "groupName": "Omada and OpenTofu provider",
+      "groupSlug": "omada-and-provider",
       "automerge": false,
       "labels": ["compose-manual"],
       "prBodyNotes": [
-        "Verify that the selected `goauthentik/authentik` OpenTofu provider release supports the target Authentik minor version before merging."
+        "Verify that the selected `wncservices/omada` OpenTofu provider release supports the target `mbentley/omada-controller` version before merging."
       ]
     }
   ],
