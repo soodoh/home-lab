@@ -50,7 +50,12 @@ services:
         target: /home/dev
         bind:
           create_host_path: false
-      - t3code-dind-certs-client:/certs/client:ro
+      - type: bind
+        source: /srv/home-lab-state/t3code-dind-certs/client
+        target: /certs/client
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ./data/t3code/entrypoint.sh
         target: /opt/t3code/entrypoint.sh
@@ -97,8 +102,16 @@ services:
         target: /home/rootless/.local/share/docker
         bind:
           create_host_path: false
-      - t3code-dind-certs-ca:/certs/ca
-      - t3code-dind-certs-client:/certs/client
+      - type: bind
+        source: /srv/home-lab-state/t3code-dind-certs/ca
+        target: /certs/ca
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/home-lab-state/t3code-dind-certs/client
+        target: /certs/client
+        bind:
+          create_host_path: false
     networks:
       egress: {}
       t3code-dind-net:
@@ -116,10 +129,6 @@ secrets:
     file: /etc/docker-compose/credentials/t3code-bw-clientid
   t3code_bw_clientsecret:
     file: /etc/docker-compose/credentials/t3code-bw-clientsecret
-
-volumes:
-  t3code-dind-certs-ca:
-  t3code-dind-certs-client:
 
 networks:
   t3code-ingress:
