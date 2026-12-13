@@ -35,6 +35,8 @@ services:
       T3CODE_HOST: 0.0.0.0
       T3CODE_PORT: "3773"
       T3CODE_TELEMETRY_ENABLED: "false"
+      GOPATH: /home/dev/.local/share/go
+      GOMODCACHE: /home/dev/.cache/go-mod
       DOCKER_HOST: tcp://t3code-dind-internal:2376
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /certs/client

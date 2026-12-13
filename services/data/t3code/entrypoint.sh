@@ -24,14 +24,21 @@ export BW_CLIENTSECRET
 
 /opt/t3code/sync-dotfiles.sh
 
-# Ensure T3 Workflows (Labs) is enabled without clobbering existing user settings.
+# Ensure T3 Workflows (Labs) is enabled and default project base dir is ~/Projects
+# without clobbering existing user settings.
 mkdir -p "$HOME/.t3/userdata"
 python3 - "$HOME/.t3/userdata/settings.json" <<'PY'
 import json, pathlib, sys
 path = pathlib.Path(sys.argv[1])
 data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+changed = False
 if data.get("workflowsEnabled") is not True:
     data["workflowsEnabled"] = True
+    changed = True
+if not data.get("addProjectBaseDirectory"):
+    data["addProjectBaseDirectory"] = "~/Projects"
+    changed = True
+if changed:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
 
