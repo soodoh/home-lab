@@ -129,7 +129,7 @@ services:
       - vaultwarden-ingress
 
   mindwtr-cloud:
-    image: ghcr.io/dongdongbh/mindwtr-cloud:1.3.9@sha256:9bd240a1da46f18e38ca93fe105faad7d79667d1bf12a156250a92700a28aede
+    image: ghcr.io/dongdongbh/mindwtr-cloud:1.4.0@sha256:ff23be4466b4a2b1f2e488f70e0c39a454ee9e60414798e5e7040ece2cb3ad33
     container_name: mindwtr-cloud
     init: true
     # Invoke the signal-handling server directly, not bun's workspace runner.
@@ -177,7 +177,7 @@ services:
       - mindwtr-ingress
 
   mindwtr-app:
-    image: ghcr.io/dongdongbh/mindwtr-app:1.3.9@sha256:91eb0e968593e898bbeae02e86879b76bc56b93f1bb03a5fa7a27e18c2db54cf
+    image: ghcr.io/dongdongbh/mindwtr-app:1.4.0@sha256:110da0379610e927b944804212f6361992d5f0bd24da30c24693263e2ebf08bb
     container_name: mindwtr-app
     restart: unless-stopped
     logging: *default-logging
