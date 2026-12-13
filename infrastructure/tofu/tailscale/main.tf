@@ -34,7 +34,7 @@ locals {
       {
         src = ["autogroup:owner"]
         dst = ["autogroup:self"]
-        ip  = ["tcp:22"]
+        ip  = ["tcp:22", "tcp:443"]
       },
       {
         src = ["autogroup:owner", "autogroup:admin"]
@@ -98,10 +98,12 @@ locals {
         proto = "tcp"
         accept = concat([
           "${local.owner_identity}:22",
+          "${local.owner_identity}:443",
           "${local.tags.docker_host}:443",
           "${local.tags.docker_host}:8043",
         ], [for port in local.wolf_security.tcp_ports : "${local.tags.docker_host}:${port}"])
         deny = [
+          "${local.owner_identity}:3773",
           "${local.tags.docker_host}:8443",
           "${local.tags.docker_host}:8444",
           "${local.tags.docker_host}:9443",

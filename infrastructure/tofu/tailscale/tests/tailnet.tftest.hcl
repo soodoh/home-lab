@@ -65,6 +65,25 @@ run "owner_self_ssh_uses_private_identities" {
 
   assert {
     condition = length([
+      for grant in jsondecode(tailscale_acl.policy[0].acl).grants : grant
+      if grant.src == ["autogroup:owner"] && grant.dst == ["autogroup:self"] &&
+      toset(grant.ip) == toset(["tcp:22", "tcp:443"])
+    ]) == 1
+    error_message = "Owner self-access must admit only SSH (TCP 22) and Tailscale Serve HTTPS (TCP 443)."
+  }
+
+  assert {
+    condition = length([
+      for test in jsondecode(tailscale_acl.policy[0].acl).tests : test
+      if test.src == "test-owner@github" && test.proto == "tcp" &&
+      contains(try(test.accept, []), "test-owner@github:443") &&
+      contains(try(test.deny, []), "test-owner@github:3773")
+    ]) == 1
+    error_message = "The live network policy must test owner self-HTTPS (443) acceptance and raw port 3773 refusal."
+  }
+
+  assert {
+    condition = length([
       for rule in jsondecode(tailscale_acl.policy[0].acl).ssh : rule
       if rule.src == ["autogroup:owner"] && rule.dst == ["autogroup:self"] &&
       toset(rule.users) == toset(["test-desktop", "test-laptop"])
