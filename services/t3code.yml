@@ -12,6 +12,7 @@ services:
     # harnesses baked in).
     image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:60bfce9da65a49e84a7a2c2ab138f719bd380b8319ad56e577ab3b6c71053d5e
     container_name: t3code
+    hostname: t3-host
     restart: unless-stopped
     stop_grace_period: 60s
     logging: *default-logging
