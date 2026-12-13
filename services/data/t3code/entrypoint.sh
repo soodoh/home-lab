@@ -24,5 +24,47 @@ export BW_CLIENTSECRET
 
 /opt/t3code/sync-dotfiles.sh
 
+# Seed T3 Code's read-only CLIProxyAPI usage limit source authenticated with
+# T3CODE_CLI_PROXY_API_KEY; T3 moves the inline key into its secret store and
+# redacts settings.json on startup.
+if [ -n "${CLIPROXY_USAGE_STATUS_BASE_URL:-}" ] && [ -n "${CLIPROXYAPI_API_KEY:-}" ]; then
+  mkdir -p "$HOME/.t3/userdata"
+  python3 - "$HOME/.t3/userdata/settings.json" "${CLIPROXY_USAGE_STATUS_BASE_URL%/}" <<'PY'
+import json, os, pathlib, sys, tempfile
+
+path = pathlib.Path(sys.argv[1])
+url = sys.argv[2]
+key = os.environ["CLIPROXYAPI_API_KEY"]
+
+data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+if not isinstance(data, dict):
+    data = {}
+sources = data.get("usageLimitSources")
+if not isinstance(sources, dict):
+    sources = {}
+    data["usageLimitSources"] = sources
+sources["cliproxy-cli-proxy-usage-status"] = {
+    "kind": "cliproxy",
+    "label": "CLIProxyAPI",
+    "url": url,
+    "managementKey": key,
+    "enabled": True,
+}
+
+fd, tmp_name = tempfile.mkstemp(prefix=".settings.", dir=str(path.parent))
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp_name, path)
+except BaseException:
+    try:
+        os.unlink(tmp_name)
+    except OSError:
+        pass
+    raise
+PY
+fi
+
 exec mise --cd "$HOME/.local/share/dotfiles-repo" --env "${MISE_ENV:-personal,personal-linux}" exec -- \
   t3 serve --host "${T3CODE_HOST:-0.0.0.0}" --port "${T3CODE_PORT:-3773}"

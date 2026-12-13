@@ -24,18 +24,23 @@ class FakeCliproxyClient:
     def __init__(self, creds, api_calls):
         self._creds = creds
         self._api_calls = api_calls
+        self.credentials_calls = 0
+        self.api_call_count = 0
 
     def credentials(self):
+        self.credentials_calls += 1
         return self._creds
 
     def api_call(self, auth_index, method, url, header, data=None):
+        self.api_call_count += 1
         return self._api_calls[(auth_index, url)]
 
 
 class UsageStatusServerTests(unittest.TestCase):
     def test_build_snapshot_reports_anthropic(self) -> None:
         creds = [
-            {"auth_index": "c1", "name": "c1.json", "provider": "claude", "sign_in": False},
+            {"auth_index": "c1", "name": "c1.json", "provider": "claude", "email": "u@example.com", "sign_in": False},
+            {"auth_index": "x1", "name": "x1.json", "provider": "codex", "sign_in": False},
         ]
         api_calls = {
             ("c1", mod.ANTHROPIC_USAGE_URL): (
@@ -47,7 +52,8 @@ class UsageStatusServerTests(unittest.TestCase):
             )
         }
         client = FakeCliproxyClient(creds, api_calls)
-        snap = mod.build_snapshot(client, now_ms=1796925600000)
+        state = mod.build_state(client, now_ms=1796925600000)
+        snap = state.snapshot
         self.assertEqual(snap["schema"], 1)
         self.assertEqual([p["id"] for p in snap["providers"]], ["anthropic"])
         anthropic = snap["providers"][0]
@@ -55,10 +61,24 @@ class UsageStatusServerTests(unittest.TestCase):
         self.assertEqual(len(anthropic["accounts"][0]["windows"]), 2)
         self.assertEqual(anthropic["accounts"][0]["windows"][0]["usedPercent"], 42.5)
         self.assertEqual(anthropic["accounts"][0]["windows"][1]["usedPercent"], 65.0)
+        self.assertEqual(
+            state.auth_files,
+            [
+                {
+                    "id": "c1.json",
+                    "auth_index": "c1",
+                    "provider": "claude",
+                    "disabled": False,
+                    "email": "u@example.com",
+                }
+            ],
+        )
 
     def test_http_endpoint_requires_client_key_and_serves_snapshot(self) -> None:
         creds = [
-            {"auth_index": "c1", "name": "c1.json", "provider": "claude", "sign_in": False},
+            {"auth_index": "c1", "name": "c1.json", "provider": "claude", "email": "u@example.com", "sign_in": False},
+            {"auth_index": "c2", "name": "c2.json", "provider": "claude", "sign_in": True},
+            {"auth_index": "x1", "name": "x1.json", "provider": "codex", "sign_in": False},
         ]
         api_calls = {
             ("c1", mod.ANTHROPIC_USAGE_URL): (
@@ -66,15 +86,28 @@ class UsageStatusServerTests(unittest.TestCase):
                 {"five_hour": {"utilization": 12.0, "resets_at": "2026-12-11T05:00:00Z"}},
             )
         }
-        cache = mod.SnapshotCache(FakeCliproxyClient(creds, api_calls), ttl_seconds=60.0)
+        client = FakeCliproxyClient(creds, api_calls)
+        cache = mod.SnapshotCache(client, ttl_seconds=60.0)
         srv = ThreadingHTTPServer(("127.0.0.1", 0), mod.make_handler(cache, ["secret-t3code-key"]))
         port = srv.server_address[1]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
             # Unauthenticated -> 401
+            for path in ("/v1/provider-status", "/v0/management/auth-files"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5)
+                self.assertEqual(ctx.exception.code, 401)
+                ctx.exception.close()
+
+            unauth_post = urllib.request.Request(
+                f"http://127.0.0.1:{port}/v0/management/api-call",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
             with self.assertRaises(urllib.error.HTTPError) as ctx:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/provider-status", timeout=5)
+                urllib.request.urlopen(unauth_post, timeout=5)
             self.assertEqual(ctx.exception.code, 401)
             ctx.exception.close()
 
@@ -82,10 +115,12 @@ class UsageStatusServerTests(unittest.TestCase):
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
 
+            auth_headers = {"Authorization": "Bearer secret-t3code-key"}
+
             # Authenticated -> 200 snapshot
             req = urllib.request.Request(
                 f"http://127.0.0.1:{port}/v1/provider-status",
-                headers={"Authorization": "Bearer secret-t3code-key"},
+                headers=auth_headers,
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
@@ -93,6 +128,97 @@ class UsageStatusServerTests(unittest.TestCase):
                 self.assertEqual(body["schema"], 1)
                 self.assertEqual(body["providers"][0]["id"], "anthropic")
                 self.assertEqual(body["providers"][0]["accounts"][0]["windows"][0]["usedPercent"], 12.0)
+
+            # T3 Code cliproxy auth-files -> only Claude accounts, credential-free
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/v0/management/auth-files",
+                headers=auth_headers,
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(
+                    body,
+                    {
+                        "files": [
+                            {
+                                "id": "c1.json",
+                                "auth_index": "c1",
+                                "provider": "claude",
+                                "disabled": False,
+                                "email": "u@example.com",
+                            },
+                            {
+                                "id": "c2.json",
+                                "auth_index": "c2",
+                                "provider": "claude",
+                                "disabled": False,
+                            },
+                        ]
+                    },
+                )
+
+            # T3 Code cliproxy api-call -> allowlisted Claude usage works from cache
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/v0/management/api-call",
+                data=json.dumps(
+                    {
+                        "auth_index": "c1",
+                        "method": "GET",
+                        "url": mod.ANTHROPIC_USAGE_URL,
+                        "header": {"Authorization": "Bearer $TOKEN$"},
+                    }
+                ).encode("utf-8"),
+                headers={**auth_headers, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(body["status_code"], 200)
+                usage = json.loads(body["body"])
+                self.assertEqual(usage["five_hour"]["utilization"], 12.0)
+
+            # Reauth-required Claude account returns upstream 401
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/v0/management/api-call",
+                data=json.dumps(
+                    {
+                        "auth_index": "c2",
+                        "method": "GET",
+                        "url": mod.ANTHROPIC_USAGE_URL,
+                    }
+                ).encode("utf-8"),
+                headers={**auth_headers, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(body["status_code"], 401)
+
+            # Disallowed URL, method, or non-Claude auth_index -> 403
+            forbidden_payloads = [
+                {"auth_index": "c1", "method": "POST", "url": mod.ANTHROPIC_USAGE_URL},
+                {"auth_index": "c1", "method": "GET", "url": "https://api.anthropic.com/v1/messages"},
+                {"auth_index": "x1", "method": "GET", "url": mod.ANTHROPIC_USAGE_URL},
+                {"auth_index": "unknown", "method": "GET", "url": mod.ANTHROPIC_USAGE_URL},
+            ]
+            for payload in forbidden_payloads:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/v0/management/api-call",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={**auth_headers, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+            # All three read surfaces shared one upstream refresh.
+            self.assertEqual(client.credentials_calls, 1)
+            self.assertEqual(client.api_call_count, 1)
         finally:
             srv.shutdown()
             srv.server_close()

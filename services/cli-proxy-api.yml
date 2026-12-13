@@ -39,10 +39,11 @@ services:
         aliases:
           - cli-proxy-internal
 
-  # Read-only provider usage/spend status sidecar for self-hosted T3 Code
-  # workflows on the internal cli-proxy-ingress bridge. Holds MANAGEMENT_KEY
-  # internally and serves only a credential-free ai-usage-compatible snapshot at
-  # /v1/provider-status authenticated with T3CODE_CLI_PROXY_API_KEY.
+  # Read-only provider usage status sidecar for self-hosted T3 Code on the
+  # internal cli-proxy-ingress bridge. Holds MANAGEMENT_KEY internally and
+  # serves only credential-free usage views (/v1/provider-status and an
+  # allowlisted read-only /v0/management/{auth-files,api-call} Claude usage
+  # shim) authenticated with T3CODE_CLI_PROXY_API_KEY.
   cli-proxy-usage-status:
     image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     container_name: cli-proxy-usage-status

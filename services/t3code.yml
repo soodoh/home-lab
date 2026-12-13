@@ -33,6 +33,7 @@ services:
       MISE_ENV: personal,personal-linux
       MISE_TRUSTED_CONFIG_PATHS: /home/dev:/home/dev/.local/share/dotfiles-repo
       CLIPROXYAPI_BASE_URL: http://cli-proxy-internal:8317/
+      CLIPROXY_USAGE_STATUS_BASE_URL: http://cli-proxy-usage-status:8318
       GOOGLE_GEMINI_BASE_URL: http://cli-proxy-internal:8317
       T3CODE_HOST: 0.0.0.0
       T3CODE_PORT: "3773"

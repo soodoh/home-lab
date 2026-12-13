@@ -1,12 +1,14 @@
 """Read-only provider usage status sidecar for self-hosted T3 Code workflows.
 
 Queries CLIProxyAPI's management API server-side (holding MANAGEMENT_KEY in
-memory only, never exposing it to callers) and serves an ai-usage-compatible,
-credential-free JSON snapshot at ``GET /v1/provider-status`` authenticated with
-``T3CODE_CLI_PROXY_API_KEY`` over the internal ``cli-proxy-ingress`` bridge.
+memory only, never exposing it to callers) and serves credential-free usage
+endpoints authenticated with ``T3CODE_CLI_PROXY_API_KEY`` over the internal
+``cli-proxy-ingress`` bridge:
 
-Reports:
-  - ``anthropic``: Claude OAuth usage windows (5-hour, weekly, model-scoped).
+  - ``GET /v1/provider-status``: ai-usage-compatible JSON snapshot.
+  - ``GET /v0/management/auth-files`` and ``POST /v0/management/api-call``:
+    strictly read-only, allowlisted T3 Code ``cliproxy`` usage-limit surface
+    restricted to Claude accounts and Anthropic's OAuth usage endpoint.
 """
 
 from __future__ import annotations
@@ -19,12 +21,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 ANTHROPIC_USER_AGENT = "claude-cli/2.1.337 (external, cli)"
+MAX_API_CALL_BODY_BYTES = 65536
 
 
 def _read_secret(env_var: str, file_env_var: str) -> str:
@@ -170,14 +174,16 @@ class CliproxyClient:
                 continue
             if item.get("disabled") is True:
                 continue
-            creds.append(
-                {
-                    "auth_index": str(auth_index),
-                    "name": str(name),
-                    "provider": provider,
-                    "sign_in": item.get("requires_sign_in") is True,
-                }
-            )
+            entry: dict[str, Any] = {
+                "auth_index": str(auth_index),
+                "name": str(name),
+                "provider": provider,
+                "sign_in": item.get("requires_sign_in") is True,
+            }
+            email = item.get("email")
+            if isinstance(email, str) and email.strip():
+                entry["email"] = email.strip()
+            creds.append(entry)
         return creds
 
     def api_call(
@@ -210,20 +216,46 @@ class CliproxyClient:
         return upstream_status, parsed
 
 
-def build_snapshot(
+@dataclass(frozen=True)
+class CachedState:
+    snapshot: dict[str, Any]
+    auth_files: list[dict[str, Any]]
+    usage_responses: dict[str, tuple[int, str]]
+
+
+def _encode_usage_body(body: Any) -> str:
+    if isinstance(body, str):
+        return body
+    return json.dumps(body, separators=(",", ":"))
+
+
+def build_state(
     client: CliproxyClient,
     now_ms: int | None = None,
-) -> dict[str, Any]:
+) -> CachedState:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     creds = client.credentials()
 
     # Anthropic (Claude subscription)
     claude_creds = [c for c in creds if c["provider"] == "claude"]
     anthropic_accounts: list[dict[str, Any]] = []
+    auth_files: list[dict[str, Any]] = []
+    usage_responses: dict[str, tuple[int, str]] = {}
     for cred in claude_creds:
+        auth_file: dict[str, Any] = {
+            "id": cred["name"],
+            "auth_index": cred["auth_index"],
+            "provider": "claude",
+            "disabled": False,
+        }
+        if isinstance(cred.get("email"), str) and cred["email"].strip():
+            auth_file["email"] = cred["email"].strip()
+        auth_files.append(auth_file)
+
         acct: dict[str, Any] = {"id": cred["auth_index"], "observedAt": now, "windows": []}
         if cred["sign_in"]:
             acct["signIn"] = True
+            usage_responses[cred["auth_index"]] = (401, '{"error":"reauth_required"}')
             anthropic_accounts.append(acct)
             continue
         try:
@@ -239,6 +271,7 @@ def build_snapshot(
                     "User-Agent": ANTHROPIC_USER_AGENT,
                 },
             )
+            usage_responses[cred["auth_index"]] = (st, _encode_usage_body(body))
             if st == 401:
                 acct["signIn"] = True
             elif st != 200:
@@ -247,11 +280,12 @@ def build_snapshot(
                 acct["windows"] = parse_anthropic_usage(body)
         except Exception as exc:  # noqa: BLE001
             acct["problem"] = str(exc)[:160]
+            usage_responses[cred["auth_index"]] = (502, '{"error":"upstream_probe_failed"}')
         anthropic_accounts.append(acct)
 
     anthropic_auth = _provider_auth(anthropic_accounts)
 
-    return {
+    snapshot = {
         "schema": 1,
         "generatedAt": now,
         "providers": [
@@ -265,6 +299,18 @@ def build_snapshot(
             },
         ],
     }
+    return CachedState(
+        snapshot=snapshot,
+        auth_files=auth_files,
+        usage_responses=usage_responses,
+    )
+
+
+def build_snapshot(
+    client: CliproxyClient,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    return build_state(client, now_ms=now_ms).snapshot
 
 
 def _provider_auth(accounts: list[dict[str, Any]]) -> str:
@@ -281,18 +327,21 @@ class SnapshotCache:
         self.ttl_seconds = ttl_seconds
         self.kwargs = kwargs
         self._lock = threading.Lock()
-        self._snapshot: dict[str, Any] | None = None
+        self._state: CachedState | None = None
         self._fetched_monotonic: float = 0.0
 
-    def get(self) -> dict[str, Any]:
+    def get_state(self) -> CachedState:
         with self._lock:
             now_mono = time.monotonic()
-            if self._snapshot is not None and (now_mono - self._fetched_monotonic) < self.ttl_seconds:
-                return self._snapshot
-            snap = build_snapshot(self.client, **self.kwargs)
-            self._snapshot = snap
+            if self._state is not None and (now_mono - self._fetched_monotonic) < self.ttl_seconds:
+                return self._state
+            state = build_state(self.client, **self.kwargs)
+            self._state = state
             self._fetched_monotonic = now_mono
-            return snap
+            return state
+
+    def get(self) -> dict[str, Any]:
+        return self.get_state().snapshot
 
 
 def _extract_client_key(headers: Any) -> str:
@@ -321,24 +370,74 @@ def make_handler(cache: SnapshotCache, allowed_keys: list[str]):
             self.end_headers()
             self.wfile.write(raw)
 
+        def _is_authorized(self) -> bool:
+            presented = _extract_client_key(self.headers)
+            return bool(presented) and any(hmac.compare_digest(presented, k) for k in allowed_keys)
+
         def do_GET(self) -> None:  # noqa: N802
             path = urllib.parse.urlsplit(self.path).path
             if path == "/healthz":
                 self._send_json(200, {"ok": True})
                 return
-            if path != "/v1/provider-status":
+            if path not in ("/v1/provider-status", "/v0/management/auth-files"):
                 self._send_json(404, {"error": "not found"})
                 return
-            presented = _extract_client_key(self.headers)
-            if not presented or not any(hmac.compare_digest(presented, k) for k in allowed_keys):
+            if not self._is_authorized():
                 self._send_json(401, {"error": "unauthorized"})
                 return
             try:
-                snap = cache.get()
+                state = cache.get_state()
             except Exception as exc:  # noqa: BLE001
                 self._send_json(503, {"error": str(exc)[:200]})
                 return
-            self._send_json(200, snap)
+            if path == "/v0/management/auth-files":
+                self._send_json(200, {"files": state.auth_files})
+                return
+            self._send_json(200, state.snapshot)
+
+        def do_POST(self) -> None:  # noqa: N802
+            path = urllib.parse.urlsplit(self.path).path
+            if path != "/v0/management/api-call":
+                self._send_json(404, {"error": "not found"})
+                return
+            if not self._is_authorized():
+                self._send_json(401, {"error": "unauthorized"})
+                return
+            length_hdr = self.headers.get("Content-Length", "")
+            try:
+                length = int(length_hdr)
+            except (TypeError, ValueError):
+                self._send_json(400, {"error": "invalid content-length"})
+                return
+            if length < 0 or length > MAX_API_CALL_BODY_BYTES:
+                self._send_json(413 if length > MAX_API_CALL_BODY_BYTES else 400, {"error": "invalid body size"})
+                return
+            raw = self.rfile.read(length)
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                self._send_json(400, {"error": "invalid json"})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(400, {"error": "invalid json object"})
+                return
+            method = str(payload.get("method") or "").strip().upper()
+            url = str(payload.get("url") or "").strip()
+            auth_index = str(payload.get("auth_index") or "").strip()
+            if method != "GET" or url != ANTHROPIC_USAGE_URL or not auth_index:
+                self._send_json(403, {"error": "forbidden"})
+                return
+            try:
+                state = cache.get_state()
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(503, {"error": str(exc)[:200]})
+                return
+            cached = state.usage_responses.get(auth_index)
+            if cached is None:
+                self._send_json(403, {"error": "forbidden"})
+                return
+            status_code, body = cached
+            self._send_json(200, {"status_code": status_code, "body": body})
 
     return Handler
 
