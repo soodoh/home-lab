@@ -197,9 +197,6 @@ These are not included as additional passwords/API keys in the count:
   `T3CODE_CLI_PROXY_API_KEY` is mounted into `t3code` and `cli-proxy-usage-status`
   so self-hosted T3 workflows reach CLIProxyAPI and its read-only usage sidecar
   strictly over the internal `cli-proxy-ingress` bridge.
-  `CLIPROXY_COSTS_HMAC_SECRET` reaches the proxy as a credential file that its
-  Compose entrypoint exports: the bundled cost plugin reads it only from the
-  environment.
   OAuth refresh/session files remain sensitive application state. See [catalog refresh](operations.md#cliproxyapi-openrouter-catalog).
 - [`livesync.yml`](../services/livesync.yml) mounts its protected rendered
   CouchDB INI file (`/etc/docker-compose/credentials/livesync-credentials.ini`,

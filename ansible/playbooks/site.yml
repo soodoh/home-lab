@@ -128,8 +128,7 @@
       check_mode: false
       when: not ansible_check_mode
 
-    # The cost dashboard is served only once the bundled plugin registers.
-    - name: Verify CLIProxyAPI management UI and cost dashboard through strict tailnet TLS
+    - name: Verify CLIProxyAPI management UI through strict tailnet TLS
       ansible.builtin.command:
         argv:
           - /usr/bin/curl
@@ -144,10 +143,7 @@
           - /dev/null
           - --resolve
           - "llm.ts.diloreto.com:443:{{ tailscale_deploy_access_ipv4 }}"
-          - "https://llm.ts.diloreto.com{{ item }}"
-      loop:
-        - /management.html
-        - /v0/resource/plugins/cliproxy-costs/dashboard
+          - https://llm.ts.diloreto.com/management.html
       changed_when: false
       check_mode: false
       retries: 12

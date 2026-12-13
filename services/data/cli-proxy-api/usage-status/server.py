@@ -7,11 +7,6 @@ credential-free JSON snapshot at ``GET /v1/provider-status`` authenticated with
 
 Reports:
   - ``anthropic``: Claude OAuth usage windows (5-hour, weekly, model-scoped).
-  - ``antigravity``:
-      * ``business_licensed_enterprise``: weekly spend from cliproxy-costs
-        (resetting Tuesday 00:00 America/Los_Angeles against the weekly budget).
-      * ``personal_consumer`` / empty: Google Cloud Code quota summary.
-      * ``business_agent_platform_paygo``: pay-as-you-go (no quota windows).
 """
 
 from __future__ import annotations
@@ -24,29 +19,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from zoneinfo import ZoneInfo
 
 ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 ANTHROPIC_USER_AGENT = "claude-cli/2.1.337 (external, cli)"
-CONSUMER_QUOTA_URLS = (
-    "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-    "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
-    "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-)
-ANTIGRAVITY_USER_AGENT = "antigravity/hub/2.23.0 darwin/arm64"
-
-WEEKDAYS = {
-    "sunday": 6,
-    "monday": 0,
-    "tuesday": 1,
-    "wednesday": 2,
-    "thursday": 3,
-    "friday": 4,
-    "saturday": 5,
-}
 
 
 def _read_secret(env_var: str, file_env_var: str) -> str:
@@ -72,23 +50,6 @@ def _iso_to_epoch_ms(value: Any) -> int | None:
         return int(datetime.fromisoformat(text).timestamp() * 1000)
     except ValueError:
         return None
-
-
-def budget_week_bounds(
-    now_ms: int,
-    week_starts: str = "tuesday",
-    tz_name: str = "America/Los_Angeles",
-) -> tuple[int, int]:
-    """Return (start_ms, end_ms) for the weekly budget window containing now_ms."""
-    tz = ZoneInfo(tz_name)
-    target_wd = WEEKDAYS[week_starts.strip().lower()]
-    local_now = datetime.fromtimestamp(now_ms / 1000, tz=tz)
-    days_back = (local_now.weekday() - target_wd) % 7
-    start_date = local_now.date() - timedelta(days=days_back)
-    start_dt = datetime(start_date.year, start_date.month, start_date.day, tzinfo=tz)
-    end_date = start_date + timedelta(days=7)
-    end_dt = datetime(end_date.year, end_date.month, end_date.day, tzinfo=tz)
-    return int(start_dt.timestamp() * 1000), int(end_dt.timestamp() * 1000)
 
 
 def parse_anthropic_usage(body: Any) -> list[dict[str, Any]]:
@@ -159,52 +120,6 @@ def parse_anthropic_usage(body: Any) -> list[dict[str, Any]]:
     return windows
 
 
-def parse_antigravity_quota(body: Any) -> list[dict[str, Any]]:
-    if not isinstance(body, dict) or not isinstance(body.get("groups"), list):
-        return []
-    pools: list[tuple[str | None, list[dict[str, Any]]]] = []
-    for gi, group in enumerate(body["groups"]):
-        if not isinstance(group, dict) or not isinstance(group.get("buckets"), list):
-            continue
-        gname = group.get("displayName") or group.get("display_name")
-        gname = gname.strip() if isinstance(gname, str) and gname.strip() else None
-        wins: list[dict[str, Any]] = []
-        for bi, bucket in enumerate(group["buckets"]):
-            if not isinstance(bucket, dict) or bucket.get("disabled") is True:
-                continue
-            rem = bucket.get("remainingFraction")
-            if rem is None:
-                rem = bucket.get("remaining_fraction")
-            if not isinstance(rem, (int, float)):
-                continue
-            win_str = bucket.get("window")
-            label = bucket.get("displayName") or bucket.get("display_name") or win_str or "Quota"
-            bid = bucket.get("bucketId") or bucket.get("bucket_id") or f"group-{gi}-bucket-{bi}"
-            entry: dict[str, Any] = {
-                "id": str(bid),
-                "label": str(label),
-                "kind": "weekly" if isinstance(win_str, str) and "week" in win_str.lower() else "other",
-                "usedPercent": max(0.0, min(100.0, (1.0 - float(rem)) * 100.0)),
-                "scoped": False,
-            }
-            reset_at = _iso_to_epoch_ms(bucket.get("resetTime") or bucket.get("reset_time"))
-            if reset_at is not None:
-                entry["resetAt"] = reset_at
-            wins.append(entry)
-        if wins:
-            pools.append((gname, wins))
-    pools.sort(key=lambda p: max(w["usedPercent"] for w in p[1]), reverse=True)
-    result: list[dict[str, Any]] = []
-    for idx, (gname, wins) in enumerate(pools):
-        for w in wins:
-            item = dict(w)
-            if len(pools) > 1 and gname:
-                item["label"] = f"{gname} {w['label']}"
-            item["scoped"] = idx > 0
-            result.append(item)
-    return result
-
-
 class CliproxyClient:
     def __init__(self, base_url: str, management_key: str, opener=None) -> None:
         self.base_url = base_url.rstrip("/")
@@ -261,8 +176,6 @@ class CliproxyClient:
                     "name": str(name),
                     "provider": provider,
                     "sign_in": item.get("requires_sign_in") is True,
-                    "auth_mode": str(item.get("auth_mode") or "").lower(),
-                    "project_id": str(item.get("project_id") or ""),
                 }
             )
         return creds
@@ -296,29 +209,10 @@ class CliproxyClient:
             parsed = {"raw": raw}
         return upstream_status, parsed
 
-    def spend_since(self, since_ms: int) -> dict[str, float]:
-        since_iso = datetime.fromtimestamp(since_ms / 1000, tz=timezone.utc).isoformat().replace("+00:00", "Z")
-        query = urllib.parse.urlencode({"group": "credential", "since": since_iso})
-        status, body = self._request_json(f"/v0/management/cliproxy-costs/v1/summary?{query}")
-        if status != 200 or not isinstance(body, dict) or not isinstance(body.get("groups"), list):
-            raise RuntimeError(f"cliproxy-costs summary returned HTTP {status}")
-        result: dict[str, float] = {}
-        for group in body["groups"]:
-            if not isinstance(group, dict):
-                continue
-            key = group.get("key")
-            usd = group.get("cost_usd")
-            if isinstance(key, str) and key and isinstance(usd, (int, float)):
-                result[key] = float(usd)
-        return result
-
 
 def build_snapshot(
     client: CliproxyClient,
     now_ms: int | None = None,
-    antigravity_weekly_usd: float = 100.0,
-    antigravity_week_starts: str = "tuesday",
-    antigravity_tz: str = "America/Los_Angeles",
 ) -> dict[str, Any]:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     creds = client.credentials()
@@ -357,92 +251,6 @@ def build_snapshot(
 
     anthropic_auth = _provider_auth(anthropic_accounts)
 
-    # Antigravity (Enterprise licensed weekly spend or personal consumer quota)
-    ag_creds = [c for c in creds if c["provider"] == "antigravity"]
-    ag_accounts: list[dict[str, Any]] = []
-    week_start, week_end = budget_week_bounds(now, antigravity_week_starts, antigravity_tz)
-    enterprise_spend: dict[str, float] | None = None
-    enterprise_spend_err: str | None = None
-    if any(c["auth_mode"] == "business_licensed_enterprise" and not c["sign_in"] for c in ag_creds):
-        try:
-            enterprise_spend = client.spend_since(week_start)
-        except Exception as exc:  # noqa: BLE001
-            enterprise_spend_err = str(exc)[:160]
-
-    for cred in ag_creds:
-        acct = {"id": cred["auth_index"], "observedAt": now, "windows": []}
-        if cred["sign_in"]:
-            acct["signIn"] = True
-            ag_accounts.append(acct)
-            continue
-        mode = cred["auth_mode"]
-        if mode == "business_licensed_enterprise":
-            if enterprise_spend_err is not None or enterprise_spend is None:
-                acct["problem"] = enterprise_spend_err or "cost ledger unavailable"
-            else:
-                spent = float(enterprise_spend.get(cred["auth_index"], 0.0))
-                pct = max(0.0, (spent / antigravity_weekly_usd) * 100.0) if antigravity_weekly_usd > 0 else 0.0
-                acct["windows"] = [
-                    {
-                        "id": "weekly-budget",
-                        "label": "Weekly budget",
-                        "kind": "weekly",
-                        "scoped": False,
-                        "usedPercent": round(pct, 2),
-                        "resetAt": week_end,
-                        "windowSeconds": round((week_end - week_start) / 1000),
-                    }
-                ]
-                acct["balance"] = {
-                    "kind": "left",
-                    "usd": round(max(0.0, antigravity_weekly_usd - spent), 2),
-                    "limitUsd": antigravity_weekly_usd,
-                    "spentUsd": round(spent, 2),
-                    "resetAt": week_end,
-                }
-        elif mode in ("", "personal_consumer"):
-            project = cred["project_id"]
-            if not project:
-                acct["problem"] = "no project_id"
-            else:
-                merged_groups: list[Any] = []
-                last_err: str | None = None
-                for url in CONSUMER_QUOTA_URLS:
-                    try:
-                        st, body = client.api_call(
-                            cred["auth_index"],
-                            "POST",
-                            url,
-                            {
-                                "Authorization": "Bearer $TOKEN$",
-                                "Accept": "application/json",
-                                "Content-Type": "application/json",
-                                "User-Agent": ANTIGRAVITY_USER_AGENT,
-                            },
-                            data=json.dumps({"project": project}),
-                        )
-                        if st == 401:
-                            acct["signIn"] = True
-                            break
-                        if st == 200 and isinstance(body, dict) and isinstance(body.get("groups"), list):
-                            merged_groups.extend(body["groups"])
-                        else:
-                            last_err = f"HTTP {st}"
-                    except Exception as exc:  # noqa: BLE001
-                        last_err = str(exc)[:160]
-                if not acct.get("signIn"):
-                    if merged_groups:
-                        acct["windows"] = parse_antigravity_quota({"groups": merged_groups})
-                    elif last_err:
-                        acct["problem"] = last_err
-        elif mode == "business_agent_platform_paygo":
-            acct["windows"] = []
-        else:
-            acct["problem"] = f"unsupported auth_mode: {mode}"
-        ag_accounts.append(acct)
-
-    ag_auth = _provider_auth(ag_accounts)
-
     return {
         "schema": 1,
         "generatedAt": now,
@@ -454,14 +262,6 @@ def build_snapshot(
                 "stale": False,
                 "fetchedAt": now,
                 "accounts": anthropic_accounts,
-            },
-            {
-                "id": "antigravity",
-                "name": "Antigravity",
-                "auth": ag_auth,
-                "stale": False,
-                "fetchedAt": now,
-                "accounts": ag_accounts,
             },
         ],
     }
@@ -550,18 +350,9 @@ def main() -> None:
     host = os.environ.get("LISTEN_HOST", "0.0.0.0")
     port = int(os.environ.get("LISTEN_PORT", "8318"))
     ttl = float(os.environ.get("CACHE_TTL_SECONDS", "60"))
-    weekly_usd = float(os.environ.get("ANTIGRAVITY_WEEKLY_BUDGET_USD", "100"))
-    week_starts = os.environ.get("ANTIGRAVITY_WEEK_STARTS", "tuesday")
-    tz_name = os.environ.get("ANTIGRAVITY_TIME_ZONE", "America/Los_Angeles")
 
     client = CliproxyClient(base_url, mgmt_key)
-    cache = SnapshotCache(
-        client,
-        ttl_seconds=ttl,
-        antigravity_weekly_usd=weekly_usd,
-        antigravity_week_starts=week_starts,
-        antigravity_tz=tz_name,
-    )
+    cache = SnapshotCache(client, ttl_seconds=ttl)
     server = ThreadingHTTPServer((host, port), make_handler(cache, [client_key]))
     server.serve_forever()
 

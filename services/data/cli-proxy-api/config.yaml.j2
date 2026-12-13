@@ -15,12 +15,6 @@ routing:
   session-affinity: true
   session-affinity-subagents: true
   session-affinity-rebind-on: "never"
-oauth:
-  providers:
-    antigravity:
-      # Match Antigravity CLI (agy) upstream traffic and refresh tokens only on demand.
-      client-profile: cli
-      refresh-mode: lazy
 access:
   api-keys:
     # One distinct key per client, so each can be revoked alone.
@@ -38,33 +32,5 @@ api-keys:
         - name: {{ model | to_json }}
           alias: {{ (model if model.startswith('openrouter/') else 'openrouter/' ~ model) | to_json }}
 {% endfor %}
-# The image bundles the cliproxy-costs plugin. The image and config are
-# read-only, so the management UI's plugin store cannot add plugins.
-plugins:
-  enabled: true
-  dir: /CLIProxyAPI/plugins
-  configs:
-    cliproxy-costs:
-      enabled: true
-      db-path: /CLIProxyAPI/costs/ledger.db
-      # Price openrouter/<vendor>/<model> and copilot/<model> routes from the
-      # feed's OpenRouter and GitHub Copilot catalogs; the plugin also looks up
-      # the ID without its first segment.
-      pricing:
-        provider-map:
-          openai-compatible-openrouter: openrouter
-          copilot: github-copilot
-        # Copilot's Claude routes report Anthropic usage, where input excludes
-        # cache reads. Its GPT/Gemini routes report OpenAI usage, so their
-        # cached input is counted twice and their cost is overstated.
-        provider-families:
-          copilot: anthropic
-      # Record and report only; client responses stay unchanged.
-      inject:
-        body: false
-        headers: false
-      currency:
-        source: "off"
-        currencies: [USD]
 debug: false
 logging-to-file: false
