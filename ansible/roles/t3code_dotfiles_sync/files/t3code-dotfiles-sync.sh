@@ -30,16 +30,30 @@ t3_before="$(/usr/bin/docker exec "$CONTAINER" sh -c 'mise which t3 2>/dev/null 
 
 t3_after="$(/usr/bin/docker exec "$CONTAINER" sh -c 'mise which t3 2>/dev/null || true')"
 
-if [ -z "$t3_before" ] || [ "$t3_before" = "$t3_after" ]; then
-  echo "t3code-dotfiles-sync: synced dotfiles to $remote_head (t3 unchanged; no restart needed)"
+workflows_changed=false
+if [ -n "$local_head" ] && /usr/bin/docker exec "$CONTAINER" git -C /home/dev/.local/share/dotfiles-repo diff --quiet "$local_head" "$remote_head" -- dotfiles/personal/t3/workflows/ 2>/dev/null; then
+  workflows_changed=false
+elif [ -n "$local_head" ]; then
+  workflows_changed=true
+fi
+
+restart_reason=""
+if [ -n "$t3_before" ] && [ "$t3_before" != "$t3_after" ]; then
+  restart_reason="t3 updated ($t3_before -> $t3_after)"
+elif [ "$workflows_changed" = "true" ]; then
+  restart_reason="T3 workflow files changed ($local_head -> $remote_head)"
+fi
+
+if [ -z "$restart_reason" ]; then
+  echo "t3code-dotfiles-sync: synced dotfiles to $remote_head (t3 and workflows unchanged; no restart needed)"
   exit 0
 fi
 
-# Only restart t3code when t3 itself changed and no agent or nvim process is active.
+# Only restart t3code when t3 or workflow helpers changed and no agent or nvim process is active.
 if /usr/bin/docker exec "$CONTAINER" pgrep -f '(^|/)(claude|pi|agy|nvim)([[:space:]]|$)' >/dev/null 2>&1; then
-  echo "t3code-dotfiles-sync: t3 updated ($t3_before -> $t3_after), but an agent or nvim is active; deferring restart"
+  echo "t3code-dotfiles-sync: $restart_reason, but an agent or nvim is active; deferring restart"
   exit 0
 fi
 
-echo "t3code-dotfiles-sync: t3 updated ($t3_before -> $t3_after) and container is idle; restarting $CONTAINER"
+echo "t3code-dotfiles-sync: $restart_reason and container is idle; restarting $CONTAINER"
 /usr/bin/docker restart "$CONTAINER" >/dev/null

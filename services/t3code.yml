@@ -8,9 +8,9 @@ x-logging: &default-logging
 services:
   t3code:
     # Public OSS base image built from soodoh/dotfiles (ghcr.io/jdx/mise Debian
-    # slim + build-essential, fish, openssh-client, python3; zero proprietary
-    # harnesses baked in).
-    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:1804e419d563f12914620d7e37a3ad459eade3f0526a6da38d825e545e1b7cbe
+    # slim + build-essential, fish, openssh-client, python3, Playwright Chromium
+    # runtime libraries, and CLI dev tooling; zero proprietary harnesses baked in).
+    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:1d50c0211f85440d1a2d89fd68f024b170041cebb386f2789a13f1ac50cfa072
     container_name: t3code
     hostname: t3-host
     restart: unless-stopped
@@ -22,7 +22,13 @@ services:
     cap_drop:
       - ALL
     mem_limit: 16g
+    shm_size: 2g
     pids_limit: 2048
+    ulimits:
+      core: 0
+      nofile:
+        soft: 65536
+        hard: 65536
     depends_on:
       - t3code-dind
     entrypoint: ["/opt/t3code/entrypoint.sh"]
@@ -97,7 +103,13 @@ services:
     logging: *default-logging
     privileged: true
     mem_limit: 16g
+    shm_size: 2g
     pids_limit: 2048
+    ulimits:
+      core: 0
+      nofile:
+        soft: 65536
+        hard: 65536
     environment:
       DOCKER_TLS_CERTDIR: /certs
       DOCKER_TLS_SAN: DNS:t3code-dind-internal
