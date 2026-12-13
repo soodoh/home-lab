@@ -25,7 +25,6 @@ from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # 
 BINDINGS = json.loads((ROOT / "services/credentials.json").read_text())
 CLI_PROXY = {
     "DOTFILES_CLI_PROXY_API_KEY": 'synthetic-"dotfiles"-client-key-fixture',
-    "GITHUB_ACTIONS_CLI_PROXY_API_KEY": "synthetic-$github-actions-client-key-fixture",
     "T3CODE_CLI_PROXY_API_KEY": "synthetic-$t3code-client-key-fixture",
     "MANAGEMENT_KEY": "synthetic-$management",
     "OPENROUTER_API_KEY": "fixture-openrouter-secret",
@@ -492,7 +491,6 @@ console.log("OpenFit credentials loaded");
                 cli["access"]["api-keys"],
                 [
                     CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"],
-                    CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"],
                     CLI_PROXY["T3CODE_CLI_PROXY_API_KEY"],
                 ],
             )
@@ -530,7 +528,7 @@ console.log("OpenFit credentials loaded");
             self.assertEqual(environment_path.stat().st_mode & 0o777, 0o600)
             self.assertNotIn(CLI_PROXY["OPENROUTER_API_KEY"], environment_path.read_text())
             # Client keys stay in the proxy config and dedicated secret files only.
-            for name in ("DOTFILES_CLI_PROXY_API_KEY", "GITHUB_ACTIONS_CLI_PROXY_API_KEY", "T3CODE_CLI_PROXY_API_KEY"):
+            for name in ("DOTFILES_CLI_PROXY_API_KEY", "T3CODE_CLI_PROXY_API_KEY"):
                 self.assertNotIn(json.dumps(CLI_PROXY[name]), environment_path.read_text())
                 self.assertNotIn(CLI_PROXY[name], environment_path.read_text())
 
@@ -628,7 +626,6 @@ console.log("OpenFit credentials loaded");
             self.assertNotIn("s" * 64, result.stdout + result.stderr)
             self.assertNotIn("n" * 64, result.stdout + result.stderr)
             self.assertNotIn(CLI_PROXY["DOTFILES_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
-            self.assertNotIn(CLI_PROXY["GITHUB_ACTIONS_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertNotIn(CLI_PROXY["T3CODE_CLI_PROXY_API_KEY"], result.stdout + result.stderr)
             self.assertEqual(catalog.requests, 1)
 

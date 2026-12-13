@@ -140,47 +140,6 @@ The relay handshake does not authenticate a backend. Tailscale evaluates
 relay egress as the Docker-host node, not the work Mac. GOST cannot filter paths inside HTTPS tunnels. Treat loss of the proxy credential as loss
 of this network boundary and revoke it as described below.
 
-## GitHub Actions agent boundary
-
-Claude Code agent jobs in `soodoh/openbudget`, `soodoh/openfit` and
-`soodoh/openstudy` join the tailnet as ephemeral, preauthorized
-`tag:gha-agent` nodes and call CLIProxyAPI at
-`https://llm.ts.diloreto.com:9443`. Tailscale grants are per port, not per
-hostname, and TCP 443 also serves Komodo, Proxmox, Omada and the other
-private routes. So agents get only the Docker host's TCP 9443: private
-Traefik's `llm-ci` entry point, published only on the Tailscale IPv4, whose
-single router sends `llm.ts.diloreto.com` to CLIProxyAPI. Owner and
-administrator devices may also use it for checks. The ingress
-contracts refuse any other router on it, and every private router must name
-its entry points. No grant reaches agent nodes. The policy `tests` refuse
-agents SSH, 443, Omada's 8043, the Wolf ports and Proxmox on every policy
-write; no host firewall is involved, since Docker publishes the port and
-Tailscale enforces the grant.
-
-One federated identity in the `tailscale` root serves every agent repository.
-The subject pins the owner's immutable account ID (18269267), so each agent
-repository must use GitHub's immutable OIDC subject format; the bootstrap in
-`soodoh/agent-workflows` turns it on. A renamed or reclaimed `soodoh` login
-cannot match.
-GitHub's OIDC token for `repo:soodoh@18269267/*:environment:agents` exchanges only for
-`auth_keys` tokens limited to `tag:gha-agent`. No Tailscale secret exists to
-leak; the client ID and audience are not secret. Only jobs in a soodoh
-repository's `agents` environment can join. Only the owner can create that
-environment, and its deployment-branch policy admits `main` alone, so a
-workflow edited on a branch can neither join nor read the agent secrets. Fork
-pull requests receive no OIDC token.
-
-Agents authenticate with `GITHUB_ACTIONS_CLI_PROXY_API_KEY`, a secret in the
-agent repositories. CLIProxyAPI cannot scope it: it reaches the paid
-OpenRouter aliases. Port 9443 routes only `/v1/` and `/v1beta/` model paths
-(for Anthropic/OpenAI and Gemini/`agy` harnesses) plus `/v1/provider-status`
-(a read-only sidecar that holds `MANAGEMENT_KEY` server-side and returns only
-credential-free usage/spend summaries), so CLIProxyAPI's management UI and API
-stay unreachable from `tag:gha-agent`. Anyone who can make an agent job run
-arbitrary code can read the client key. Watch OpenRouter spend, and revoke the
-key if it is misused ([rotation](operations.md#cliproxyapi-client-keys));
-removing the federated identities or the grant cuts tailnet access.
-
 ## Automatic Compose deployment credentials
 
 Scheduled deployment holds no decryption authority. Komodo Periphery deploys
@@ -234,7 +193,7 @@ application authentication and Tailscale/host firewall policy. Proxmox needs its
 login; Z-Wave and Uchiyomi X remain Authentik-protected. The bridged private
 Traefik reaches Authentik's embedded proxy at `authentik-server:9000` without a host port;
 Z-Wave's UI port 8091 has no published host binding. Docker publishes private
-Traefik's TCP 443 and 9443 only on the reviewed Docker-host Tailscale IPv4.
+Traefik's TCP 443 only on the reviewed Docker-host Tailscale IPv4.
 
 ## Wolf container authority
 

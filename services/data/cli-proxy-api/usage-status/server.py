@@ -1,9 +1,9 @@
-"""Read-only provider usage status sidecar for GitHub Actions agents.
+"""Read-only provider usage status sidecar for self-hosted T3 Code workflows.
 
 Queries CLIProxyAPI's management API server-side (holding MANAGEMENT_KEY in
 memory only, never exposing it to callers) and serves an ai-usage-compatible,
 credential-free JSON snapshot at ``GET /v1/provider-status`` authenticated with
-``GITHUB_ACTIONS_CLI_PROXY_API_KEY``.
+``T3CODE_CLI_PROXY_API_KEY`` over the internal ``cli-proxy-ingress`` bridge.
 
 Reports:
   - ``anthropic``: Claude OAuth usage windows (5-hour, weekly, model-scoped).

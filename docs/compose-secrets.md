@@ -194,8 +194,9 @@ These are not included as additional passwords/API keys in the count:
   two that match.
   `DOTFILES_CLI_PROXY_API_KEY` is only accepted by the proxy: the personal
   dotfiles keep their own encrypted copy as `CLIPROXYAPI_API_KEY`.
-  `GITHUB_ACTIONS_CLI_PROXY_API_KEY` is likewise only accepted by the proxy; the
-  agent repositories hold it as a GitHub Actions secret.
+  `T3CODE_CLI_PROXY_API_KEY` is mounted into `t3code` and `cli-proxy-usage-status`
+  so self-hosted T3 workflows reach CLIProxyAPI and its read-only usage sidecar
+  strictly over the internal `cli-proxy-ingress` bridge.
   `CLIPROXY_COSTS_HMAC_SECRET` reaches the proxy as a credential file that its
   Compose entrypoint exports: the bundled cost plugin reads it only from the
   environment.

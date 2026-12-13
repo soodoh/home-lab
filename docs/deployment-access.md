@@ -21,10 +21,9 @@ The desired deployment network policy is limited to:
 
 | Source | Destination | Ports |
 | --- | --- | --- |
-| Owner and administrator devices | Docker host | TCP 22, private ingress 443, direct Omada TLS 8043 and CLIProxyAPI 9443 |
+| Owner and administrator devices | Docker host | TCP 22, private ingress 443 and direct Omada TLS 8043 |
 | Owner and administrator devices | Proxmox host | TCP 22 and TCP 8006 |
 | Docker host | Proxmox host | TCP 8006; SSH remains denied |
-| GitHub Actions agents (ephemeral `tag:gha-agent`) | Docker host | TCP 9443, private Traefik's CLIProxyAPI-only entry point; everything else denied |
 
 Snapshot control is a systemd socket-activated bounded JSON worker, not a login
 or general network proxy. The listener pins the Proxmox Tailscale IPv4 and binds
@@ -69,9 +68,7 @@ from the same revision before Komodo deploys it.
 
 The [`tailscale` root](../infrastructure/tofu/tailscale/tailnet.tf) declares native
 provider ownership of the complete DNS configuration, reviewed tailnet settings,
-permanent server tag assignments and the
-[GitHub Actions agent](security.md#github-actions-agent-boundary) federated
-identity, in addition to the access policy.
+and permanent server tag assignments, in addition to the access policy.
 [`tailnet.sops.json`](../secrets/tailnet.sops.json) pins server names and stable
 node IDs and supplies the owner identity and local SSH usernames. Ansible and the
 Proxmox provider reuse those server names. A same-name replacement is refused until
@@ -104,8 +101,8 @@ The plan client needs `dns:read`, `feature_settings:read`, `devices:core:read`,
 `federated_keys:read` and policy read scope. The separate apply client needs `dns`,
 `feature_settings`, `devices:core`, `federated_keys` and policy authority for the
 permanent servers, and the tag `tag:tofu-apply`. A credential may set only tags
-its own tags own; `tag:tofu-apply` owns `tag:docker-host`, `tag:proxmox` and
-`tag:gha-agent` and has no network access. Credentials and scope grants remain
+its own tags own; `tag:tofu-apply` owns `tag:docker-host` and `tag:proxmox`
+and has no network access. Credentials and scope grants remain
 independently owned; never revoke or alter them based merely on removal of an
 unrelated deployment identity.
 
@@ -115,8 +112,7 @@ review remain required. See [deletion review](operations.md#deletion-and-replace
 
 CI validates the complete root and runs native mock-provider tests against the
 production definitions and desired inputs. They cover DNS, settings, permanent
-tags, identity replacement refusal, the agent grant and federated identity, and
-the management gate. Live state changes still require a remote-backed plan.
+tags, identity replacement refusal, and the management gate. Live state changes still require a remote-backed plan.
 
 ## GitHub merge protection
 
