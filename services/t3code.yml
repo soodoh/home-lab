@@ -10,7 +10,7 @@ services:
     # Public OSS base image built from soodoh/dotfiles (ghcr.io/jdx/mise Debian
     # slim + build-essential, fish, openssh-client, python3; zero proprietary
     # harnesses baked in).
-    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:60bfce9da65a49e84a7a2c2ab138f719bd380b8319ad56e577ab3b6c71053d5e
+    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:1804e419d563f12914620d7e37a3ad459eade3f0526a6da38d825e545e1b7cbe
     container_name: t3code
     hostname: t3-host
     restart: unless-stopped
@@ -28,6 +28,7 @@ services:
     entrypoint: ["/opt/t3code/entrypoint.sh"]
     environment:
       HOME: /home/dev
+      SHELL: /usr/bin/fish
       TZ: $TZ
       MISE_ENV: personal,personal-linux
       MISE_TRUSTED_CONFIG_PATHS: /home/dev:/home/dev/.local/share/dotfiles-repo
