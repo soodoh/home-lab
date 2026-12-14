@@ -66,5 +66,5 @@ except BaseException:
 PY
 fi
 
-exec mise --cd "$HOME/.local/share/dotfiles-repo" --env "${MISE_ENV:-personal,personal-linux}" exec -- \
+exec mise --cd "$HOME/.local/share/dotfiles-repo" --env "${MISE_ENV:-personal}" exec -- \
   t3 serve --host "${T3CODE_HOST:-0.0.0.0}" --port "${T3CODE_PORT:-3773}"

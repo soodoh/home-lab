@@ -3,7 +3,7 @@ set -euo pipefail
 
 DOTFILES_REPO_URL="${DOTFILES_REPO_URL:-https://github.com/soodoh/dotfiles.git}"
 DOTFILES_REPO_DIR="${DOTFILES_REPO_DIR:-$HOME/.local/share/dotfiles-repo}"
-DOTFILES_PROFILE="${MISE_ENV:-personal,personal-linux}"
+DOTFILES_PROFILE="${MISE_ENV:-personal}"
 
 mkdir -p "$HOME/.local/share" "$HOME/.config" "$HOME/Projects"
 
@@ -19,7 +19,7 @@ fi
 
 mise trust --yes --all "$DOTFILES_REPO_DIR" >/dev/null 2>&1 || true
 
-# Apply dotfile symlinks and merged harness settings (personal + personal-linux).
+# Apply dotfile symlinks and merged harness settings (personal profile; mise.linux.toml loads via auto_env).
 mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" dot apply --yes
 
 # Point Claude Code at the internal CLIProxyAPI bridge when overridden by the container.
