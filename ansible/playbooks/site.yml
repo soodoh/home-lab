@@ -9,7 +9,7 @@
     # Proxmox-only and verify-only selections change nothing on this host.
     site_docker_host_selected: >-
       {{ ansible_run_tags | difference(['proxmox-tailscale', 'proxmox-maintenance',
-         'proxmox-sata-power', 'verify']) | length > 0 }}
+         'proxmox-sata-power', 'proxmox-zfs-arc', 'verify']) | length > 0 }}
   tasks:
     - name: Converge native Docker host state
       block:
@@ -31,6 +31,11 @@
           ansible.builtin.import_role:
             name: host_locales
           tags: [locales]
+
+        - name: Converge host memory, zram swap, and THP tuning
+          ansible.builtin.import_role:
+            name: host_memory_tuning
+          tags: [memory-tuning]
 
         - name: Converge Tailscale deployment SSH access
           ansible.builtin.import_role:
@@ -172,3 +177,8 @@
       ansible.builtin.import_role:
         name: proxmox_sata_power
       tags: [proxmox-sata-power, never]
+
+    - name: Persist Proxmox ZFS ARC maximum and apply live
+      ansible.builtin.import_role:
+        name: proxmox_zfs_arc
+      tags: [proxmox-zfs-arc, never]

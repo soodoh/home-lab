@@ -22,7 +22,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 16g
+    mem_limit: 32g
     shm_size: 2g
     pids_limit: 4096
     ulimits:
@@ -103,9 +103,9 @@ services:
     restart: unless-stopped
     logging: *default-logging
     privileged: true
-    mem_limit: 16g
+    mem_limit: 24g
     shm_size: 2g
-    pids_limit: 2048
+    pids_limit: 4096
     ulimits:
       core: 0
       nofile:

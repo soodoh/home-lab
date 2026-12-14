@@ -1,0 +1,13 @@
+---
+# Declarative memory tuning for docker-host: zram swap, VM reclaim watermarks, and THP policy.
+host_memory_tuning_zram_max_mb: 16384
+host_memory_tuning_zram_algorithm: zstd
+host_memory_tuning_zram_swap_priority: 100
+
+host_memory_tuning_min_free_kbytes: 262144
+host_memory_tuning_watermark_scale_factor: 150
+host_memory_tuning_swappiness: 100
+host_memory_tuning_page_cluster: 0
+
+host_memory_tuning_thp_enabled: madvise
+host_memory_tuning_thp_defrag: defer+madvise

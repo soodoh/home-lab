@@ -1,0 +1,73 @@
+---
+- name: Require mutation admission before converging host memory tuning
+  ansible.builtin.include_role:
+    name: mutation_admission
+    tasks_from: require
+
+- name: Ensure systemd-zram-generator is installed
+  ansible.builtin.apt:
+    name: systemd-zram-generator
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Configure declarative systemd zram swap device
+  ansible.builtin.copy:
+    dest: /etc/systemd/zram-generator.conf
+    owner: root
+    group: root
+    mode: "0644"
+    follow: false
+    unsafe_writes: false
+    content: |
+      # Managed by Ansible (host_memory_tuning).
+      [zram0]
+      zram-size = min(ram / 4, {{ host_memory_tuning_zram_max_mb }})
+      compression-algorithm = {{ host_memory_tuning_zram_algorithm }}
+      swap-priority = {{ host_memory_tuning_zram_swap_priority }}
+  become: true
+  notify: Activate zram0 swap device
+
+- name: Configure kernel VM reclaim and zram sysctl parameters
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/95-home-lab-memory.conf
+    owner: root
+    group: root
+    mode: "0644"
+    follow: false
+    unsafe_writes: false
+    content: |
+      # Managed by Ansible (host_memory_tuning).
+      vm.min_free_kbytes = {{ host_memory_tuning_min_free_kbytes }}
+      vm.watermark_scale_factor = {{ host_memory_tuning_watermark_scale_factor }}
+      vm.swappiness = {{ host_memory_tuning_swappiness }}
+      vm.page-cluster = {{ host_memory_tuning_page_cluster }}
+  become: true
+  notify: Reload kernel memory sysctl settings
+
+- name: Configure persistent Transparent Huge Pages policy via systemd-tmpfiles
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/90-home-lab-thp.conf
+    owner: root
+    group: root
+    mode: "0644"
+    follow: false
+    unsafe_writes: false
+    content: |
+      # Managed by Ansible (host_memory_tuning).
+      w /sys/kernel/mm/transparent_hugepage/enabled - - - - {{ host_memory_tuning_thp_enabled }}
+      w /sys/kernel/mm/transparent_hugepage/defrag - - - - {{ host_memory_tuning_thp_defrag }}
+  become: true
+  notify: Apply THP tmpfiles policy
+
+- name: Flush memory tuning handlers before checking active zram unit
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure zram0 swap unit is active
+  ansible.builtin.systemd_service:
+    name: dev-zram0.swap
+    state: started
+    daemon_reload: true
+  become: true
+  when: not ansible_check_mode

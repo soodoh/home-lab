@@ -260,7 +260,7 @@ services:
         restart: true
       uchiyomi-solver:
         condition: service_healthy
-    mem_limit: 2g
+    mem_limit: 3g
     pids_limit: 512
     environment:
       TZ: $TZ
@@ -487,7 +487,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    mem_limit: 512m
+    mem_limit: 1g
     pids_limit: 128
     environment:
       TZ: $TZ

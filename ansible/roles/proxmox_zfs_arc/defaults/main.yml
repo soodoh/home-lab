@@ -1,0 +1,3 @@
+---
+# Cap Proxmox ZFS ARC to 24 GiB so the 128 GiB host comfortably runs an 80 GiB docker-host VM.
+proxmox_zfs_arc_max_bytes: 25769803776

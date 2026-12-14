@@ -1,0 +1,45 @@
+---
+- name: Require explicit approval before updating Proxmox ZFS ARC cap
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_zfs_arc_apply_confirmed | default(false) | bool
+    quiet: true
+
+- name: Validate configured ZFS ARC cap is an integer of at least 4 GiB
+  ansible.builtin.assert:
+    that:
+      - proxmox_zfs_arc_max_bytes is integer
+      - proxmox_zfs_arc_max_bytes >= 4294967296
+    quiet: true
+
+- name: Persist ZFS ARC maximum in /etc/modprobe.d/zfs.conf
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    owner: root
+    group: root
+    mode: "0644"
+    follow: false
+    unsafe_writes: false
+    content: |
+      options zfs zfs_arc_max={{ proxmox_zfs_arc_max_bytes }}
+  become: true
+  notify: Rebuild Proxmox initramfs for ZFS module options
+
+- name: Read active ZFS ARC maximum parameter
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  become: true
+  register: proxmox_zfs_arc_current
+
+- name: Apply updated ZFS ARC maximum live without rebooting Proxmox
+  ansible.builtin.command:
+    argv: [/usr/bin/tee, /sys/module/zfs/parameters/zfs_arc_max]
+    stdin: "{{ proxmox_zfs_arc_max_bytes }}\n"
+  become: true
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - (proxmox_zfs_arc_current.content | b64decode | trim) != (proxmox_zfs_arc_max_bytes | string)
+
+- name: Flush Proxmox initramfs handler
+  ansible.builtin.meta: flush_handlers

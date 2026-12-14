@@ -14,6 +14,7 @@ compose_native_project_name: docker-compose
 compose_native_home: /home/docker
 compose_native_runtime_env_path: /etc/docker-compose/production.env
 compose_native_required_healthy_containers:
+  - frigate
   - gluetun
   - gluetun-comics
   - mousehole
