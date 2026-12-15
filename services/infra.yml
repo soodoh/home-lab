@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   omada:
-    image: mbentley/omada-controller:6.3.0.112@sha256:c2b389125a77a75bcf8a10d07045f46f4906da3409a1d956583b49fed343b32d
+    image: mbentley/omada-controller:6.3.0.112@sha256:8125f3eea07e34daabec45d57186d0623af679d16cfee08482ce8737c556eca3
     container_name: omada
     restart: always
     logging: *default-logging
@@ -109,7 +109,7 @@ services:
       - gost-ingress
 
   traefik:
-    image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
+    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
     container_name: traefik
     restart: always
     logging: *default-logging
@@ -150,7 +150,7 @@ services:
       vaultwarden-ingress: {}
 
   traefik-tailnet:
-    image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
+    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
     container_name: traefik-tailnet
     restart: always
     logging: *default-logging
