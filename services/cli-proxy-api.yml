@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   cli-proxy-api:
-    image: eceasy/cli-proxy-api:v8.1.27@sha256:e3f99bc030c78a8300dfa2ec0e408a3c7afd8e4d94ab8c0ee7f0012802089663
+    image: eceasy/cli-proxy-api:v8.1.28@sha256:b34fa1e681b027bf58f177e16043fcb6909d895c01cabe10ff70786ce2e4dfd2
     container_name: cli-proxy-api
     restart: unless-stopped
     logging: *default-logging
@@ -45,7 +45,7 @@ services:
   # allowlisted read-only /v0/management/{auth-files,api-call} Claude usage
   # shim) authenticated with T3CODE_CLI_PROXY_API_KEY.
   cli-proxy-usage-status:
-    image: python:3.15-alpine@sha256:ea999940db7b53a00bca06859e4f9e029f432f6c9a30a5138ef3a6e74925d568
+    image: python:3.15-alpine@sha256:8cec9d3b3500a37c019f8688183b2416eef3b243d5b2ca2c080a58db15762f20
     container_name: cli-proxy-usage-status
     restart: unless-stopped
     logging: *default-logging
