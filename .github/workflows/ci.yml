@@ -60,12 +60,12 @@ jobs:
           bunx lefthook validate
 
       - name: Set up pinned CLI tools with mise
-        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.9
+          version: 2026.12.10
           install_args: "--locked"
 
       - name: Install source-validation system tools
@@ -79,7 +79,7 @@ jobs:
       - name: Validate Renovate configuration natively
         env:
           # renovate: datasource=npm depName=renovate
-          RENOVATE_VERSION: 45.38.0
+          RENOVATE_VERSION: 45.39.1
         run: |
           umask 077
           work=$(mktemp -d)
@@ -200,12 +200,12 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned SOPS with mise
-        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.9
+          version: 2026.12.10
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
@@ -270,12 +270,12 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned SOPS with mise
-        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.9
+          version: 2026.12.10
           install_args: "--locked aqua:getsops/sops"
 
       - name: Install native controller system tools
