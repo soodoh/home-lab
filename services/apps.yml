@@ -59,7 +59,7 @@ services:
           - jellyfin-internal
 
   karaoke-eternal:
-    image: radrootllc/karaoke-eternal:2.1.0@sha256:66c9ef5a83b7530fc911aa30ac6fd35c416fc5cca50edc2d9d1a6b9aa08935d4
+    image: radrootllc/karaoke-eternal:2.1.0@sha256:3114c1eb59b0a212579ad795ee424a874a71649ec13d7025cf7e610b4c5d9752
     container_name: karaoke-eternal
     restart: unless-stopped
     logging: *default-logging
