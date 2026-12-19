@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   omada:
-    image: mbentley/omada-controller:6.3.0.112@sha256:2dd375d95394ac16f8637d5019f05a4e3dfcdc7c34e3f4fa76fefd9a18ad0d30
+    image: mbentley/omada-controller:6.3.0.112@sha256:a6e4fef61b4cc5800e59fe478f7b88ebd6712d6ae0ad9f2ef8311e78d0452ce5
     container_name: omada
     restart: always
     logging: *default-logging
