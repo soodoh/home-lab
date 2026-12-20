@@ -166,7 +166,7 @@ services:
       - comics-ingress
 
   uchiyomi:
-    image: ghcr.io/angelosha/uchiyomi:v0.111.1@sha256:0c5f69a5da72f1844678b4b6b61925c53a4de662c35430897165e2738330c196
+    image: ghcr.io/angelosha/uchiyomi:v0.113.0@sha256:3f565aba3397be771cc63c44242270998e31591ddd06333c3b4d555539b609a5
     container_name: uchiyomi
     restart: unless-stopped
     stop_grace_period: 40s
