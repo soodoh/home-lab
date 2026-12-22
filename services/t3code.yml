@@ -10,7 +10,7 @@ services:
     # Public OSS base image built from soodoh/dotfiles (ghcr.io/jdx/mise Debian
     # slim + build-essential, fish, openssh-client, python3, Playwright Chromium
     # runtime libraries, and CLI dev tooling; zero proprietary harnesses baked in).
-    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:1d50c0211f85440d1a2d89fd68f024b170041cebb386f2789a13f1ac50cfa072
+    image: ghcr.io/soodoh/dotfiles-linux:latest@sha256:7376a618d04bc090fd415c7fe5512e07bda451a172611229c74b9e56a84378ff
     container_name: t3code
     hostname: t3-host
     restart: unless-stopped
