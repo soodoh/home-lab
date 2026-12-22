@@ -25,7 +25,10 @@ variables {
       personal  = ["test-operator", "test-partner"]
       operators = ["test-operator"]
     }
-    direct_users = { uchiyomi-x = "test-operator" }
+    direct_users = {
+      openstudy  = "test-operator"
+      uchiyomi-x = "test-operator"
+    }
   }
   authentik_client_secrets = {
     schemaVersion = 2
@@ -72,6 +75,11 @@ run "authentication_and_onboarding_preserve_behavior" {
 
   override_data {
     target = data.authentik_user.application_users["uchiyomi-x"]
+    values = { pk = 5003 }
+  }
+
+  override_data {
+    target = data.authentik_user.application_users["openstudy"]
     values = { pk = 5003 }
   }
 
@@ -164,18 +172,18 @@ run "authentication_and_onboarding_preserve_behavior" {
         binding.user == null &&
         !binding.negate
       )
-      if local.application_policy_bindings[key].application_slug != "uchiyomi-x"
+      if !contains(["uchiyomi-x", "openstudy"], local.application_policy_bindings[key].application_slug)
     ])
-    error_message = "Every human application except uchiyomi-x must grant access solely through a non-negated managed group."
+    error_message = "Every human application except uchiyomi-x and openstudy must grant access solely through a non-negated managed group."
   }
 
-  # Targeted exception: Uchiyomi X grants direct-user access to the designated
-  # operator without a group
+  # Targeted exception: Uchiyomi X and OpenStudy grant direct-user access to one
+  # designated person each, without a group
   assert {
     condition = (
-      toset(keys(data.authentik_user.application_users)) == toset(["uchiyomi-x"]) &&
+      toset(keys(data.authentik_user.application_users)) == toset(["uchiyomi-x", "openstudy"]) &&
       alltrue([
-        for slug in ["uchiyomi-x"] : (
+        for slug in ["uchiyomi-x", "openstudy"] : (
           data.authentik_user.application_users[slug].username == "test-operator" &&
           length([for b in values(local.application_policy_bindings) : b if b.application_slug == slug]) == 1
         )
@@ -187,10 +195,10 @@ run "authentication_and_onboarding_preserve_behavior" {
           !binding.negate &&
           binding.target == authentik_application.applications[local.application_policy_bindings[key].application_slug].uuid
         )
-        if local.application_policy_bindings[key].application_slug == "uchiyomi-x"
+        if contains(["uchiyomi-x", "openstudy"], local.application_policy_bindings[key].application_slug)
       ])
     )
-    error_message = "Uchiyomi X must grant access to the designated operator directly, without a group."
+    error_message = "Uchiyomi X and OpenStudy must each grant access to their designated person directly, without a group."
   }
 
   # Targeted exception: BookOrbit exact web + native callbacks and strict two-member group
@@ -253,6 +261,22 @@ run "authentication_and_onboarding_preserve_behavior" {
       ])
     )
     error_message = "OpenFit must use confidential authorization_code OIDC with exact Better Auth callback and App Operators-only App Operators access."
+  }
+
+  # Targeted exception: OpenStudy OIDC strict callback
+  assert {
+    condition = (
+      authentik_provider_oauth2.providers["openstudy"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["openstudy"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["openstudy"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["openstudy"].grant_types) == toset(["authorization_code"]) &&
+      toset([for r in authentik_provider_oauth2.providers["openstudy"].allowed_redirect_uris : "${r.redirect_uri_type}:${r.url}"]) == toset([
+        "authorization:https://study.diloreto.com/api/auth/callback/oidc",
+      ]) &&
+      !authentik_application.applications["openstudy"].meta_hide &&
+      authentik_application.applications["openstudy"].meta_launch_url == "https://study.diloreto.com"
+    )
+    error_message = "OpenStudy must use confidential authorization_code OIDC with its exact callback."
   }
 
   # Targeted exception: Vaultwarden token validity outlasts Bitwarden's 5-minute refresh window

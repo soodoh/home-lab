@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Authentik signers and checked-in Nextcloud/OpenFit OIDC pairings."""
+"""Check Authentik signers and checked-in Nextcloud/OpenFit/OpenStudy OIDC pairings."""
 
 from copy import deepcopy
 import json
@@ -15,6 +15,7 @@ ROOT = REPO / "infrastructure" / "tofu" / "authentik"
 DESIRED = json.loads((ROOT / "desired.json").read_text())
 NEXTCLOUD_DEFAULTS = yaml.safe_load((REPO / "ansible/roles/nextcloud_oidc/defaults/main.yml").read_text())
 OPENFIT_ENVIRONMENT = yaml.safe_load((REPO / "services/openfit.yml").read_text())["services"]["openfit"]["environment"]
+OPENSTUDY_ENVIRONMENT = yaml.safe_load((REPO / "services/openstudy.yml").read_text())["services"]["openstudy"]["environment"]
 AUTHENTIK_APPLICATION_URL = "https://auth.diloreto.com/application/o"
 NEXTCLOUD_DISCOVERY_SUFFIX = "/.well-known/openid-configuration"
 
@@ -93,15 +94,28 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         for forbidden in ("OIDC_1_CLIENT_SECRET", "OPENFIT_OIDC_1_CLIENT_SECRET"):
             self.assertNotIn(forbidden, environment, "OpenFit's client secret comes from a mounted secret file")
 
-    def test_checked_in_nextcloud_and_openfit_pairings(self) -> None:
+    def assert_openstudy_pairing(self, desired: dict, environment: dict) -> None:
+        # OpenStudy compares this with the published issuer exactly, trailing slash included.
+        provider = self.assert_oauth_pairing(desired, "openstudy", environment["OPENSTUDY_OIDC_ISSUER"], suffix="/")
+        self.assertEqual(environment["OPENSTUDY_AUTH_MODE"], "oidc")
+        self.assertEqual(environment["OPENSTUDY_OIDC_CLIENT_ID"], provider["client_id"])
+        self.assertEqual(provider["allowed_redirect_uris"], [{
+            "matching_mode": "strict",
+            "redirect_uri_type": "authorization",
+            "url": "https://study.diloreto.com/api/auth/callback/oidc",
+        }])
+
+    def test_checked_in_app_pairings(self) -> None:
         self.assert_nextcloud_pairing(DESIRED, NEXTCLOUD_DEFAULTS)
         self.assert_openfit_pairing(DESIRED, OPENFIT_ENVIRONMENT)
+        self.assert_openstudy_pairing(DESIRED, OPENSTUDY_ENVIRONMENT)
 
     def test_stale_consumer_endpoint_refused_until_it_matches_the_application_slug(self) -> None:
         for app_key, pairing, consumer, field, suffix in (
             ("nextcloud", self.assert_nextcloud_pairing, NEXTCLOUD_DEFAULTS,
              "nextcloud_oidc_discovery_uri", NEXTCLOUD_DISCOVERY_SUFFIX),
             ("openfit", self.assert_openfit_pairing, OPENFIT_ENVIRONMENT, "OPENFIT_OIDC_1_ISSUER", ""),
+            ("openstudy", self.assert_openstudy_pairing, OPENSTUDY_ENVIRONMENT, "OPENSTUDY_OIDC_ISSUER", "/"),
         ):
             with self.subTest(app=app_key):
                 desired = deepcopy(DESIRED)
@@ -119,6 +133,7 @@ class AuthentikTofuFoundationTests(unittest.TestCase):
         for app_key, pairing, consumer, other_provider in (
             ("nextcloud", self.assert_nextcloud_pairing, NEXTCLOUD_DEFAULTS, "openfit"),
             ("openfit", self.assert_openfit_pairing, OPENFIT_ENVIRONMENT, "nextcloud"),
+            ("openstudy", self.assert_openstudy_pairing, OPENSTUDY_ENVIRONMENT, "nextcloud"),
         ):
             for collection, field, invalid, message in (
                 ("applications", "provider_type", "proxy", "expected an OAuth2 application"),

@@ -43,6 +43,7 @@ source_directories:
   - /srv/home-lab-state/traefik-tailnet-data/acme.json
   - /srv/home-lab-state/vaultwarden-data
   - /srv/home-lab-state/openfit-data
+  - /srv/home-lab-state/openstudy-data
   - /srv/home-lab-state/mindwtr-data
   - /srv/home-lab-state/karaoke-eternal-data
   - /srv/home-lab-state/cli-proxy-api/auths
@@ -90,6 +91,7 @@ exclude_patterns:
   - /srv/home-lab-state/komodo-data/mongo
   - /srv/home-lab-state/vaultwarden-data/db.sqlite3*
   - /srv/home-lab-state/openfit-data/openfit.db*
+  - /srv/home-lab-state/openstudy-data/openstudy.db*
   - /srv/home-lab-state/hass-data/home-assistant_v2.db*
   - /srv/home-lab-state/hass-data/zigbee.db*
   - /srv/home-lab-state/sonarr-data/sonarr.db*
@@ -205,6 +207,8 @@ sqlite_databases:
     path: /srv/home-lab-state/vaultwarden-data/db.sqlite3
   - name: openfit
     path: /srv/home-lab-state/openfit-data/openfit.db
+  - name: openstudy
+    path: /srv/home-lab-state/openstudy-data/openstudy.db
   - name: homeassistant_recorder
     path: /srv/home-lab-state/hass-data/home-assistant_v2.db
   - name: homeassistant_zigbee

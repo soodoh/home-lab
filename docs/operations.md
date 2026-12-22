@@ -979,7 +979,7 @@ All services except Nextcloud remain online during capture:
   MariaDB dump directly over the local bridge (`container: nextcloud-db`) via
   host `mariadb-client` and Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
   an online `mongodump --archive` for Omada via the pinned `mongo` image resolved
-  from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
+  from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, OpenStudy, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, Frigate, Karaoke Eternal,
   T3 Code, and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.

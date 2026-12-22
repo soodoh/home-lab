@@ -79,8 +79,18 @@ binding is `App Operators` (`operators`). OpenFit runs as non-root UID/GID
 `openfit-deny-local-auth` rule blocking local email sign-in/sign-up/registration
 endpoints on public ingress.
 
+OpenStudy (`https://study.diloreto.com`) has its own confidential
+authorization-code client and supplied RSA signer (`openstudy-oidc.pem`), with
+the exact Better Auth callback `https://study.diloreto.com/api/auth/callback/oidc`.
+Its only access binding is one exact user, `direct_users.openstudy` in
+`identities.sops.json`. OpenStudy creates a User for anyone Authentik admits, so
+this binding is what limits who can use it: to admit someone else, change the
+binding, not the app. It runs in `oidc` mode, which turns its local sign-in off.
+`OPENSTUDY_OIDC_ISSUER` keeps Authentik's trailing slash because OpenStudy
+compares it exactly. Do not change the issuer, client ID or origin once Users exist.
+
 The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
-checks Nextcloud's discovery URL and OpenFit's issuer against each Authentik
+checks Nextcloud's discovery URL and OpenFit's and OpenStudy's issuers against each Authentik
 application's `slug` and its linked per-provider OAuth client in the same
 checkout. It also checks Nextcloud's and OpenFit's configured client IDs, both
 apps' strict redirects, and that Compose does not inject OpenFit's client secret
@@ -144,7 +154,7 @@ outside this root; a change to their recipient policy requires separate approval
 ## Signing material
 
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`,
-`komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`,
+`komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`, `openstudy-oidc.pem`,
 `uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are
 public certificate material
 whose private keys are authoritative in the separately encrypted

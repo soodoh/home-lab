@@ -39,6 +39,19 @@
       "user": null,
       "user_ref": "uchiyomi-x"
     },
+    "b19cd9eb-8424-47cd-9dfb-193dd2c95765": {
+      "application_slug": "openstudy",
+      "enabled": true,
+      "failure_result": false,
+      "group": null,
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null,
+      "user_ref": "openstudy"
+    },
     "e46b4d46-4c10-4351-8a21-0f473c558813": {
       "application_slug": "uchiyomi",
       "enabled": true,
@@ -430,6 +443,18 @@
       "provider_id": "openfit",
       "provider_type": "oauth2",
       "slug": "openfit"
+    },
+    "openstudy": {
+      "group": "Other",
+      "meta_description": "",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://study.diloreto.com",
+      "name": "OpenStudy",
+      "policy_engine_mode": "any",
+      "provider_id": "openstudy",
+      "provider_type": "oauth2",
+      "slug": "openstudy"
     },
     "prowlarr": {
       "group": "Arr",
@@ -873,6 +898,44 @@
       ],
       "signing_key": null,
       "signing_certificate_ref": "openfit-oidc",
+      "encryption_key": null,
+      "grant_types": [
+        "authorization_code"
+      ],
+      "logout_method": "frontchannel",
+      "logout_uri": "",
+      "jwt_federation_sources": [],
+      "jwt_federation_providers": []
+    },
+    "openstudy": {
+      "pk": null,
+      "name": "OpenStudy OIDC",
+      "authentication_flow": null,
+      "authorization_flow": "0277d983-7cb2-470c-98fd-45e3fa80f5cb",
+      "invalidation_flow": "fc7a2b42-79d4-4cb7-98f7-6d82dd34f227",
+      "client_id": "openstudy",
+      "client_type": "confidential",
+      "allowed_redirect_uris": [
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "authorization",
+          "url": "https://study.diloreto.com/api/auth/callback/oidc"
+        }
+      ],
+      "access_code_validity": "minutes=1",
+      "access_token_validity": "minutes=5",
+      "refresh_token_validity": "days=30",
+      "refresh_token_threshold": "seconds=0",
+      "include_claims_in_id_token": true,
+      "issuer_mode": "per_provider",
+      "sub_mode": "user_uuid",
+      "property_mappings": [
+        "36d7d782-9fa4-453a-8a65-d379d2f3ff73",
+        "e72b12d8-ef3e-4b73-b172-0df830d666d7",
+        "f371dd37-1069-4154-823e-01efd372eb06"
+      ],
+      "signing_key": null,
+      "signing_certificate_ref": "openstudy-oidc",
       "encryption_key": null,
       "grant_types": [
         "authorization_code"
@@ -1581,6 +1644,11 @@
     "openfit-oidc": {
       "certificate_file": "openfit-oidc.pem",
       "name": "OpenFit OIDC",
+      "pk": null
+    },
+    "openstudy-oidc": {
+      "certificate_file": "openstudy-oidc.pem",
+      "name": "OpenStudy OIDC",
       "pk": null
     },
     "vaultwarden-oidc": {
