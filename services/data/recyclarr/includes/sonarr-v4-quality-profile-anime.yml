@@ -6,18 +6,17 @@ quality_profiles:
       enabled: true
     upgrade:
       allowed: true
-      until_quality: Bluray-1080p
+      until_quality: Bluray/WEB 1080p
       until_score: 10000
     min_format_score: 100
     score_set: anime-sonarr
     quality_sort: top
     qualities:
-      - name: Bluray-1080p
+      # One group, so custom format scores (dual audio first) decide between them.
+      - name: Bluray/WEB 1080p
         qualities:
           - Bluray-1080p Remux
           - Bluray-1080p
-      - name: WEB 1080p
-        qualities:
           - WEBDL-1080p
           - WEBRip-1080p
           - HDTV-1080p

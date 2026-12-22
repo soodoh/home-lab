@@ -1,0 +1,34 @@
+{
+  "trash_id": "homelab-sonarr-dual-audio-av1-offset",
+  "name": "Anime Dual Audio AV1 Offset",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Japanese",
+      "implementation": "LanguageSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 8
+      }
+    },
+    {
+      "name": "English",
+      "implementation": "LanguageSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 1
+      }
+    },
+    {
+      "name": "AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
+    }
+  ]
+}
