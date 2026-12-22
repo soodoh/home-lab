@@ -52,12 +52,68 @@
   become: true
   notify: Reload systemd daemon for Docker maintenance
 
+# T3 Code's agents use the separate t3code-dind daemon, which the host prune above
+# cannot see. The t3code container already holds that daemon's client credentials.
+- name: Install native T3 Code Docker prune service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ docker_maintenance_t3code_prune_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Prune unused containers and images in the T3 Code Docker daemon
+      After=docker.service
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      ExecStart={{ host_primitives_lock_command }} --skip -- \
+        /usr/bin/docker exec {{ docker_maintenance_t3code_container }} \
+        docker container prune --force --filter until={{ docker_maintenance_t3code_prune_min_age }}
+      ExecStart={{ host_primitives_lock_command }} --skip -- \
+        /usr/bin/docker exec {{ docker_maintenance_t3code_container }} \
+        docker image prune --all --force --filter until={{ docker_maintenance_t3code_prune_min_age }}
+      UMask=0077
+      NoNewPrivileges=true
+      PrivateTmp=true
+  become: true
+  notify: Reload systemd daemon for Docker maintenance
+
+- name: Install native daily T3 Code Docker prune timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ docker_maintenance_t3code_prune_timer }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Schedule daily T3 Code Docker pruning
+
+      [Timer]
+      OnCalendar={{ docker_maintenance_t3code_prune_calendar }}
+      RandomizedDelaySec={{ docker_maintenance_t3code_prune_randomized_delay }}
+      Persistent=true
+      Unit={{ docker_maintenance_t3code_prune_service }}
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  notify: Reload systemd daemon for Docker maintenance
+
 - name: Flush systemd daemon reload before enabling Docker maintenance timer
   ansible.builtin.meta: flush_handlers
 
 - name: Enable and start the native Docker image-prune timer
   ansible.builtin.systemd_service:
     name: "{{ docker_maintenance_prune_timer }}"
+    enabled: true
+    state: started
+  become: true
+
+- name: Enable and start the native T3 Code Docker prune timer
+  ansible.builtin.systemd_service:
+    name: "{{ docker_maintenance_t3code_prune_timer }}"
     enabled: true
     state: started
   become: true

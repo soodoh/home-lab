@@ -3,3 +3,10 @@ docker_maintenance_prune_service: home-lab-docker-image-prune.service
 docker_maintenance_prune_timer: home-lab-docker-image-prune.timer
 docker_maintenance_prune_calendar: Sun *-*-* 04:00:00
 docker_maintenance_prune_randomized_delay: 30m
+docker_maintenance_t3code_prune_service: home-lab-t3code-docker-prune.service
+docker_maintenance_t3code_prune_timer: home-lab-t3code-docker-prune.timer
+docker_maintenance_t3code_prune_calendar: "*-*-* 04:45:00"
+docker_maintenance_t3code_prune_randomized_delay: 10m
+docker_maintenance_t3code_container: t3code
+# Leaves containers and images that running agents have just created.
+docker_maintenance_t3code_prune_min_age: 24h
