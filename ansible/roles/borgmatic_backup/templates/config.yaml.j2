@@ -98,10 +98,13 @@ exclude_patterns:
   - /srv/home-lab-state/seerr-data/db/db.sqlite3*
   - /srv/home-lab-state/frigate-data/frigate.db*
   - /srv/home-lab-state/karaoke-eternal-data/database.sqlite3*
+  - /srv/home-lab-state/t3code-data/.t3/userdata/statev2.sqlite*
   # BookOrbit read-aloud job folders and the re-downloadable speech model
   - /srv/home-lab-state/bookorbit-data/read-aloud
   # Application caches, logs, and transient files
   - /srv/home-lab-state/livesync-data/.delete
+  # T3 Code agent checkouts; their commits live in the project clones, which are captured
+  - /srv/home-lab-state/t3code-data/.t3/worktrees
   # Self-hosted T3 Code regenerable toolchains, package caches, and build artifacts
   - /srv/home-lab-state/t3code-data/.local/share/mise
   - /srv/home-lab-state/t3code-data/.local/share/nvim/lazy
@@ -218,6 +221,8 @@ sqlite_databases:
     path: /srv/home-lab-state/frigate-data/frigate.db
   - name: karaoke_eternal
     path: /srv/home-lab-state/karaoke-eternal-data/database.sqlite3
+  - name: t3code
+    path: /srv/home-lab-state/t3code-data/.t3/userdata/statev2.sqlite
   - name: jellyfin
     path: /srv/home-lab-state/jellyfin-data/config/data/jellyfin.db
   - name: jellyfin_playback_reporting
