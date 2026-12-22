@@ -9,7 +9,7 @@
     # Proxmox-only and verify-only selections change nothing on this host.
     site_docker_host_selected: >-
       {{ ansible_run_tags | difference(['proxmox-tailscale', 'proxmox-maintenance',
-         'proxmox-sata-power', 'proxmox-zfs-arc', 'verify']) | length > 0 }}
+         'proxmox-sata-power', 'proxmox-zfs-arc', 'proxmox-notifications', 'verify']) | length > 0 }}
   tasks:
     - name: Converge native Docker host state
       block:
@@ -182,3 +182,8 @@
       ansible.builtin.import_role:
         name: proxmox_zfs_arc
       tags: [proxmox-zfs-arc, never]
+
+    - name: Send Proxmox notifications through the authenticated mail server
+      ansible.builtin.import_role:
+        name: proxmox_notifications
+      tags: [proxmox-notifications, never]

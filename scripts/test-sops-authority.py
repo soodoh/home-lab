@@ -16,7 +16,8 @@ from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook  # 
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {"production": ("yaml", "production_file"), "authentik": ("json", "authentik_file"),
-         "download_clients": ("yaml", "download_clients_file"), "cli_proxy": ("yaml", "cli_proxy_file")}
+         "download_clients": ("yaml", "download_clients_file"), "cli_proxy": ("yaml", "cli_proxy_file"),
+         "proxmox_notifications": ("json", "proxmox_notifications_file")}
 
 VALID = {
     "production": {
@@ -38,6 +39,11 @@ VALID = {
         "DOTFILES_CLI_PROXY_API_KEY": "d" * 32,
         "T3CODE_CLI_PROXY_API_KEY": "t" * 32,
     },
+    "proxmox_notifications": {
+        "from_address": "from@example.com",
+        "recipient": "to@example.com",
+        "smtp_token": "FIXTURETOKEN0001",
+    },
 }
 
 # (authority, key path, invalid value, reported key) — one row per rule shape.
@@ -56,6 +62,8 @@ INVALID = [
     ("download_clients", ["qbittorrent_password"], "q" * 31, "download_clients.qbittorrent_password"),
     ("cli_proxy", ["OPENROUTER_API_KEY"], "sk or fixture", "cli_proxy.OPENROUTER_API_KEY"),
     ("cli_proxy", ["T3CODE_CLI_PROXY_API_KEY"], "t" * 31, "cli_proxy.T3CODE_CLI_PROXY_API_KEY"),
+    ("proxmox_notifications", ["recipient"], "to@example.com\n\tserver other", "proxmox_notifications.recipient"),
+    ("proxmox_notifications", ["smtp_token"], "token with spaces", "proxmox_notifications.smtp_token"),
 ]
 
 

@@ -7,6 +7,7 @@ sops_authority_authentik_file: "{{ sops_authority_controller_root }}/infrastruct
 sops_authority_download_clients_file: "{{ sops_authority_controller_root }}/secrets/download-clients.sops.yaml"
 sops_authority_livesync_file: "{{ sops_authority_controller_root }}/secrets/livesync.sops.json"
 sops_authority_wolf_backup_file: "{{ sops_authority_controller_root }}/secrets/wolf-backup.sops.json"
+sops_authority_proxmox_notifications_file: "{{ sops_authority_controller_root }}/secrets/proxmox-notifications.sops.json"
 sops_authority_cli_proxy_file: "{{ sops_authority_controller_root }}/secrets/cli-proxy-api.sops.yaml"
 
 # Credential authority key rules, checked once when an authority is decrypted.
@@ -51,6 +52,10 @@ sops_authority_key_rules:
     # CLIProxyAPI client keys: personal dotfiles and self-hosted T3 Code.
     - {key: DOTFILES_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
     - {key: T3CODE_CLI_PROXY_API_KEY, pattern: '^[!-~]{32,}\Z', required: true}
+  proxmox_notifications:
+    - {key: from_address, pattern: '^[^@\s]+@[^@\s]+\Z', required: true}
+    - {key: recipient, pattern: '^[^@\s]+@[^@\s]+\Z', required: true}
+    - {key: smtp_token, pattern: '^[!-~]+\Z', required: true}
 
 # Keys in each group must hold different values, so each can be revoked alone.
 sops_authority_distinct_keys:
