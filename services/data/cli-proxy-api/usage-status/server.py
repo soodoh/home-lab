@@ -5,7 +5,8 @@ memory only, never exposing it to callers) and serves credential-free usage
 endpoints authenticated with ``T3CODE_CLI_PROXY_API_KEY`` over the internal
 ``cli-proxy-ingress`` bridge:
 
-  - ``GET /v1/provider-status``: ai-usage-compatible JSON snapshot.
+  - ``GET /v1/provider-status``: ai-usage-compatible JSON snapshot, plus each
+    Claude account's banked limit resets under ``resets``.
   - ``GET /v0/management/auth-files`` and ``POST /v0/management/api-call``:
     strictly read-only, allowlisted T3 Code ``cliproxy`` usage-limit surface
     restricted to Claude accounts and Anthropic's OAuth usage endpoint.
@@ -16,6 +17,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -27,7 +29,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
-ANTHROPIC_USER_AGENT = "claude-cli/2.1.337 (external, cli)"
+# Read only: lists banked limit resets and never spends one.
+ANTHROPIC_GRANTS_URL = f"{ANTHROPIC_USAGE_URL}?cedar_ember=1&skip_spend=1"
+# Anthropic decides reset eligibility by client and version.
+ANTHROPIC_USER_AGENT = "claude-cli/2.1.353 (external, cli)"
+ANTHROPIC_HEADERS = {
+    "Authorization": "Bearer $TOKEN$",
+    "Accept": "application/json",
+    "Content-Type": "application/json",
+    "anthropic-beta": "oauth-2025-04-20",
+    "User-Agent": ANTHROPIC_USER_AGENT,
+}
+GRANT_ID = re.compile(r"[a-z0-9_-]{1,40}")
 MAX_API_CALL_BODY_BYTES = 65536
 
 
@@ -124,6 +137,60 @@ def parse_anthropic_usage(body: Any) -> list[dict[str, Any]]:
     return windows
 
 
+def parse_anthropic_grants(body: Any) -> dict[str, Any]:
+    """Parse the ``cedar_ember`` block; raise ValueError when it does not say what is banked."""
+    if not isinstance(body, dict) or "cedar_ember" not in body:
+        raise ValueError("unexpected reset-grant response")
+    block = body["cedar_ember"]
+    if block is None:
+        return {"items": []}
+    if not isinstance(block, dict) or not isinstance(block.get("eligible"), bool):
+        raise ValueError("unexpected reset-grant response")
+    if not block["eligible"]:
+        reason = str(block.get("ineligible_reason") or "unknown")[:80]
+        # "surface" rejects this client's User-Agent; it says nothing about the account.
+        if reason == "surface":
+            raise ValueError("Anthropic did not recognize this client")
+        # Nothing is spendable now, but callers can tell a refusal from an empty bank.
+        return {"items": [], "ineligibleReason": reason}
+    grants = block.get("grants")
+    if not isinstance(grants, list):
+        raise ValueError("unexpected reset-grant response")
+    items: list[dict[str, Any]] = []
+    for grant in grants:
+        grant_id = grant.get("id") if isinstance(grant, dict) else None
+        left = grant.get("resets_left") if isinstance(grant, dict) else None
+        if not isinstance(grant_id, str) or not GRANT_ID.fullmatch(grant_id) or type(left) not in (int, float):
+            raise ValueError("unexpected reset grant")
+        if left < 1:
+            continue
+        item: dict[str, Any] = {
+            "id": grant_id,
+            "count": int(left),
+            "usable": grant.get("usable_now") is True and grant.get("paused") is not True,
+            "paused": grant.get("paused") is True,
+            # Returns only the weekly usage spent on some models, not the whole week.
+            "givesBackWeekly": grant.get("gives_back_weekly") is True,
+        }
+        expires_at = _iso_to_epoch_ms(grant.get("ends_at"))
+        if expires_at is not None:
+            item["expiresAt"] = expires_at
+        if isinstance(grant.get("clears"), list):
+            item["clears"] = [name for name in grant["clears"] if isinstance(name, str)]
+        if isinstance(grant.get("type"), str):
+            item["type"] = grant["type"]
+        if isinstance(grant.get("use_requires_limit"), bool):
+            item["requiresLimit"] = grant["use_requires_limit"]
+        items.append(item)
+    parsed: dict[str, Any] = {"items": items}
+    if isinstance(block.get("next_grant_id"), str):
+        parsed["nextGrantId"] = block["next_grant_id"]
+    cooldown_until = _iso_to_epoch_ms(block.get("cooldown_until"))
+    if cooldown_until is not None:
+        parsed["cooldownUntil"] = cooldown_until
+    return parsed
+
+
 class CliproxyClient:
     def __init__(self, base_url: str, management_key: str, opener=None) -> None:
         self.base_url = base_url.rstrip("/")
@@ -216,6 +283,55 @@ class CliproxyClient:
         return upstream_status, parsed
 
 
+class GrantsReader:
+    """Banked Claude limit resets, read in the background at most once per interval.
+
+    Anthropic penalizes polling this endpoint, so a failed read also waits a full
+    interval. The last good answer stays available with its ``observedAt`` age.
+    Both are held in memory: a restart reads again at once.
+    """
+
+    def __init__(self, client: CliproxyClient, interval_seconds: float = 3600.0) -> None:
+        self.client = client
+        self.interval_ms = interval_seconds * 1000
+        self._resets: dict[str, dict[str, Any]] = {}
+
+    def refresh(self, now_ms: int | None = None) -> None:
+        now = int(time.time() * 1000) if now_ms is None else now_ms
+        for cred in self.client.credentials():
+            if cred["provider"] != "claude" or cred["sign_in"]:
+                continue
+            last = self._resets.get(cred["auth_index"], {})
+            if last and now - last["attemptedAt"] < self.interval_ms:
+                continue
+            try:
+                status, body = self.client.api_call(
+                    cred["auth_index"], "GET", ANTHROPIC_GRANTS_URL, ANTHROPIC_HEADERS
+                )
+                if status != 200:
+                    raise ValueError(f"HTTP {status}")
+                resets = {**parse_anthropic_grants(body), "observedAt": now, "attemptedAt": now}
+            except Exception as exc:  # noqa: BLE001
+                resets = {**last, "attemptedAt": now, "problem": str(exc)[:160]}
+            self._resets[cred["auth_index"]] = resets
+
+    def run(self, poll_seconds: float = 60.0) -> None:
+        while True:
+            try:
+                self.refresh()
+            except Exception:  # noqa: BLE001
+                pass  # CLIProxyAPI is unreachable; nothing was asked of Anthropic.
+            time.sleep(poll_seconds)
+
+    def get(self, auth_index: str, now_ms: int) -> dict[str, Any] | None:
+        """The last read, without resets that expired since; ``items`` is absent until one succeeds."""
+        resets = self._resets.get(auth_index)
+        if resets is None or "items" not in resets:
+            return resets
+        items = [item for item in resets["items"] if item.get("expiresAt", now_ms + 1) > now_ms]
+        return {**resets, "items": items}
+
+
 @dataclass(frozen=True)
 class CachedState:
     snapshot: dict[str, Any]
@@ -232,6 +348,7 @@ def _encode_usage_body(body: Any) -> str:
 def build_state(
     client: CliproxyClient,
     now_ms: int | None = None,
+    grants: GrantsReader | None = None,
 ) -> CachedState:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     creds = client.credentials()
@@ -253,6 +370,9 @@ def build_state(
         auth_files.append(auth_file)
 
         acct: dict[str, Any] = {"id": cred["auth_index"], "observedAt": now, "windows": []}
+        resets = grants.get(cred["auth_index"], now) if grants else None
+        if resets is not None:
+            acct["resets"] = resets
         if cred["sign_in"]:
             acct["signIn"] = True
             usage_responses[cred["auth_index"]] = (401, '{"error":"reauth_required"}')
@@ -263,13 +383,7 @@ def build_state(
                 cred["auth_index"],
                 "GET",
                 ANTHROPIC_USAGE_URL,
-                {
-                    "Authorization": "Bearer $TOKEN$",
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                    "anthropic-beta": "oauth-2025-04-20",
-                    "User-Agent": ANTHROPIC_USER_AGENT,
-                },
+                ANTHROPIC_HEADERS,
             )
             usage_responses[cred["auth_index"]] = (st, _encode_usage_body(body))
             if st == 401:
@@ -449,9 +563,12 @@ def main() -> None:
     host = os.environ.get("LISTEN_HOST", "0.0.0.0")
     port = int(os.environ.get("LISTEN_PORT", "8318"))
     ttl = float(os.environ.get("CACHE_TTL_SECONDS", "60"))
+    grants_interval = float(os.environ.get("GRANTS_INTERVAL_SECONDS", "3600"))
 
     client = CliproxyClient(base_url, mgmt_key)
-    cache = SnapshotCache(client, ttl_seconds=ttl)
+    grants = GrantsReader(client, interval_seconds=grants_interval)
+    threading.Thread(target=grants.run, daemon=True).start()
+    cache = SnapshotCache(client, ttl_seconds=ttl, grants=grants)
     server = ThreadingHTTPServer((host, port), make_handler(cache, [client_key]))
     server.serve_forever()
 

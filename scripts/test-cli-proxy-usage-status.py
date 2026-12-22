@@ -74,6 +74,121 @@ class UsageStatusServerTests(unittest.TestCase):
             ],
         )
 
+    def test_grants_are_read_hourly_and_outlive_a_failed_read(self) -> None:
+        now = 1797000000000
+        hour = 3600 * 1000
+        creds = [
+            {"auth_index": "c1", "name": "c1.json", "provider": "claude", "sign_in": False},
+            {"auth_index": "c2", "name": "c2.json", "provider": "claude", "sign_in": True},
+        ]
+        grant = {
+            "id": "launch-20261201",
+            "resets_total": 1,
+            "resets_left": 1,
+            "ends_at": "2026-12-12T01:00:00.000000+00:00",
+            "clears": ["five_hour", "seven_day"],
+            "paused": False,
+            "usable_now": True,
+            "use_requires_limit": False,
+        }
+        block = {
+            "eligible": True,
+            "grants": [
+                grant,
+                {**grant, "id": "give-back", "ends_at": None, "gives_back_weekly": True, "paused": True},
+                {**grant, "id": "spent", "resets_left": 0},
+            ],
+            "next_grant_id": "launch-20261201",
+            "cooldown_until": None,
+        }
+        key = ("c1", "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1")
+        api_calls = {
+            key: (200, {"cedar_ember": block}),
+            ("c1", mod.ANTHROPIC_USAGE_URL): (200, {"seven_day": {"utilization": 65.0}}),
+        }
+        client = FakeCliproxyClient(creds, api_calls)
+        grants = mod.GrantsReader(client)
+
+        def resets(at: int):
+            accounts = mod.build_state(client, now_ms=at, grants=grants).snapshot["providers"][0]["accounts"]
+            self.assertNotIn("resets", accounts[1])
+            return accounts[0].get("resets")
+
+        self.assertIsNone(resets(now))
+        grants.refresh(now)
+        first = resets(now)
+        expires_at = mod._iso_to_epoch_ms(grant["ends_at"])
+        self.assertGreater(expires_at, now + hour)
+        self.assertEqual(first["nextGrantId"], "launch-20261201")
+        self.assertEqual(
+            first["items"],
+            [
+                {
+                    "id": "launch-20261201",
+                    "count": 1,
+                    "usable": True,
+                    "paused": False,
+                    "givesBackWeekly": False,
+                    "expiresAt": expires_at,
+                    "clears": ["five_hour", "seven_day"],
+                    "requiresLimit": False,
+                },
+                {
+                    "id": "give-back",
+                    "count": 1,
+                    "usable": False,
+                    "paused": True,
+                    "givesBackWeekly": True,
+                    "clears": ["five_hour", "seven_day"],
+                    "requiresLimit": False,
+                },
+            ],
+        )
+
+        # A failed read keeps the last answer with its age, and waits a full interval too.
+        api_calls[key] = (429, {})
+        grants.refresh(now + hour - 1)
+        self.assertNotIn("problem", resets(now + hour - 1))
+        grants.refresh(now + hour)
+        failed = resets(now + hour)
+        self.assertEqual(failed, {**first, "attemptedAt": now + hour, "problem": "HTTP 429"})
+        api_calls[key] = (200, {"cedar_ember": {**block, "grants": []}})
+        grants.refresh(now + 2 * hour - 1)
+        self.assertEqual(resets(now + 2 * hour - 1)["observedAt"], now)
+
+        # A reset that expired since the read is no longer offered.
+        self.assertEqual([item["id"] for item in resets(expires_at)["items"]], ["give-back"])
+
+        grants.refresh(now + 2 * hour)
+        self.assertEqual(
+            resets(now + 2 * hour),
+            {
+                "items": [],
+                "nextGrantId": "launch-20261201",
+                "observedAt": now + 2 * hour,
+                "attemptedAt": now + 2 * hour,
+            },
+        )
+
+    def test_unreadable_grants_are_not_reported_as_none_banked(self) -> None:
+        for body in (
+            {"cedar_ember": {"eligible": False, "ineligible_reason": "surface", "grants": []}},
+            {"cedar_ember": {"eligible": True, "grants": [{"id": "g"}]}},
+            {"cedar_ember": {"eligible": True}},
+            {"cedar_ember": {}},
+            {"cedar_ember": {"eligible": None}},
+            {"raw": "<html>gateway error</html>"},
+        ):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                mod.parse_anthropic_grants(body)
+        self.assertEqual(mod.parse_anthropic_grants({"cedar_ember": None}), {"items": []})
+        for block, reason in (({"ineligible_reason": "plan"}, "plan"), ({}, "unknown")):
+            with self.subTest(block=block):
+                self.assertEqual(
+                    mod.parse_anthropic_grants({"cedar_ember": {"eligible": False, **block}}),
+                    {"items": [], "ineligibleReason": reason},
+                )
+
     def test_http_endpoint_requires_client_key_and_serves_snapshot(self) -> None:
         creds = [
             {"auth_index": "c1", "name": "c1.json", "provider": "claude", "email": "u@example.com", "sign_in": False},
