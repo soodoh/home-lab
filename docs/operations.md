@@ -981,7 +981,7 @@ All services except Nextcloud remain online during capture:
   an online `mongodump --archive` for Omada via the pinned `mongo` image resolved
   from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, Frigate, Karaoke Eternal,
-  and Jellyfin while their live `.db*` files are excluded from raw
+  T3 Code, and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.
 - **Suwayomi (`uchiyomi-engine` / `uchiyomi-x-engine`)** runs its native daily
   scheduled backups (`BACKUP_INTERVAL=1`, `BACKUP_TIME=04:00`, `BACKUP_TTL=7`)
@@ -994,9 +994,11 @@ All services except Nextcloud remain online during capture:
     mode exits as soon as archival finishes).
 - **Live state and media paths** (Nextcloud data, public Uchiyomi downloads,
   Frigate exports, Wolf settings/ROMs/emulator saves, ACME stores, Compose
-  source and credentials) are read directly by Borg. Mindwtr's `.locks`
-  directory, emulator caches/Steam binaries, and backup repository directories
-  themselves are excluded. Live emulator saves are best-effort.
+  source and credentials) are read directly by Borg. T3 Code's agent worktrees
+  are excluded, so uncommitted work in them is not backed up; their commits are
+  in the project clones, which are captured. Mindwtr's `.locks` directory,
+  emulator caches/Steam binaries, and backup repository directories themselves
+  are excluded. Live emulator saves are best-effort.
 
 `home-lab-borgmatic-daily.service` runs as `root:root` and holds the host lock
 through `with-host-lock --wait 300` across separate
