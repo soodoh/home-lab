@@ -1,0 +1,4 @@
+---
+proxmox_notifications_endpoint: proton-mail
+proxmox_notifications_smtp_server: smtp.protonmail.ch
+proxmox_notifications_smtp_port: 587

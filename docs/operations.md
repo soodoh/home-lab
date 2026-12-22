@@ -1115,6 +1115,25 @@ need independent AWS owner approval. For any import, confirm remote state and
 live ownership before admitting a no-op import; neither a committed import block
 nor an old adoption report is permission to repeat an import.
 
+### Proxmox notifications
+
+Proxmox sends every notification through Proton's authenticated SMTP submission
+server: its own events, plus the `smartd` and ZFS mail that local daemons address to
+`root`. Direct delivery does not work, because mail providers reject the home IP.
+`secrets/proxmox-notifications.sops.json` holds the sender, recipient and SMTP token.
+The role owns `/etc/pve/notifications.cfg` and its `priv/` counterpart completely, so
+targets added in the UI are overwritten.
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-notifications --check
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-notifications \
+  -e proxmox_notifications_apply_confirmed=true
+# On Proxmox, send a test and confirm that it arrives:
+pvesh create /cluster/notifications/targets/proton-mail/test
+```
+
+To rotate the token, replace its value with `sops` and repeat the run.
+
 ## Operation ownership and cleanup
 
 The host lock is one module: `/usr/local/libexec/home-lab/with-host-lock`

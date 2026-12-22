@@ -177,7 +177,9 @@ repository/key policy, chrony service configuration, Tailscale deployment access
 NFS exports, kernel/IOMMU/VFIO setup, maintenance and recovery. Provider timezone
 management is not chrony/NTP-server management. Native APT activation resources
 cannot replace the complete repository-file policy, so a competing APT writer is
-not added.
+not added. Proxmox notification targets are also Ansible-owned, because the pinned
+provider has no notification resource; see
+[Proxmox notifications](operations.md#proxmox-notifications).
 
 ## Validation
 

@@ -1,0 +1,77 @@
+---
+- name: Require explicit approval before changing Proxmox notifications
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_notifications_apply_confirmed | default(false) | bool
+    quiet: true
+
+- name: Load the Proxmox notification addresses and SMTP token
+  ansible.builtin.include_role:
+    name: sops_authority
+    tasks_from: load
+  vars:
+    sops_authority_names: [proxmox_notifications]
+
+# /etc/pve is the pmxcfs cluster filesystem. It fixes ownership and modes itself and
+# refuses the chmod/chown in Ansible's copy, so write contents through stdin.
+# The token file comes first so the endpoint never exists without its credential.
+- name: Converge native Proxmox notification files
+  vars:
+    proxmox_notifications_mail: "{{ sops_authority_data.proxmox_notifications }}"
+    proxmox_notifications_files:
+      - path: /etc/pve/priv/notifications.cfg
+        content: |
+          smtp: {{ proxmox_notifications_endpoint }}
+                  password {{ proxmox_notifications_mail.smtp_token }}
+      - path: /etc/pve/notifications.cfg
+        content: |
+          smtp: {{ proxmox_notifications_endpoint }}
+                  from-address {{ proxmox_notifications_mail.from_address }}
+                  mailto {{ proxmox_notifications_mail.recipient }}
+                  mode starttls
+                  port {{ proxmox_notifications_smtp_port }}
+                  server {{ proxmox_notifications_smtp_server }}
+                  username {{ proxmox_notifications_mail.from_address }}
+
+          matcher: default-matcher
+                  mode all
+                  target {{ proxmox_notifications_endpoint }}
+  become: true
+  no_log: true
+  block:
+    - name: Read the current notification files
+      ansible.builtin.command:
+        argv: [/usr/bin/cat, "{{ item.path }}"]
+      loop: "{{ proxmox_notifications_files }}"
+      register: proxmox_notifications_current
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        proxmox_notifications_current.rc != 0
+        and 'No such file or directory' not in proxmox_notifications_current.stderr
+
+    - name: Write changed notification files
+      ansible.builtin.command:
+        argv: [/usr/bin/tee, "{{ item.item.path }}"]
+        stdin: "{{ item.item.content }}"
+        stdin_add_newline: false
+      loop: "{{ proxmox_notifications_current.results }}"
+      when: item.stdout | trim != item.item.content | trim
+      changed_when: true
+
+- name: Read back the notification targets Proxmox loaded
+  ansible.builtin.command:
+    argv: [/usr/bin/pvesh, get, /cluster/notifications/targets, --output-format, json]
+  become: true
+  register: proxmox_notifications_targets
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require the authenticated mail target
+  ansible.builtin.assert:
+    that:
+      - >-
+        proxmox_notifications_endpoint in
+        (proxmox_notifications_targets.stdout | from_json | map(attribute='name'))
+    quiet: true
+  when: not ansible_check_mode
