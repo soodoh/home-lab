@@ -20,7 +20,7 @@ terraform {
     }
     jellyfin = {
       source  = "registry.terraform.io/thephaseless/jellyfin"
-      version = "0.9.0"
+      version = "0.12.0"
     }
   }
 
