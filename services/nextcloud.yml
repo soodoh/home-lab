@@ -123,7 +123,7 @@ services:
       - nextcloud-data
 
   nextcloud-db:
-    image: mariadb:11.8.10-ubi9@sha256:2373dc45c9f498067078c1b0de854b48c3fd8d4ff2b24159f4bf5e8622001ca3
+    image: mariadb:11.8.10-ubi9@sha256:22b62e627132521aebdcabaaf3be2dd259c8c5ab60a4d2a3f2ff78658facd39e
     container_name: nextcloud-db
     restart: always
     # Read root-only Compose secrets before the official entrypoint drops to mysql.
