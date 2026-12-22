@@ -138,8 +138,10 @@ variable "proxmox_vm" {
       floor(var.proxmox_vm.vm.boot_disk.size_gb) == var.proxmox_vm.vm.boot_disk.size_gb &&
       var.proxmox_vm.vm.games_disk.interface == "scsi1" &&
       var.proxmox_vm.vm.state_disk.interface == "scsi2" &&
+      var.proxmox_vm.vm.state_disk.size_gb >= 128 &&
+      floor(var.proxmox_vm.vm.state_disk.size_gb) == var.proxmox_vm.vm.state_disk.size_gb &&
       var.proxmox_vm.cloud_init.drive_interface == "ide2"
     )
-    error_message = "Preserve the adopted VM 100 and disk identities and use a boot disk size of at least 64 whole GiB."
+    error_message = "Preserve the adopted VM 100 and disk identities and use whole-GiB sizes of at least 64 for the boot disk and 128 for the state disk."
   }
 }

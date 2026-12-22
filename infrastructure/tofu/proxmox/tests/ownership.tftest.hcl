@@ -71,6 +71,8 @@ run "native_vm_and_node_ownership" {
     condition = (
       proxmox_virtual_environment_vm.debian.disk[0].interface == "scsi1" &&
       proxmox_virtual_environment_vm.debian.disk[1].interface == "scsi2" &&
+      proxmox_virtual_environment_vm.debian.disk[1].serial == "QUAL-NIXOS-128G" &&
+      proxmox_virtual_environment_vm.debian.disk[1].size == 256 &&
       proxmox_virtual_environment_vm.debian.disk[2].interface == "scsi3" &&
       proxmox_virtual_environment_vm.debian.disk[2].path_in_datastore == "vm-100-disk-2" &&
       proxmox_virtual_environment_vm.debian.disk[2].serial == "HOME-LAB-DEBIAN-64G" &&
@@ -78,7 +80,7 @@ run "native_vm_and_node_ownership" {
       length(proxmox_virtual_environment_vm.debian.disk) == 3 &&
       proxmox_virtual_environment_vm.debian.boot_order == tolist(["scsi3", "net0"])
     )
-    error_message = "Preserve all adopted attachments in bus order and grow only the existing boot disk to the desired size."
+    error_message = "Preserve all adopted attachments in bus order and the existing boot and state disks at their desired sizes."
   }
 
   assert {
