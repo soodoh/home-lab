@@ -41,7 +41,8 @@ services:
 
   # Read-only provider usage status sidecar for self-hosted T3 Code on the
   # internal cli-proxy-ingress bridge. Holds MANAGEMENT_KEY internally and
-  # serves only credential-free usage views (/v1/provider-status and an
+  # serves only credential-free usage views (/v1/provider-status, which includes
+  # banked Claude limit resets but cannot spend them, and an
   # allowlisted read-only /v0/management/{auth-files,api-call} Claude usage
   # shim) authenticated with T3CODE_CLI_PROXY_API_KEY.
   cli-proxy-usage-status:
@@ -67,6 +68,8 @@ services:
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "8318"
       CACHE_TTL_SECONDS: "60"
+      # Anthropic penalizes polling the banked-reset read.
+      GRANTS_INTERVAL_SECONDS: "3600"
     command: ["python3", "/app/server.py"]
     secrets:
       - cli_proxy_management_key
