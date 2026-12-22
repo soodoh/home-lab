@@ -1,0 +1,81 @@
+---
+- name: Require explicit approval before installing Docker host alerts
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_docker_host_alerts_apply_confirmed | default(false) | bool
+    quiet: true
+
+- name: Ensure the home-lab command directory exists on Proxmox
+  ansible.builtin.file:
+    path: "{{ proxmox_docker_host_alerts_command | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install the Docker host alert check
+  ansible.builtin.copy:
+    src: docker-host-alerts.py
+    dest: "{{ proxmox_docker_host_alerts_command }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install the Docker host alert service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ proxmox_docker_host_alerts_name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Email alerts for Docker VM health, disk space and backups
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=5min
+      StateDirectory={{ proxmox_docker_host_alerts_name }}
+      StateDirectoryMode=0700
+      Environment=VMID={{ proxmox_docker_host_alerts_vmid }}
+      Environment="MOUNTS={{ proxmox_docker_host_alerts_mounts | join(' ') }}"
+      Environment=DISK_WARNING_PERCENT={{ proxmox_docker_host_alerts_disk_warning_percent }}
+      Environment=DISK_CRITICAL_PERCENT={{ proxmox_docker_host_alerts_disk_critical_percent }}
+      Environment="BACKUP_CHECK={{ proxmox_docker_host_alerts_backup_check }}"
+      Environment=BACKUP_CHECK_HOUR={{ proxmox_docker_host_alerts_backup_check_hour }}
+      ExecStart={{ proxmox_docker_host_alerts_command }}
+      UMask=0077
+  become: true
+  notify: Reload systemd daemon for Docker host alerts
+
+- name: Install the Docker host alert timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ proxmox_docker_host_alerts_name }}.timer"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Check the Docker VM every 10 minutes
+
+      [Timer]
+      OnCalendar=*:0/10
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  register: proxmox_docker_host_alerts_timer_file
+  notify: Reload systemd daemon for Docker host alerts
+
+- name: Flush systemd daemon reload before enabling the Docker host alert timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the Docker host alert timer
+  ansible.builtin.systemd_service:
+    name: "{{ proxmox_docker_host_alerts_name }}.timer"
+    enabled: true
+    state: started
+  become: true
+  # Check mode does not write the unit, so a first install has no timer to enable.
+  when: not (ansible_check_mode and proxmox_docker_host_alerts_timer_file is changed)

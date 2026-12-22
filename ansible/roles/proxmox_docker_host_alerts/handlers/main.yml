@@ -1,0 +1,5 @@
+---
+- name: Reload systemd daemon for Docker host alerts
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  become: true
