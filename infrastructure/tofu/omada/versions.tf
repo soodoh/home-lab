@@ -4,7 +4,7 @@ terraform {
   required_providers {
     omada = {
       source  = "registry.terraform.io/wncservices/omada"
-      version = "0.14.3"
+      version = "0.15.3"
     }
   }
 
