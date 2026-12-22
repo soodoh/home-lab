@@ -23,8 +23,11 @@ services:
     cap_drop:
       - ALL
     mem_limit: 32g
+    # Half the default weight: agents' test runs yield to other services when the CPU is full.
+    cpu_shares: 512
     shm_size: 2g
-    pids_limit: 4096
+    # Counts threads. One test suite starts about 650, and agents run several at once.
+    pids_limit: 16384
     ulimits:
       core: 0
       nofile:
@@ -104,6 +107,7 @@ services:
     logging: *default-logging
     privileged: true
     mem_limit: 24g
+    cpu_shares: 512
     shm_size: 2g
     pids_limit: 4096
     ulimits:
