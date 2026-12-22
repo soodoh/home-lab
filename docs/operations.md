@@ -878,6 +878,13 @@ for a cache miss, and restoring an older image does not restore application data
 Image downgrades still require a reviewed manual deployment. The host maintenance
 role is installed through `site.yml --tags docker-maintenance`, not Compose deployment.
 
+T3 Code's agents use the separate `t3code-dind` daemon, whose storage is on the
+state disk with service data. `home-lab-t3code-docker-prune.timer` cleans it daily
+at 04:45 through `docker exec t3code`: stopped containers, then images without a
+container, each only if created over 24 hours ago. The age is the image's build
+date, so an older image pulled moments ago is eligible until a container uses it.
+Volumes are not pruned.
+
 ### Automatic Compose updates
 
 The approved standing policy groups **versioned Compose minor, patch and
