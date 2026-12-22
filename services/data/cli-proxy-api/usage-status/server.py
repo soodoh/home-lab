@@ -42,6 +42,9 @@ ANTHROPIC_HEADERS = {
 }
 GRANT_ID = re.compile(r"[a-z0-9_-]{1,40}")
 MAX_API_CALL_BODY_BYTES = 65536
+# Anthropic rate limits all usage reads of an account together, so refused reads are common.
+MAX_KEPT_USAGE_AGE_MS = 30 * 60 * 1000
+GRANTS_RETRY_MS = 15 * 60 * 1000
 
 
 def _read_secret(env_var: str, file_env_var: str) -> str:
@@ -284,10 +287,10 @@ class CliproxyClient:
 
 
 class GrantsReader:
-    """Banked Claude limit resets, read in the background at most once per interval.
+    """Banked Claude limit resets, read in the background once per interval.
 
-    Anthropic penalizes polling this endpoint, so a failed read also waits a full
-    interval. The last good answer stays available with its ``observedAt`` age.
+    A failed read is retried sooner, but not at once: it shares the account's usage-read
+    limit. The last good answer stays available with its ``observedAt`` age.
     Both are held in memory: a restart reads again at once.
     """
 
@@ -302,7 +305,8 @@ class GrantsReader:
             if cred["provider"] != "claude" or cred["sign_in"]:
                 continue
             last = self._resets.get(cred["auth_index"], {})
-            if last and now - last["attemptedAt"] < self.interval_ms:
+            wait_ms = min(GRANTS_RETRY_MS, self.interval_ms) if "problem" in last else self.interval_ms
+            if last and now - last["attemptedAt"] < wait_ms:
                 continue
             try:
                 status, body = self.client.api_call(
@@ -349,6 +353,7 @@ def build_state(
     client: CliproxyClient,
     now_ms: int | None = None,
     grants: GrantsReader | None = None,
+    previous: CachedState | None = None,
 ) -> CachedState:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     creds = client.credentials()
@@ -395,6 +400,8 @@ def build_state(
         except Exception as exc:  # noqa: BLE001
             acct["problem"] = str(exc)[:160]
             usage_responses[cred["auth_index"]] = (502, '{"error":"upstream_probe_failed"}')
+        if "problem" in acct:
+            _keep_last_usage(acct, usage_responses, previous, now)
         anthropic_accounts.append(acct)
 
     anthropic_auth = _provider_auth(anthropic_accounts)
@@ -420,6 +427,22 @@ def build_state(
     )
 
 
+def _keep_last_usage(
+    acct: dict[str, Any],
+    usage_responses: dict[str, tuple[int, str]],
+    previous: CachedState | None,
+    now: int,
+) -> None:
+    """Serve a recent good read, with its own ``observedAt``, in place of a failed one."""
+    if previous is None:
+        return
+    for last in previous.snapshot["providers"][0]["accounts"]:
+        if last["id"] == acct["id"] and last["windows"] and now - last["observedAt"] <= MAX_KEPT_USAGE_AGE_MS:
+            acct["windows"] = last["windows"]
+            acct["observedAt"] = last["observedAt"]
+            usage_responses[acct["id"]] = previous.usage_responses[acct["id"]]
+
+
 def build_snapshot(
     client: CliproxyClient,
     now_ms: int | None = None,
@@ -436,7 +459,7 @@ def _provider_auth(accounts: list[dict[str, Any]]) -> str:
 
 
 class SnapshotCache:
-    def __init__(self, client: CliproxyClient, ttl_seconds: float = 60.0, **kwargs: Any) -> None:
+    def __init__(self, client: CliproxyClient, ttl_seconds: float = 300.0, **kwargs: Any) -> None:
         self.client = client
         self.ttl_seconds = ttl_seconds
         self.kwargs = kwargs
@@ -449,7 +472,7 @@ class SnapshotCache:
             now_mono = time.monotonic()
             if self._state is not None and (now_mono - self._fetched_monotonic) < self.ttl_seconds:
                 return self._state
-            state = build_state(self.client, **self.kwargs)
+            state = build_state(self.client, previous=self._state, **self.kwargs)
             self._state = state
             self._fetched_monotonic = now_mono
             return state
@@ -562,7 +585,7 @@ def main() -> None:
     client_key = _read_secret("AGENT_CLIENT_API_KEY", "AGENT_CLIENT_API_KEY_FILE")
     host = os.environ.get("LISTEN_HOST", "0.0.0.0")
     port = int(os.environ.get("LISTEN_PORT", "8318"))
-    ttl = float(os.environ.get("CACHE_TTL_SECONDS", "60"))
+    ttl = float(os.environ.get("CACHE_TTL_SECONDS", "300"))
     grants_interval = float(os.environ.get("GRANTS_INTERVAL_SECONDS", "3600"))
 
     client = CliproxyClient(base_url, mgmt_key)

@@ -145,7 +145,7 @@ class UsageStatusServerTests(unittest.TestCase):
             ],
         )
 
-        # A failed read keeps the last answer with its age, and waits a full interval too.
+        # A failed read keeps the last answer with its age, and is retried after 15 minutes.
         api_calls[key] = (429, {})
         grants.refresh(now + hour - 1)
         self.assertNotIn("problem", resets(now + hour - 1))
@@ -153,22 +153,52 @@ class UsageStatusServerTests(unittest.TestCase):
         failed = resets(now + hour)
         self.assertEqual(failed, {**first, "attemptedAt": now + hour, "problem": "HTTP 429"})
         api_calls[key] = (200, {"cedar_ember": {**block, "grants": []}})
-        grants.refresh(now + 2 * hour - 1)
-        self.assertEqual(resets(now + 2 * hour - 1)["observedAt"], now)
+        retry = now + hour + 15 * 60 * 1000
+        grants.refresh(retry - 1)
+        self.assertEqual(resets(retry - 1)["observedAt"], now)
 
         # A reset that expired since the read is no longer offered.
         self.assertEqual([item["id"] for item in resets(expires_at)["items"]], ["give-back"])
 
-        grants.refresh(now + 2 * hour)
+        grants.refresh(retry)
         self.assertEqual(
-            resets(now + 2 * hour),
+            resets(retry),
             {
                 "items": [],
                 "nextGrantId": "launch-20261201",
-                "observedAt": now + 2 * hour,
-                "attemptedAt": now + 2 * hour,
+                "observedAt": retry,
+                "attemptedAt": retry,
             },
         )
+
+    def test_a_refused_usage_read_keeps_recent_usage_for_a_while(self) -> None:
+        creds = [{"auth_index": "c1", "name": "c1.json", "provider": "claude", "sign_in": False}]
+        key = ("c1", mod.ANTHROPIC_USAGE_URL)
+        api_calls = {key: (200, {"seven_day": {"utilization": 65.0}})}
+        client = FakeCliproxyClient(creds, api_calls)
+        minute = 60 * 1000
+        now = 1797000000000
+        good = mod.build_state(client, now_ms=now)
+
+        api_calls[key] = (429, {"error": "rate_limited"})
+        state = good
+        for at in (now + 5 * minute, now + 30 * minute):
+            state = mod.build_state(client, now_ms=at, previous=state)
+            account = state.snapshot["providers"][0]["accounts"][0]
+            self.assertEqual(account["windows"][0]["usedPercent"], 65.0)
+            self.assertEqual(account["observedAt"], now)
+            self.assertEqual(account["problem"], "HTTP 429")
+            self.assertEqual(state.usage_responses["c1"], good.usage_responses["c1"])
+
+        state = mod.build_state(client, now_ms=now + 31 * minute, previous=state)
+        self.assertEqual(state.snapshot["providers"][0]["accounts"][0]["windows"], [])
+        self.assertEqual(state.usage_responses["c1"][0], 429)
+
+        # A sign-in problem is not hidden behind old numbers.
+        api_calls[key] = (401, {})
+        state = mod.build_state(client, now_ms=now + minute, previous=good)
+        self.assertEqual(state.snapshot["providers"][0]["auth"], "reauth_required")
+        self.assertEqual(state.snapshot["providers"][0]["accounts"][0]["windows"], [])
 
     def test_unreadable_grants_are_not_reported_as_none_banked(self) -> None:
         for body in (

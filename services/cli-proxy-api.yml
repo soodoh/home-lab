@@ -67,8 +67,8 @@ services:
       AGENT_CLIENT_API_KEY_FILE: /run/secrets/cli_proxy_usage_client_api_key
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "8318"
-      CACHE_TTL_SECONDS: "60"
-      # Anthropic penalizes polling the banked-reset read.
+      # Anthropic limits usage and banked-reset reads together, per account.
+      CACHE_TTL_SECONDS: "300"
       GRANTS_INTERVAL_SECONDS: "3600"
     command: ["python3", "/app/server.py"]
     secrets:
