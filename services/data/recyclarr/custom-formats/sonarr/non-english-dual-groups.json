@@ -1,0 +1,25 @@
+{
+  "trash_id": "homelab-sonarr-non-english-dual-groups",
+  "name": "Non-English Dual Groups",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "TupaC",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(TupaC)$"
+      }
+    },
+    {
+      "name": "Lucano22",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(Lucano22)$"
+      }
+    }
+  ]
+}
