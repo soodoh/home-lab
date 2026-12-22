@@ -94,6 +94,7 @@ jobs:
           python scripts/test-wolf-start.py
           python scripts/test-gluetun-hooks.py
           python scripts/test-prowlarr-mam-keepalive.py
+          python scripts/test-docker-host-alerts.py
 
       - name: Run native source validators
         env:

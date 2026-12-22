@@ -1134,6 +1134,28 @@ pvesh create /cluster/notifications/targets/proton-mail/test
 
 To rotate the token, replace its value with `sops` and repeat the run.
 
+### Docker VM alerts
+
+`home-lab-docker-host-alerts.timer` on Proxmox checks VM 100 through its guest agent
+every 10 minutes and mails `root`, which Proxmox notifications deliver. It mails once
+when a problem starts or gets worse and once when it clears:
+
+- The VM does not answer two checks in a row.
+- `/`, `/srv/home-lab-state` or `/mnt/games` reaches 80% or 90%, or is not mounted.
+- From 08:00, `backup-admission strict` refuses: no Borgmatic success within 24 hours,
+  or no Proton mirror sync within 48.
+
+It cannot report an outage of Proxmox itself, its power or its internet connection.
+Before planned VM downtime, stop the timer to avoid an alert.
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-docker-host-alerts --check
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-docker-host-alerts \
+  -e proxmox_docker_host_alerts_apply_confirmed=true
+```
+
+Test the check with `python3 scripts/test-docker-host-alerts.py`.
+
 ## Operation ownership and cleanup
 
 The host lock is one module: `/usr/local/libexec/home-lab/with-host-lock`

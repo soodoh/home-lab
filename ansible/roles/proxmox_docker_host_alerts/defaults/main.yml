@@ -1,0 +1,11 @@
+---
+proxmox_docker_host_alerts_name: home-lab-docker-host-alerts
+proxmox_docker_host_alerts_command: /usr/local/libexec/home-lab/docker-host-alerts
+proxmox_docker_host_alerts_vmid: 100
+proxmox_docker_host_alerts_mounts: [/, /srv/home-lab-state, /mnt/games]
+proxmox_docker_host_alerts_disk_warning_percent: 80
+proxmox_docker_host_alerts_disk_critical_percent: 90
+# The installed borgmatic_backup admission check: Borgmatic within 24 hours and the
+# Proton mirror within 48. Checked from 08:00, after the 05:00 and 06:00 jobs.
+proxmox_docker_host_alerts_backup_check: /usr/local/libexec/home-lab/backup-admission strict
+proxmox_docker_host_alerts_backup_check_hour: 8
