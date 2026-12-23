@@ -125,8 +125,9 @@ services:
       DOCKER_TLS_SAN: DNS:t3code-dind-internal
       TZ: $TZ
     volumes:
+      # On the system disk: agents' images must not fill the state disk that service data uses.
       - type: bind
-        source: /srv/home-lab-state/t3code-dind
+        source: /var/lib/t3code-dind
         target: /home/rootless/.local/share/docker
         bind:
           create_host_path: false

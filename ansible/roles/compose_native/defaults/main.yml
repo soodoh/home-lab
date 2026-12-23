@@ -41,7 +41,7 @@ compose_native_runtime_paths:
   - {path: /srv/home-lab-state/cli-proxy-api/auths, kind: directory, uid: 0, gid: 0, mode: '0700'}
   - {path: /srv/home-lab-state/cli-proxy-usage-status, kind: directory, uid: 65534, gid: 65534, mode: '0700'}
   - {path: /srv/home-lab-state/t3code-data, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
-  - {path: /srv/home-lab-state/t3code-dind, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
+  - {path: /var/lib/t3code-dind, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/t3code-dind-certs, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/t3code-dind-certs/ca, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
   - {path: /srv/home-lab-state/t3code-dind-certs/client, kind: directory, uid: 1000, gid: 1000, mode: '0700'}
