@@ -575,7 +575,7 @@ On an explicitly approved credential change, run
 after fresh host/backup observation (or select individual seams via
 `--tags download-clients`, `--tags qui`, `--tags bookorbit`,
 `--tags prowlarr-sync`, or `--tags jellyfin-ldap`). It updates native qBittorrent
-credentials, qui's stored qBittorrent login and BookOrbit's qBittorrent category,
+credentials, qui's local account and stored qBittorrent login, and BookOrbit's qBittorrent category,
 converges BookOrbit's connections and Authentik OIDC client secret via its
 admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
 supports native `_FILE` OIDC configuration), triggers Prowlarr
@@ -614,10 +614,12 @@ Traefik and Gluetun) and `egress` (to reach Authentik). It has no download mount
 Renovate updates it in the routine group, separately from qBittorrent, whose minor
 versions still need tracker review.
 
-After the first sign-in, create a qui API key with only `Instances: write` and no
-instance limit in **Settings → API keys**, add it to `production.sops.yaml` as
-`QUI_CONVERGENCE_API_KEY`, and run the convergence above with
-`--tags download-clients`. Until that key exists, the convergence skips qui.
+qui generates its own API keys and cannot take one from SOPS. Ansible instead owns
+qui's single local account, `ansible`, with `QUI_ADMIN_PASSWORD` from
+`production.sops.yaml`. To rotate it, change that value and run the convergence above
+with `--tags qui`; the same run creates the account on a new install. It sets the
+password with qui's native command, then logs in from the Docker host. A rotation does
+not end sessions that are already open.
 
 Ansible checks the qBittorrent login over `arr-ingress`. Do not move that check to the
 Arr bridge: the host gateway bypasses native auth there, so any password succeeds.

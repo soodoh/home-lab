@@ -1,0 +1,41 @@
+---
+# qui generates its own API keys, so SOPS owns its single local account instead.
+# Traefik denies this login; only the Docker host and arr-ingress can reach it.
+- name: Probe the qui account with the desired SOPS password
+  ansible.builtin.include_tasks: login.yml
+
+- name: Require a recognized qui login response
+  ansible.builtin.assert:
+    that: qui_login.status in [200, 401, 428]
+    fail_msg: Unexpected qui login response; verify qui's health and its one-minute login limit.
+
+- name: Converge a missing account or rejected password
+  when:
+    - not ansible_check_mode
+    - qui_login.status != 200
+  block:
+    - name: Set the qui account password through its native command
+      ansible.builtin.command:
+        argv:
+          - "{{ qui_docker_bin }}"
+          - exec
+          - --interactive
+          - "{{ qui_container_name }}"
+          - qui
+          - "{{ 'create-user' if qui_login.status == 428 else 'change-password' }}"
+          - --username
+          - "{{ qui_username }}"
+        stdin: "{{ sops_authority_data.production.QUI_ADMIN_PASSWORD }}"
+        stdin_add_newline: false
+      become: true
+      changed_when: true
+      no_log: true
+
+    - name: Repeat the login after the password update
+      ansible.builtin.include_tasks: login.yml
+
+- name: Require the SOPS password to work
+  ansible.builtin.assert:
+    that: qui_login.status == 200
+    fail_msg: qui still rejects the SOPS password after the update.
+  when: not ansible_check_mode

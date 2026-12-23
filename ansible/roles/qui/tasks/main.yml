@@ -1,66 +1,43 @@
 ---
-# Converge qui's stored qBittorrent login. converge-download-clients.yml runs
-# preflight before rotating qBittorrent and this file after it.
+# Converge qui's local account and its stored qBittorrent login from SOPS.
 - name: Require mutation admission before syncing qui
   ansible.builtin.include_role:
     name: mutation_admission
     tasks_from: require
 
-- name: Check the qui key and load its authorities
-  ansible.builtin.include_tasks: preflight.yml
+- name: Load the qui and download-client credential authorities
+  ansible.builtin.include_role:
+    name: sops_authority
+    tasks_from: load
+  vars:
+    sops_authority_names: [production, download_clients]
 
-- name: Converge the qui instance without replacing its ID
-  module_defaults:
-    ansible.builtin.uri:
-      headers:
-        X-API-Key: "{{ sops_authority_data.production.QUI_CONVERGENCE_API_KEY }}"
-      follow_redirects: none
-      use_netrc: false
-      use_proxy: false
-      return_content: true
-      body_format: json
-  delegate_to: localhost
-  become: false
+- name: Require the qui account password
+  ansible.builtin.assert:
+    that: sops_authority_data.production.QUI_ADMIN_PASSWORD is defined
+    fail_msg: Add QUI_ADMIN_PASSWORD to production SOPS before converging qui.
   no_log: true
+
+- name: Read the qui address on arr-ingress
+  ansible.builtin.command:
+    argv:
+      - "{{ qui_docker_bin }}"
+      - inspect
+      - --format
+      - '{% raw %}{{(index .NetworkSettings.Networks "{% endraw %}{{ qui_network_name }}{% raw %}").IPAddress}}{% endraw %}'
+      - "{{ qui_container_name }}"
+  become: true
+  register: qui_address
+  changed_when: false
+  check_mode: false
+
+- name: Converge the qui account and instance
+  vars:
+    qui_api_url: "http://{{ qui_address.stdout }}:{{ qui_port }}/api"
   block:
-    - name: Read qui instances (passwords are not returned)
-      ansible.builtin.uri:
-        url: "{{ qui_api_url }}/instances"
-      register: qui_instances
-      changed_when: false
-      check_mode: false
+    - name: Converge the qui account
+      ansible.builtin.include_tasks: account.yml
 
-    - name: Find the managed instance by name
-      ansible.builtin.set_fact:
-        qui_existing_instances: "{{ qui_instances.json | selectattr('name', 'equalto', qui_instance_name) | list }}"
-        cacheable: false
-
-    - name: Refuse ambiguous instances before writes
-      ansible.builtin.assert:
-        that: qui_existing_instances | length <= 1
-
-    - name: Create the managed instance or resubmit its authoritative credentials
-      ansible.builtin.uri:
-        url: "{{ qui_api_url }}/instances{{ qui_existing_suffix }}"
-        method: "{{ 'PUT' if qui_existing_suffix else 'POST' }}"
-        status_code: "{{ [200] if qui_existing_suffix else [201] }}"
-        body:
-          name: "{{ qui_instance_name }}"
-          host: "{{ qui_instance_host }}"
-          username: "{{ sops_authority_data.download_clients.qbittorrent_username }}"
-          password: "{{ sops_authority_data.download_clients.qbittorrent_password }}"
-          hasLocalFilesystemAccess: false
-      vars:
-        qui_existing_suffix: "{{ '/' ~ qui_existing_instances[0].id if qui_existing_instances | length == 1 else '' }}"
-      register: qui_updated_instance
-      changed_when: true
-      when: not ansible_check_mode
-
-    - name: Verify that qui can log in to qBittorrent
-      ansible.builtin.uri:
-        url: "{{ qui_api_url }}/instances/{{ qui_updated_instance.json.id }}/test"
-        method: POST
-      register: qui_instance_test
-      failed_when: qui_instance_test.status != 200 or not (qui_instance_test.json.connected | default(false))
-      changed_when: false
-      when: not ansible_check_mode
+    - name: Converge the qui instance
+      ansible.builtin.include_tasks: instance.yml
+      when: qui_login.status == 200

@@ -1,0 +1,63 @@
+---
+- name: Converge the qui instance without replacing its ID
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        Host: "{{ qui_public_host }}"
+        Cookie: "{{ qui_login.cookies_string }}"
+        X-Requested-With: ansible
+      follow_redirects: none
+      use_netrc: false
+      use_proxy: false
+      return_content: true
+      body_format: json
+  no_log: true
+  block:
+    - name: Read qui instances (passwords are not returned)
+      ansible.builtin.uri:
+        url: "{{ qui_api_url }}/instances"
+      register: qui_instances
+      changed_when: false
+      check_mode: false
+
+    - name: Find the managed instance by name
+      ansible.builtin.set_fact:
+        qui_existing_instances: "{{ qui_instances.json | selectattr('name', 'equalto', qui_instance_name) | list }}"
+        cacheable: false
+
+    - name: Refuse ambiguous instances before writes
+      ansible.builtin.assert:
+        that: qui_existing_instances | length <= 1
+
+    - name: Create the managed instance or resubmit its authoritative credentials
+      ansible.builtin.uri:
+        url: "{{ qui_api_url }}/instances{{ qui_existing_suffix }}"
+        method: "{{ 'PUT' if qui_existing_suffix else 'POST' }}"
+        status_code: "{{ [200] if qui_existing_suffix else [201] }}"
+        body:
+          name: "{{ qui_instance_name }}"
+          host: "{{ qui_instance_host }}"
+          username: "{{ sops_authority_data.download_clients.qbittorrent_username }}"
+          password: "{{ sops_authority_data.download_clients.qbittorrent_password }}"
+          hasLocalFilesystemAccess: false
+      vars:
+        qui_existing_suffix: "{{ '/' ~ qui_existing_instances[0].id if qui_existing_instances | length == 1 else '' }}"
+      register: qui_updated_instance
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Verify that qui can log in to qBittorrent
+      ansible.builtin.uri:
+        url: "{{ qui_api_url }}/instances/{{ qui_updated_instance.json.id }}/test"
+        method: POST
+      register: qui_instance_test
+      failed_when: qui_instance_test.status != 200 or not (qui_instance_test.json.connected | default(false))
+      changed_when: false
+      when: not ansible_check_mode
+  always:
+    - name: End the qui session
+      ansible.builtin.uri:
+        url: "{{ qui_api_url }}/auth/logout"
+        method: POST
+      changed_when: false
+      check_mode: false

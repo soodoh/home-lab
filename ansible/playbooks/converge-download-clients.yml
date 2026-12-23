@@ -51,15 +51,6 @@
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients, bookorbit]
 
-    - name: Preflight the configured qui consumer before starting a provider rotation
-      ansible.builtin.include_role:
-        name: qui
-        tasks_from: preflight
-        apply:
-          tags: [download-clients, qui]
-      when: sops_authority_data.production.QUI_CONVERGENCE_API_KEY is defined
-      tags: [download-clients, qui]
-
     - name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
       ansible.builtin.include_role:
         name: qbittorrent
@@ -78,12 +69,11 @@
         qbittorrent_ensure_bookorbit_category: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined }}"
       tags: [download-clients]
 
-    - name: Sync qui's qBittorrent login from the same SOPS revision
+    - name: Converge qui's account and qBittorrent login from the same SOPS revision
       ansible.builtin.include_role:
         name: qui
         apply:
           tags: [download-clients, qui]
-      when: sops_authority_data.production.QUI_CONVERGENCE_API_KEY is defined
       tags: [download-clients, qui]
 
     - name: Sync BookOrbit connections and Authentik OIDC secret from the same SOPS revision
