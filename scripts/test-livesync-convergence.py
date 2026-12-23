@@ -107,7 +107,8 @@ class LiveSyncConvergence(unittest.TestCase):
         self.address = str(address)
         for _ in range(60):
             try:
-                if self.get("/_up")[0] == 200:
+                # /_up answers before single-node setup has created the system databases.
+                if self.get("/_up")[0] == 200 and self.get("/_all_dbs", self.admin) == (200, ["_replicator", "_users"]):
                     break
             except (OSError, http.client.HTTPException, ValueError):
                 pass
@@ -233,8 +234,8 @@ class LiveSyncConvergence(unittest.TestCase):
 
     def test_create_noop_check_mode_rotation_grant_removal_and_privacy(self):
         empty = self.snapshot()
-        self.require(self.role("empty check mode", check=True) == 0 and self.snapshot() == empty,
-                     "Check mode changed fresh CouchDB state")
+        self.require(self.role("empty check mode", check=True) == 0, "Check mode reported changes on fresh CouchDB")
+        self.require(self.snapshot() == empty, "Check mode changed fresh CouchDB state")
         self.require(self.role("initial apply") > 0, "Initial apply did not converge fixture state")
         self.verify_access(self.bob, shared_grant=True)
         initial = self.snapshot()
