@@ -39,12 +39,13 @@ services:
         aliases:
           - cli-proxy-internal
 
-  # Read-only provider usage status sidecar for self-hosted T3 Code on the
+  # Provider usage status sidecar for self-hosted T3 Code on the
   # internal cli-proxy-ingress bridge. Holds MANAGEMENT_KEY internally and
   # serves only credential-free usage views (/v1/provider-status, which includes
-  # banked Claude limit resets but cannot spend them, and an
+  # banked Claude limit resets, and an
   # allowlisted read-only /v0/management/{auth-files,api-call} Claude usage
-  # shim) authenticated with T3CODE_CLI_PROXY_API_KEY.
+  # shim) authenticated with T3CODE_CLI_PROXY_API_KEY. No request can spend a
+  # reset; RESET_SPEND_ENABLED lets the sidecar itself spend expiring ones.
   cli-proxy-usage-status:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
     container_name: cli-proxy-usage-status
@@ -70,6 +71,8 @@ services:
       # Anthropic limits usage and banked-reset reads together, per account.
       CACHE_TTL_SECONDS: "300"
       GRANTS_INTERVAL_SECONDS: "3600"
+      RESET_SPEND_ENABLED: "false"
+      STATE_FILE: /state/state.json
     command: ["python3", "/app/server.py"]
     secrets:
       - cli_proxy_management_key
@@ -79,6 +82,9 @@ services:
         source: ./data/cli-proxy-api/usage-status/server.py
         target: /app/server.py
         read_only: true
+      - type: bind
+        source: /srv/home-lab-state/cli-proxy-usage-status
+        target: /state
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8318/healthz', timeout=5).close()"]
       interval: 30s

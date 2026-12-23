@@ -1,4 +1,4 @@
-"""Read-only provider usage status sidecar for self-hosted T3 Code workflows.
+"""Provider usage status sidecar for self-hosted T3 Code workflows.
 
 Queries CLIProxyAPI's management API server-side (holding MANAGEMENT_KEY in
 memory only, never exposing it to callers) and serves credential-free usage
@@ -10,6 +10,9 @@ endpoints authenticated with ``T3CODE_CLI_PROXY_API_KEY`` over the internal
   - ``GET /v0/management/auth-files`` and ``POST /v0/management/api-call``:
     strictly read-only, allowlisted T3 Code ``cliproxy`` usage-limit surface
     restricted to Claude accounts and Anthropic's OAuth usage endpoint.
+
+No request can spend a limit reset. With ``RESET_SPEND_ENABLED=true`` the sidecar
+itself spends a banked reset that would otherwise expire (see ``ResetSpender``).
 """
 
 from __future__ import annotations
@@ -18,17 +21,22 @@ import hmac
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+ANTHROPIC_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
+ANTHROPIC_SPEND_URL = "https://api.anthropic.com/api/organizations/{}/reset_rate_limits"
 # Read only: lists banked limit resets and never spends one.
 ANTHROPIC_GRANTS_URL = f"{ANTHROPIC_USAGE_URL}?cedar_ember=1&skip_spend=1"
 # Anthropic decides reset eligibility by client and version.
@@ -45,6 +53,15 @@ MAX_API_CALL_BODY_BYTES = 65536
 # Anthropic rate limits all usage reads of an account together, so refused reads are common.
 MAX_KEPT_USAGE_AGE_MS = 30 * 60 * 1000
 GRANTS_RETRY_MS = 15 * 60 * 1000
+
+HOUR_MS = 3600 * 1000
+# The T3 workflows lift their weekly limit for the same resets (`BANKED_RESET_HORIZON_MS`).
+SPEND_HORIZON_MS = 7 * 24 * HOUR_MS
+WEEK_END_MS = 12 * HOUR_MS
+LAST_CHANCE_MS = 6 * HOUR_MS
+FULL_PERCENT = 99.5
+SPEND_RETRY_MS = 15 * 60 * 1000
+UNSETTLED_RETRY_MS = 2 * 60 * 1000
 
 
 def _read_secret(env_var: str, file_env_var: str) -> str:
@@ -256,6 +273,10 @@ class CliproxyClient:
             creds.append(entry)
         return creds
 
+    def resume_routing(self, auth_index: str) -> None:
+        """End the cooldown CLIProxyAPI put on an account whose limits were just reset."""
+        self._request_json("routing/cooldown/reset", method="POST", payload={"auth_index": auth_index})
+
     def api_call(
         self,
         auth_index: str,
@@ -286,18 +307,58 @@ class CliproxyClient:
         return upstream_status, parsed
 
 
+def _was_spent(before: dict[str, Any], after: dict[str, Any], now: int) -> bool:
+    """Whether a reset that has not expired is gone since the last read, such as by hand."""
+    left = {item["id"]: item["count"] for item in after["items"]}
+    return any(
+        item.get("expiresAt", now + 1) > now and left.get(item["id"], 0) < item["count"]
+        for item in before.get("items", [])
+    )
+
+
+class StateStore:
+    """Small JSON state that survives restarts; in memory only without a path."""
+
+    def __init__(self, path: str | None = None) -> None:
+        self.path = Path(path) if path else None
+        self._data: dict[str, dict[str, Any]] = {}
+        if self.path and self.path.exists():
+            self._data = json.loads(self.path.read_text(encoding="utf-8"))
+
+    def section(self, name: str) -> dict[str, Any]:
+        return self._data.setdefault(name, {})
+
+    def save(self) -> None:
+        """Raise unless the state is on disk: a spend may only be sent after it is."""
+        if self.path is None:
+            return
+        temporary = self.path.with_suffix(".tmp")
+        with open(temporary, "w", encoding="utf-8") as fh:
+            json.dump(self._data, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        temporary.replace(self.path)
+        directory = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
 class GrantsReader:
     """Banked Claude limit resets, read in the background once per interval.
 
     A failed read is retried sooner, but not at once: it shares the account's usage-read
     limit. The last good answer stays available with its ``observedAt`` age.
-    Both are held in memory: a restart reads again at once.
     """
 
-    def __init__(self, client: CliproxyClient, interval_seconds: float = 3600.0) -> None:
+    def __init__(
+        self, client: CliproxyClient, interval_seconds: float = 3600.0, store: StateStore | None = None
+    ) -> None:
         self.client = client
         self.interval_ms = interval_seconds * 1000
-        self._resets: dict[str, dict[str, Any]] = {}
+        self.store = store or StateStore()
+        self._resets: dict[str, dict[str, Any]] = self.store.section("grants")
 
     def refresh(self, now_ms: int | None = None) -> None:
         now = int(time.time() * 1000) if now_ms is None else now_ms
@@ -315,17 +376,23 @@ class GrantsReader:
                 if status != 200:
                     raise ValueError(f"HTTP {status}")
                 resets = {**parse_anthropic_grants(body), "observedAt": now, "attemptedAt": now}
+                if _was_spent(last, resets, now):
+                    resets["spentAt"] = now
+                elif "spentAt" in last:
+                    resets["spentAt"] = last["spentAt"]
             except Exception as exc:  # noqa: BLE001
                 resets = {**last, "attemptedAt": now, "problem": str(exc)[:160]}
             self._resets[cred["auth_index"]] = resets
+            self.store.save()
 
-    def run(self, poll_seconds: float = 60.0) -> None:
-        while True:
-            try:
-                self.refresh()
-            except Exception:  # noqa: BLE001
-                pass  # CLIProxyAPI is unreachable; nothing was asked of Anthropic.
-            time.sleep(poll_seconds)
+    def forget(self, auth_index: str, grant_id: str) -> None:
+        """Drop one spent reset, which the last read still lists."""
+        last = self._resets.get(auth_index, {})
+        items = [
+            {**item, "count": item["count"] - 1} if item["id"] == grant_id else item
+            for item in last.get("items", [])
+        ]
+        self._resets[auth_index] = {**last, "items": [item for item in items if item["count"] > 0]}
 
     def get(self, auth_index: str, now_ms: int) -> dict[str, Any] | None:
         """The last read, without resets that expired since; ``items`` is absent until one succeeds."""
@@ -467,10 +534,11 @@ class SnapshotCache:
         self._state: CachedState | None = None
         self._fetched_monotonic: float = 0.0
 
-    def get_state(self) -> CachedState:
+    def get_state(self, max_age_seconds: float | None = None) -> CachedState:
+        max_age = self.ttl_seconds if max_age_seconds is None else max_age_seconds
         with self._lock:
             now_mono = time.monotonic()
-            if self._state is not None and (now_mono - self._fetched_monotonic) < self.ttl_seconds:
+            if self._state is not None and (now_mono - self._fetched_monotonic) < max_age:
                 return self._state
             state = build_state(self.client, previous=self._state, **self.kwargs)
             self._state = state
@@ -479,6 +547,223 @@ class SnapshotCache:
 
     def get(self) -> dict[str, Any]:
         return self.get_state().snapshot
+
+    def forget(self, auth_index: str) -> None:
+        """Drop an account's usage from before a reset, so nothing still sees the old numbers."""
+        with self._lock:
+            self._fetched_monotonic = float("-inf")
+            for account in self._state.snapshot["providers"][0]["accounts"] if self._state else []:
+                if account["id"] == auth_index:
+                    account["windows"] = []
+
+
+def _weekly_window(account: dict[str, Any]) -> dict[str, Any] | None:
+    return next((w for w in account["windows"] if w["kind"] == "weekly" and not w["scoped"]), None)
+
+
+class ResetSpender:
+    """Spends a banked reset that refills the week and expires within a week.
+
+    - Once the week is used up, unless the week ends within 12 hours and before the reset expires.
+    - From 6 hours before the reset expires, at any usage above zero.
+
+    A spend cannot be undone, so its request id is on disk before the request is sent. While
+    that request may have gone through, only the same one is repeated, which cannot spend twice.
+    An hour passes after any possible spend, because usage reads lag behind it.
+    """
+
+    SPENT = {"reset", "already_used"}
+    # Refusals that spent nothing. Any other answer leaves the outcome open.
+    REFUSED_FOR_NOW = {"cooldown", "paused", "low_priority_active"}
+    REFUSED = {"not_limited", "ineligible", "no_grant", "unknown_grant", "not_next_grant"}
+
+    def __init__(
+        self,
+        client: CliproxyClient,
+        grants: GrantsReader,
+        cache: SnapshotCache,
+        store: StateStore | None = None,
+        enabled: bool = False,
+    ) -> None:
+        self.client = client
+        self.grants = grants
+        self.cache = cache
+        self.store = store or StateStore()
+        self.enabled = enabled
+        self._spends: dict[str, dict[str, Any]] = self.store.section("spends")
+        self._hold_until: dict[str, int] = {}
+
+    def tick(self, now_ms: int | None = None) -> None:
+        if not self.enabled:
+            return
+        now = int(time.time() * 1000) if now_ms is None else now_ms
+        for cred in self.client.credentials():
+            if cred["provider"] != "claude" or cred["sign_in"]:
+                continue
+            auth_index = cred["auth_index"]
+            if now < self._hold_until.get(auth_index, 0):
+                continue
+            try:
+                self._tick_account(auth_index, now)
+            except Exception as exc:  # noqa: BLE001
+                # Nothing was sent. Other accounts must not wait for this one.
+                self._hold_until[auth_index] = now + UNSETTLED_RETRY_MS
+                print(f"reset spend not started: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+
+    def _tick_account(self, auth_index: str, now: int) -> None:
+        spend = self._spends.get(auth_index)
+        if spend and now < spend["nextAttemptAt"]:
+            return
+        if spend and spend["state"] == "pending":
+            if spend["expiresAt"] > now:
+                self._send(auth_index, spend, now)
+            else:
+                self.cache.forget(auth_index)
+                self._settle(auth_index, spend, "expired", now, now + HOUR_MS)
+            return
+        grant = self._due_grant(auth_index, now)
+        if grant is None:
+            return
+        spend = {
+            "grantId": grant["id"],
+            "expiresAt": grant["expiresAt"],
+            # Read first: a failure here must not leave a request open that was never sent.
+            "organization": self._organization(auth_index),
+            "requestId": str(uuid.uuid4()),
+            "state": "pending",
+            "attempts": 0,
+        }
+        self._send(auth_index, spend, now)
+
+    def _organization(self, auth_index: str) -> str:
+        status, profile = self.client.api_call(auth_index, "GET", ANTHROPIC_PROFILE_URL, ANTHROPIC_HEADERS)
+        if status != 200:
+            raise RuntimeError(f"profile HTTP {status}")
+        return str(uuid.UUID(profile["organization"]["uuid"]))
+
+    def _due_grant(self, auth_index: str, now: int) -> dict[str, Any] | None:
+        resets = self.grants.get(auth_index, now) or {}
+        if resets.get("cooldownUntil", 0) > now:
+            return None
+        spent_lately = now - resets.get("spentAt", 0) < HOUR_MS
+        grant = next(
+            (
+                item
+                for item in resets.get("items", [])
+                # Anthropic only accepts the reset it names as next.
+                if item["id"] == resets.get("nextGrantId", item["id"])
+                and "seven_day" in item.get("clears", [])
+                and not item["givesBackWeekly"]
+                and not item["paused"]
+                and now < item.get("expiresAt", 0) < now + SPEND_HORIZON_MS
+            ),
+            None,
+        )
+        if grant is None or (spent_lately and grant["expiresAt"] - now > HOUR_MS):
+            return None
+        last_chance = grant["expiresAt"] - now <= LAST_CHANCE_MS
+        # Cached usage decides whether to look closer; only a fresh read may spend.
+        for max_age_seconds in (None, 30.0):
+            week = self._week(auth_index, max_age_seconds)
+            if last_chance:
+                # Unreadable usage must not let the reset expire.
+                if week is not None and week["usedPercent"] <= 0:
+                    return None
+                continue
+            if week is None or week["usedPercent"] < FULL_PERCENT:
+                return None
+            week_end = week.get("resetAt")
+            if week_end is not None and week_end - now <= WEEK_END_MS and week_end < grant["expiresAt"]:
+                return None
+        return grant
+
+    def _week(self, auth_index: str, max_age_seconds: float | None) -> dict[str, Any] | None:
+        accounts = self.cache.get_state(max_age_seconds).snapshot["providers"][0]["accounts"]
+        account = next((a for a in accounts if a["id"] == auth_index), None)
+        if account is None or "problem" in account:
+            return None
+        return _weekly_window(account)
+
+    def _send(self, auth_index: str, spend: dict[str, Any], now: int) -> None:
+        may_have_gone_through = spend["attempts"] > 0
+        spend = {**spend, "attempts": spend["attempts"] + 1, "nextAttemptAt": now + UNSETTLED_RETRY_MS}
+        previous = self._spends.get(auth_index)
+        self._spends[auth_index] = spend
+        try:
+            self.store.save()
+        except OSError:
+            if previous is None:
+                del self._spends[auth_index]
+            else:
+                self._spends[auth_index] = previous
+            raise
+        request = {"program": "cedar_ember", "grant_id": spend["grantId"], "request_id": spend["requestId"]}
+        try:
+            status, body = self.client.api_call(
+                auth_index,
+                "POST",
+                ANTHROPIC_SPEND_URL.format(spend["organization"]),
+                ANTHROPIC_HEADERS,
+                json.dumps(request),
+            )
+        except Exception as exc:  # noqa: BLE001
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
+            if isinstance(reason, (ConnectionRefusedError, socket.gaierror)) and not may_have_gone_through:
+                # CLIProxyAPI is down, so this never left: decide again once it is back.
+                self._settle(auth_index, spend, "refused", now, now + UNSETTLED_RETRY_MS, "CLIProxyAPI is down")
+            else:
+                self._leave_open(auth_index, spend, str(exc)[:160])
+            return
+        if status != 200:
+            result = f"HTTP {status}"
+            # 403 is most likely a sign-in that may not spend resets.
+            if status in (400, 401, 403, 404) and not may_have_gone_through:
+                self._settle(auth_index, spend, "refused", now, now + SPEND_RETRY_MS, result)
+            else:
+                self._leave_open(auth_index, spend, result)
+            return
+        answer = body if isinstance(body, dict) else {}
+        reasons = {str(answer.get("result")), str(answer.get("reason"))}
+        result = "/".join(str(answer.get(key))[:80] for key in ("result", "reason"))
+        if answer.get("result") in self.SPENT:
+            self.grants.forget(auth_index, spend["grantId"])
+            self.cache.forget(auth_index)
+            self._settle(auth_index, spend, "spent", now, now + HOUR_MS, result)
+            try:
+                self.client.resume_routing(auth_index)
+            except Exception:  # noqa: BLE001
+                pass  # CLIProxyAPI's own cooldown ends by itself.
+        elif reasons & (self.REFUSED | self.REFUSED_FOR_NOW) and not may_have_gone_through:
+            self._settle(auth_index, spend, "refused", now, now + SPEND_RETRY_MS, result)
+        elif reasons & self.REFUSED:
+            # Perhaps refused because the earlier attempt did spend it.
+            self.cache.forget(auth_index)
+            self._settle(auth_index, spend, "refused", now, now + HOUR_MS, result)
+        else:
+            self._leave_open(auth_index, spend, result)
+
+    def _leave_open(self, auth_index: str, spend: dict[str, Any], result: str) -> None:
+        self._spends[auth_index] = {**spend, "result": result}
+        self.store.save()
+        print(f"reset {spend['grantId']}: not settled, {result}", flush=True)
+
+    def _settle(
+        self, auth_index: str, spend: dict[str, Any], state: str, now: int, next_at: int, result: str = ""
+    ) -> None:
+        spend = {**spend, "state": state, "settledAt": now, "nextAttemptAt": next_at, "result": result}
+        self._spends[auth_index] = spend
+        self.store.save()
+        print(f"reset {spend['grantId']}: {state} {result}".rstrip(), flush=True)
+
+
+def run_background(grants: GrantsReader, spender: ResetSpender, poll_seconds: float = 60.0) -> None:
+    while True:
+        for work in (grants.refresh, spender.tick):
+            try:
+                work()
+            except Exception as exc:  # noqa: BLE001
+                print(f"{work.__qualname__}: {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+        time.sleep(poll_seconds)
 
 
 def _extract_client_key(headers: Any) -> str:
@@ -589,9 +874,12 @@ def main() -> None:
     grants_interval = float(os.environ.get("GRANTS_INTERVAL_SECONDS", "3600"))
 
     client = CliproxyClient(base_url, mgmt_key)
-    grants = GrantsReader(client, interval_seconds=grants_interval)
-    threading.Thread(target=grants.run, daemon=True).start()
+    store = StateStore(os.environ.get("STATE_FILE"))
+    grants = GrantsReader(client, interval_seconds=grants_interval, store=store)
     cache = SnapshotCache(client, ttl_seconds=ttl, grants=grants)
+    enabled = os.environ.get("RESET_SPEND_ENABLED", "false").strip().lower() == "true"
+    spender = ResetSpender(client, grants, cache, store=store, enabled=enabled)
+    threading.Thread(target=run_background, args=(grants, spender), daemon=True).start()
     server = ThreadingHTTPServer((host, port), make_handler(cache, [client_key]))
     server.serve_forever()
 
