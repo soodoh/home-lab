@@ -1,0 +1,43 @@
+---
+# Proxmox lets only root@pam change `args` and `hookscript`, so OpenTofu's API token cannot apply them.
+# This role sets the values OpenTofu declares. They take effect at the VM's next full stop and start.
+- name: Require explicit approval before changing the Docker VM's CPU layout
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_vm_cpu_apply_confirmed | default(false) | bool
+    quiet: true
+
+- name: Install the vCPU pinning hookscript
+  ansible.builtin.copy:
+    src: pin-vcpus.sh
+    dest: /var/lib/vz/snippets/pin-vcpus.sh
+    owner: root
+    group: root
+    mode: "0755"
+    follow: false
+    unsafe_writes: false
+  become: true
+
+- name: Read the VM configuration, including changes that wait for a restart
+  ansible.builtin.command:
+    argv: [/usr/sbin/qm, config, "{{ proxmox_vm_cpu_vm.vmid }}"]
+  become: true
+  register: proxmox_vm_cpu_config
+  changed_when: false
+  check_mode: false
+
+- name: Set the VM's CPU topology arguments and hookscript
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/qm
+      - set
+      - "{{ proxmox_vm_cpu_vm.vmid }}"
+      - --args
+      - "{{ proxmox_vm_cpu_vm.cpu.kvm_arguments }}"
+      - --hookscript
+      - "{{ proxmox_vm_cpu_vm.hook_script }}"
+  become: true
+  changed_when: true
+  when: >-
+    'args: ' ~ proxmox_vm_cpu_vm.cpu.kvm_arguments not in proxmox_vm_cpu_config.stdout_lines or
+    'hookscript: ' ~ proxmox_vm_cpu_vm.hook_script not in proxmox_vm_cpu_config.stdout_lines

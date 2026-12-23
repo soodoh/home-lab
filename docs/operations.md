@@ -1106,6 +1106,26 @@ link policies and kernel errors to qualify persistence. Keep a runtime experimen
 separate from the persistent rule, and do not bypass backup admission or clear
 faulted devices through this interface.
 
+### CPU layout and memory deduplication
+
+`site.yml --tags proxmox-ksm -e proxmox_ksm_apply_confirmed=true` turns off kernel
+samepage merging, which has nothing to share while Proxmox runs one VM.
+
+VM 100's `kvm_arguments` show it the real CPU: two groups of six cores with their own L3
+cache, two threads per core. A hookscript pins each virtual CPU to the thread it stands
+for at every start. Proxmox accepts both settings only from `root@pam`, so an OpenTofu
+apply cannot change them. Set them with Ansible, then require a no-op OpenTofu plan:
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-vm-cpu --check
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-vm-cpu \
+  -e proxmox_vm_cpu_apply_confirmed=true
+```
+
+The change waits for a full stop and start of the VM; a reboot inside the guest does not
+apply it. Afterward `lscpu -e` in the VM must show 12 cores and two L3 caches. Revisit the
+mapping in `pin-vcpus.sh` if the CPU or the VM's core count changes.
+
 ### Package and service maintenance
 
 ```sh

@@ -9,13 +9,15 @@ resource "proxmox_virtual_environment_vm" "debian" {
   vm_id     = local.vm.vmid
   name      = local.vm.name
 
-  machine       = local.vm.machine
-  kvm_arguments = local.vm.cpu.kvm_arguments
-  boot_order    = var.proxmox_vm.boot_order
-  scsi_hardware = "virtio-scsi-single"
-  on_boot       = local.vm.on_boot
-  started       = local.vm.started
-  protection    = local.vm.desired_protection
+  machine = local.vm.machine
+  # Proxmox accepts these two only from root@pam: apply them with Ansible's proxmox_vm_cpu role.
+  kvm_arguments       = local.vm.cpu.kvm_arguments
+  hook_script_file_id = local.vm.hook_script
+  boot_order          = var.proxmox_vm.boot_order
+  scsi_hardware       = "virtio-scsi-single"
+  on_boot             = local.vm.on_boot
+  started             = local.vm.started
+  protection          = local.vm.desired_protection
 
   reboot_after_update                  = true
   stop_on_destroy                      = false

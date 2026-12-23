@@ -9,7 +9,8 @@
     # Proxmox-only and verify-only selections change nothing on this host.
     site_docker_host_selected: >-
       {{ ansible_run_tags | difference(['proxmox-tailscale', 'proxmox-maintenance',
-         'proxmox-sata-power', 'proxmox-zfs-arc', 'proxmox-notifications',
+         'proxmox-sata-power', 'proxmox-zfs-arc', 'proxmox-ksm', 'proxmox-vm-cpu',
+         'proxmox-notifications',
          'proxmox-docker-host-alerts', 'verify']) | length > 0 }}
   tasks:
     - name: Converge native Docker host state
@@ -183,6 +184,16 @@
       ansible.builtin.import_role:
         name: proxmox_zfs_arc
       tags: [proxmox-zfs-arc, never]
+
+    - name: Turn off Proxmox memory deduplication
+      ansible.builtin.import_role:
+        name: proxmox_ksm
+      tags: [proxmox-ksm, never]
+
+    - name: Give the Docker VM the physical CPU layout
+      ansible.builtin.import_role:
+        name: proxmox_vm_cpu
+      tags: [proxmox-vm-cpu, never]
 
     - name: Send Proxmox notifications through the authenticated mail server
       ansible.builtin.import_role:
