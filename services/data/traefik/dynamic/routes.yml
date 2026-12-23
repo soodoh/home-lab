@@ -32,6 +32,11 @@ http:
       priority: 1000
       entryPoints: [websecure]
       service: noop@internal
+    openstudy:
+      # Native OIDC; OpenStudy disables its local sign-in endpoints in this mode.
+      rule: "Host(`study.diloreto.com`)"
+      entryPoints: [websecure]
+      service: openstudy
     seerr:
       rule: "Host(`seerr.diloreto.com`)"
       entryPoints: [websecure]
@@ -150,6 +155,10 @@ http:
       loadBalancer:
         servers:
           - url: http://openfit:3000
+    openstudy:
+      loadBalancer:
+        servers:
+          - url: http://openstudy:3000
     mindwtr-app:
       loadBalancer:
         servers:

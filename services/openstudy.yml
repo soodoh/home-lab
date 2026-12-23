@@ -1,0 +1,57 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: 3
+
+services:
+  openstudy:
+    image: ghcr.io/soodoh/openstudy:0.3.11@sha256:93cddf2d6d6f4b72f750300328e7fcdbae782287a1801929676f347f556c5c35
+    container_name: openstudy
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 1g
+    pids_limit: 256
+    volumes:
+      - /srv/home-lab-state/openstudy-data:/data
+    environment:
+      TZ: $TZ
+      # OpenStudy refuses to start if the auth mode, issuer or client ID changes once it has
+      # Users, and moving to another origin is not supported.
+      OPENSTUDY_ORIGIN: $OPENSTUDY_BASE_URL
+      OPENSTUDY_AUTH_MODE: oidc
+      OPENSTUDY_BETTER_AUTH_SECRET_FILE: /run/secrets/openstudy_better_auth_secret
+      OPENSTUDY_APP_SIGNING_KEY_FILE: /run/secrets/openstudy_app_signing_key
+      # Compared exactly with the issuer Authentik publishes, which ends in a slash.
+      OPENSTUDY_OIDC_ISSUER: https://auth.diloreto.com/application/o/openstudy/
+      OPENSTUDY_OIDC_CLIENT_ID: openstudy
+      OPENSTUDY_OIDC_CLIENT_SECRET_FILE: /run/secrets/openstudy_oidc_client_secret
+    secrets:
+      - openstudy_better_auth_secret
+      - openstudy_app_signing_key
+      - openstudy_oidc_client_secret
+    networks:
+      - egress
+      - openstudy-ingress
+
+secrets:
+  openstudy_better_auth_secret:
+    file: /etc/docker-compose/credentials/openstudy-better-auth-secret
+  openstudy_app_signing_key:
+    file: /etc/docker-compose/credentials/openstudy-app-signing-key
+  openstudy_oidc_client_secret:
+    file: /etc/docker-compose/credentials/openstudy-oidc-client-secret
+
+networks:
+  openstudy-ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: "172.26.36.0/29"

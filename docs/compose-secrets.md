@@ -159,6 +159,12 @@ remains omitted in favor of Authentik OIDC-only authentication
 `OPENFIT_OIDC_1_ALLOW_ACCOUNT_CREATION=false`, and Traefik blocking local email
 auth routes).
 
+OpenStudy uses the same delivery: `openstudy-better-auth-secret`
+(`OPENSTUDY_BETTER_AUTH_SECRET`), `openstudy-app-signing-key`
+(`OPENSTUDY_APP_SIGNING_KEY`) and `openstudy-oidc-client-secret`
+(`oauthProviders.openstudy.client_secret`) reach it as mounted files. The first
+two must be different values. Rotate them together; every browser then signs in again.
+
 `ZWAVE_SECRET` is an **unused/no-op injection** in pinned Z-Wave JS UI 11.24.1:
 its tracked application source contains no consumer, and its image starts Node
 directly. Radio security uses `NETWORK_KEY`, `KEY_*` and `KEY_LR_*`, not this
