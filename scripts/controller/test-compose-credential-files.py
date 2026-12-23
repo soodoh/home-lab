@@ -86,6 +86,7 @@ def _synthetic_production() -> dict[str, str]:
     values["OPENFIT_SECRET"] = "sec$HOME'quote\\slash-0123456789ab"
     values["OPENSTUDY_BETTER_AUTH_SECRET"] = "SyntheticOpenStudyBetterAuthSecret/123+"
     values["OPENSTUDY_APP_SIGNING_KEY"] = "SyntheticOpenStudyAppSigningKey/456+abc"
+    values["QUI_SESSION_SECRET"] = "SyntheticQuiSessionSecret/0123456789"
     values["LIVESYNC_ADMIN_PASSWORD"] = "SyntheticLiveSyncAdminPassword123"
     values["LIVESYNC_AUTH_SECRET"] = "a" * 64
     return values
@@ -317,7 +318,7 @@ console.log("OpenFit credentials loaded");
             production = _synthetic_production()
             oidc_secrets = {"schemaVersion": 2, "oauthProviders": {
                 name: {"client_secret": name[0] * 64}
-                for name in ("vaultwarden", "nextcloud", "openfit", "openstudy", "uchiyomi", "uchiyomi-x")
+                for name in ("vaultwarden", "nextcloud", "openfit", "openstudy", "qui", "uchiyomi", "uchiyomi-x")
             }}
             catalog = self._openrouter_catalog()
             age_key, recipient, sops_bin = make_age_key(work)
@@ -416,6 +417,7 @@ console.log("OpenFit credentials loaded");
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "openstudy": {"client_secret": "t" * 64},
+                    "qui": {"client_secret": "q" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },
@@ -473,6 +475,7 @@ console.log("OpenFit credentials loaded");
             self.assertEqual((work / "openfit-better-auth-secret").read_text(), production["OPENFIT_SECRET"])
             self.assertEqual((work / "openfit-oidc-client-secret").read_text(), "o" * 64)
             self.assertEqual((work / "openstudy-oidc-client-secret").read_text(), "t" * 64)
+            self.assertEqual((work / "qui-oidc-client-secret").read_text(), "q" * 64)
             self.assertEqual(
                 (work / "uchiyomi-oidc.env").read_text(),
                 f"OIDC_CLIENT_ID={desired['oauthProviders']['uchiyomi']['client_id']}\nOIDC_CLIENT_SECRET={'u' * 64}\n",
@@ -584,6 +587,7 @@ console.log("OpenFit credentials loaded");
                     "nextcloud": {"client_secret": "n" * 64},
                     "openfit": {"client_secret": "o" * 64},
                     "openstudy": {"client_secret": "t" * 64},
+                    "qui": {"client_secret": "q" * 64},
                     "uchiyomi": {"client_secret": "u" * 64},
                     "uchiyomi-x": {"client_secret": "x" * 64},
                 },

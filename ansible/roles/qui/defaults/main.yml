@@ -1,0 +1,4 @@
+---
+qui_api_url: https://qui.ts.diloreto.com/api
+qui_instance_name: Home Lab qBittorrent
+qui_instance_host: http://gluetun:8081

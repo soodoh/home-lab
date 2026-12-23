@@ -573,9 +573,9 @@ saved plan, and reject unreviewed imports, replacements or deletion.
 On an explicitly approved credential change, run
 `ansible-playbook ansible/playbooks/converge-download-clients.yml -e download_client_apply_confirmed=true`
 after fresh host/backup observation (or select individual seams via
-`--tags download-clients`, `--tags bookorbit`, `--tags prowlarr-sync`, or
-`--tags jellyfin-ldap`). It updates native qBittorrent credentials and
-BookOrbit's qBittorrent category,
+`--tags download-clients`, `--tags qui`, `--tags bookorbit`,
+`--tags prowlarr-sync`, or `--tags jellyfin-ldap`). It updates native qBittorrent
+credentials, qui's stored qBittorrent login and BookOrbit's qBittorrent category,
 converges BookOrbit's connections and Authentik OIDC client secret via its
 admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
 supports native `_FILE` OIDC configuration), triggers Prowlarr
@@ -605,6 +605,22 @@ ports/API-key injection, while native login settings remain in backed-up app
 databases; the provider host resource overlaps those owners and cannot read
 back the existing password. Disabled metadata providers remain application
 defaults, not managed resources.
+
+### qui
+
+qui is the qBittorrent UI on the tailnet, and is stateless about torrents:
+qBittorrent keeps the queue, history and files. It joins only `arr-ingress` (to reach
+Traefik and Gluetun) and `egress` (to reach Authentik). It has no download mount.
+Renovate updates it in the routine group, separately from qBittorrent, whose minor
+versions still need tracker review.
+
+After the first sign-in, create a qui API key with only `Instances: write` and no
+instance limit in **Settings → API keys**, add it to `production.sops.yaml` as
+`QUI_CONVERGENCE_API_KEY`, and run the convergence above with
+`--tags download-clients`. Until that key exists, the convergence skips qui.
+
+Ansible checks the qBittorrent login over `arr-ingress`. Do not move that check to the
+Arr bridge: the host gateway bypasses native auth there, so any password succeeds.
 
 ### Mosquitto credentials and live database password rotation
 
@@ -990,7 +1006,7 @@ All services except Nextcloud remain online during capture:
   MariaDB dump directly over the local bridge (`container: nextcloud-db`) via
   host `mariadb-client` and Borgmatic's native `{credential file ...}` reader; `mongodb_databases` streams
   an online `mongodump --archive` for Omada via the pinned `mongo` image resolved
-  from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, OpenStudy, Home Assistant,
+  from the running `komodo-mongo` container (`--pull=never`); and `sqlite_databases` captures Vaultwarden, OpenFit, OpenStudy, qui, Home Assistant,
   Zigbee/ZHA, Sonarr, Radarr, Prowlarr, Seerr, Frigate, Karaoke Eternal,
   T3 Code, and Jellyfin while their live `.db*` files are excluded from raw
   directory scans.

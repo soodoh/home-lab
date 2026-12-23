@@ -1,7 +1,7 @@
 ---
-# Credential and consumer convergence for qBittorrent, BookOrbit, Prowlarr
+# Credential and consumer convergence for qBittorrent, qui, BookOrbit, Prowlarr
 # indexer sync, and Jellyfin LDAP-Auth. Run all seams together or selectively
-# via --tags (download-clients, bookorbit, prowlarr-sync, jellyfin-ldap).
+# via --tags (download-clients, qui, bookorbit, prowlarr-sync, jellyfin-ldap).
 - name: Converge application download-client credentials and media consumers
   hosts: docker-host
   gather_facts: true
@@ -51,6 +51,15 @@
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients, bookorbit]
 
+    - name: Preflight the configured qui consumer before starting a provider rotation
+      ansible.builtin.include_role:
+        name: qui
+        tasks_from: preflight
+        apply:
+          tags: [download-clients, qui]
+      when: sops_authority_data.production.QUI_CONVERGENCE_API_KEY is defined
+      tags: [download-clients, qui]
+
     - name: Verify that BookOrbit requires qBittorrent authentication before rotating native credentials
       ansible.builtin.include_role:
         name: qbittorrent
@@ -68,6 +77,14 @@
       vars:
         qbittorrent_ensure_bookorbit_category: "{{ sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined }}"
       tags: [download-clients]
+
+    - name: Sync qui's qBittorrent login from the same SOPS revision
+      ansible.builtin.include_role:
+        name: qui
+        apply:
+          tags: [download-clients, qui]
+      when: sops_authority_data.production.QUI_CONVERGENCE_API_KEY is defined
+      tags: [download-clients, qui]
 
     - name: Sync BookOrbit connections and Authentik OIDC secret from the same SOPS revision
       ansible.builtin.include_role:

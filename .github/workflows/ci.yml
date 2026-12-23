@@ -296,6 +296,9 @@ jobs:
       - name: Test the host lock command and its Komodo adapter
         run: python scripts/test-host-lock.py
 
+      - name: Test qBittorrent and qui credential convergence
+        run: python scripts/test-qbittorrent-convergence.py
+
       - name: Test BookOrbit credential reconciliation
         run: python scripts/test-bookorbit-convergence.py
 

@@ -165,6 +165,12 @@ OpenStudy uses the same delivery: `openstudy-better-auth-secret`
 (`oauthProviders.openstudy.client_secret`) reach it as mounted files. The first
 two must be different values. Rotate them together; every browser then signs in again.
 
+qui reads `qui-session-secret` (`QUI_SESSION_SECRET`) and `qui-oidc-client-secret`
+(`oauthProviders.qui.client_secret`) through its native `QUI__*_FILE` settings. The
+session secret also encrypts qui's stored qBittorrent login: after changing it, run
+the download-client convergence again. The qBittorrent login itself
+never enters Compose; Ansible submits it to qui's API.
+
 `ZWAVE_SECRET` is an **unused/no-op injection** in pinned Z-Wave JS UI 11.24.1:
 its tracked application source contains no consumer, and its image starts Node
 directly. Radio security uses `NETWORK_KEY`, `KEY_*` and `KEY_LR_*`, not this

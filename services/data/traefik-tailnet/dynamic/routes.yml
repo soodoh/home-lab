@@ -84,6 +84,15 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
+    qui:
+      # Native OIDC; qui disables its local setup and login form in this mode.
+      rule: "Host(`qui.ts.diloreto.com`)"
+      entryPoints: [tailnet]
+      service: qui
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
     radarr:
       rule: "Host(`radarr.ts.diloreto.com`)"
       entryPoints: [tailnet]
@@ -179,6 +188,10 @@ http:
       loadBalancer:
         servers:
           - url: http://t3code:3773
+    qui:
+      loadBalancer:
+        servers:
+          - url: http://qui:7476
     komodo:
       loadBalancer:
         servers:
