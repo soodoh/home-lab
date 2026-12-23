@@ -10,3 +10,9 @@ docker_maintenance_t3code_prune_randomized_delay: 10m
 docker_maintenance_t3code_container: t3code
 # Leaves containers and images that running agents have just created.
 docker_maintenance_t3code_prune_min_age: 24h
+docker_maintenance_t3code_untagged_prune_service: home-lab-t3code-docker-prune-untagged.service
+docker_maintenance_t3code_untagged_prune_timer: home-lab-t3code-docker-prune-untagged.timer
+docker_maintenance_t3code_untagged_prune_calendar: hourly
+docker_maintenance_t3code_untagged_prune_randomized_delay: 5m
+# Untagged images are what a build leaves behind; a busy day makes over 70 GB of them.
+docker_maintenance_t3code_untagged_prune_min_age: 2h
