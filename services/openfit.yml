@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   openfit:
-    image: ghcr.io/soodoh/openfit:0.10.9@sha256:415f17b01a7cae31f5445f3169b6984a6c718f93ccc6b1348fadfc27b1301250
+    image: ghcr.io/soodoh/openfit:0.10.10@sha256:b73364a4c270499cf9ee85791b88923ccd7e350a8dbe6aaa91dfa3285c933e4e
     container_name: openfit
     restart: unless-stopped
     logging: *default-logging
