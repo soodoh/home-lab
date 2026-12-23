@@ -34,6 +34,7 @@ one quality group. `custom-formats/sonarr` holds the formats TRaSH does not have
 - `dual-audio-bluray*` keep dual Bluray ahead of dual WEB.
 - `dual-audio-*-offset` cancel the LQ and AV1 penalties for files already
   imported with both languages. New releases from those groups stay rejected.
+  Add a group to the LQ offset after manually importing its dual files.
 - `non-english-dual-groups` rejects groups whose `DUAL` means Portuguese.
 
 Lower resolutions remain separate, so a 1080p release still replaces a 480p dual

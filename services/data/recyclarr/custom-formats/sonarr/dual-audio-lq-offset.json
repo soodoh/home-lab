@@ -27,7 +27,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\b(Anime[ .-]?Time|AnimeRG)\\b|\\[DB\\]|\\bTrix\\b"
+        "value": "\\b(Anime[ .-]?Time|AnimeRG)\\b|\\[(DB|SAD)\\]|\\bTrix\\b"
       }
     }
   ]
