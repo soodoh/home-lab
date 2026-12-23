@@ -914,6 +914,10 @@ container, each only if created over 24 hours ago. An image's age counts from wh
 it was added to that daemon, not its build date, so a fresh pull of an older image
 is kept. Volumes are not pruned.
 
+Builds also leave untagged images behind, over 70 GB on a busy day.
+`home-lab-t3code-docker-prune-untagged.timer` removes those hourly once they are
+2 hours old.
+
 ### Automatic Compose updates
 
 The approved standing policy groups **versioned Compose minor, patch and
