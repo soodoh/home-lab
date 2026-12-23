@@ -50,6 +50,11 @@ services:
       T3CODE_TELEMETRY_ENABLED: "false"
       GOPATH: /home/dev/.local/share/go
       GOMODCACHE: /home/dev/.cache/go-mod
+      # Several agents test at once: cap the tools that otherwise start one job per CPU.
+      PLAYWRIGHT_WORKERS: "6"
+      NEXTEST_TEST_THREADS: "6"
+      RUST_TEST_THREADS: "6"
+      CARGO_BUILD_JOBS: "6"
       DOCKER_HOST: tcp://t3code-dind-internal:2376
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /certs/client

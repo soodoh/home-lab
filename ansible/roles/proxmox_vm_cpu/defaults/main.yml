@@ -1,0 +1,5 @@
+---
+# OpenTofu's VM declaration is the one source of these values.
+proxmox_vm_cpu_vm: >-
+  {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../infrastructure/tofu/proxmox/vm.auto.tfvars.json')
+      | from_json).proxmox_vm.vm }}

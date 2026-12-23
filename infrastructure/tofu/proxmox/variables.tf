@@ -54,6 +54,7 @@ variable "proxmox_vm" {
         type          = string
       })
       desired_protection = bool
+      hook_script        = string
       machine            = string
       memory_mb          = number
       name               = string

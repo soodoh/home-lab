@@ -1,0 +1,31 @@
+---
+# Proxmox runs one VM, so kernel samepage merging has nothing to share and only costs CPU and memory.
+- name: Require explicit approval before turning off Proxmox memory deduplication
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_ksm_apply_confirmed | default(false) | bool
+    quiet: true
+
+- name: Stop and disable the KSM tuning daemon
+  ansible.builtin.systemd_service:
+    name: ksmtuned.service
+    state: stopped
+    enabled: false
+  become: true
+
+- name: Read the active KSM state
+  ansible.builtin.slurp:
+    src: /sys/kernel/mm/ksm/run
+  become: true
+  register: proxmox_ksm_run
+
+# Stopping the daemon leaves the kernel scanning. 2 stops it and frees its metadata; a boot resets it to 0.
+- name: Stop KSM scanning and unmerge its pages
+  ansible.builtin.command:
+    argv: [/usr/bin/tee, /sys/kernel/mm/ksm/run]
+    stdin: "2"
+  become: true
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - proxmox_ksm_run.content | b64decode | trim == '1'
