@@ -113,18 +113,6 @@
       "timeout": 30,
       "user": null
     },
-    "1997e1fe-2984-44b9-9bfe-db909b7f3460": {
-      "application_slug": "qbittorrent",
-      "enabled": true,
-      "failure_result": false,
-      "group": "f35bcdf3-597b-4c26-bca5-dc0fe6268e5a",
-      "negate": false,
-      "order": 0,
-      "pk": "1997e1fe-2984-44b9-9bfe-db909b7f3460",
-      "policy": null,
-      "timeout": 30,
-      "user": null
-    },
     "22bba89f-b249-414e-930a-a134dc186e32": {
       "application_slug": "frigate",
       "enabled": true,
@@ -491,18 +479,6 @@
       "provider_id": "prowlarr",
       "provider_type": "proxy",
       "slug": "prowlarr"
-    },
-    "qbittorrent": {
-      "group": "Arr",
-      "meta_description": "",
-      "meta_hide": false,
-      "meta_icon": "application-icons/qBittorrent_icon.svg",
-      "meta_launch_url": "https://qb.ts.diloreto.com",
-      "name": "qBittorrent",
-      "policy_engine_mode": "any",
-      "provider_id": "qbittorrent",
-      "provider_type": "proxy",
-      "slug": "qbittorrent"
     },
     "radarr": {
       "group": "Arr",
@@ -1250,7 +1226,6 @@
         "sonarr",
         "seerr",
         "radarr",
-        "qbittorrent",
         "zwave",
         "prowlarr",
         "ddns-updater",
@@ -1307,14 +1282,6 @@
       "internal_host_ssl_validation": true,
       "mode": "proxy",
       "name": "Prowlarr"
-    },
-    "qbittorrent": {
-      "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
-      "external_host": "https://qb.ts.diloreto.com",
-      "internal_host": "http://gluetun:8081",
-      "internal_host_ssl_validation": false,
-      "mode": "proxy",
-      "name": "qBittorrent"
     },
     "seerr": {
       "authentication_flow": "3a2e921e-3640-4091-8410-9a7231aa708f",
