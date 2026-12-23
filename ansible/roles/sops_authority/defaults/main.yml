@@ -41,7 +41,7 @@ sops_authority_key_rules:
     - {key: OPENSTUDY_BETTER_AUTH_SECRET, pattern: '^[!-~]{32,}\Z'}
     - {key: OPENSTUDY_APP_SIGNING_KEY, pattern: '^[!-~]{32,}\Z'}
     - {key: QUI_SESSION_SECRET, pattern: '^[!-~]{32,}\Z'}
-    - {key: QUI_CONVERGENCE_API_KEY, pattern: '^[0-9a-f]{64}\Z'}
+    - {key: QUI_ADMIN_PASSWORD, pattern: '^[!-~]{32,}\Z'}
     - {key: T3CODE_CONTEXT7_API_KEY, pattern: "{{ sops_authority_single_line }}"}
     - {key: T3CODE_YNAB_API_TOKEN, pattern: "{{ sops_authority_single_line }}"}
     - {key: T3CODE_BW_CLIENTID, pattern: "{{ sops_authority_single_line }}"}

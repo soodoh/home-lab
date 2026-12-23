@@ -85,10 +85,20 @@ http:
         domains:
           - main: "*.ts.diloreto.com"
     qui:
-      # Native OIDC; qui disables its local setup and login form in this mode.
+      # Native OIDC; qui disables its local setup in this mode.
       rule: "Host(`qui.ts.diloreto.com`)"
       entryPoints: [tailnet]
       service: qui
+      tls:
+        certResolver: tailnet
+        domains:
+          - main: "*.ts.diloreto.com"
+    qui-deny-local-auth:
+      # qui only hides its password form; Ansible uses this login from the host.
+      rule: "Host(`qui.ts.diloreto.com`) && PathPrefix(`/api/auth/login`)"
+      priority: 1000
+      entryPoints: [tailnet]
+      service: noop@internal
       tls:
         certResolver: tailnet
         domains:

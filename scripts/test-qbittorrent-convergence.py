@@ -3,6 +3,7 @@
 
 import http.server
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,7 +13,6 @@ from pathlib import Path
 from sops_test_helpers import encrypt_sops, make_age_key, run_local_playbook
 
 ROOT = Path(__file__).resolve().parents[1]
-QUI_KEY = 'ab' * 32
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -22,11 +22,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def body(self):
         return self.rfile.read(int(self.headers.get('Content-Length') or 0)).decode()
 
-    def reply(self, status, payload=None):
+    def reply(self, status, payload=None, headers=None):
         content = b'' if payload is None else json.dumps(payload).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(content)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(content)
 
@@ -46,6 +48,7 @@ class Qbittorrent(Handler):
         if path == 'api/v2/app/setPreferences' and bridge == 'bypassed':
             preferences = json.loads(form['json'])
             state['writes'] += 1
+            state['banned'] = state['ban_after_write']
             if state['persist']:
                 state['login'] = (preferences['web_ui_username'], preferences['web_ui_password'])
             return self.reply(204)
@@ -55,20 +58,31 @@ class Qbittorrent(Handler):
 class Qui(Handler):
     def handle_request(self):
         state = self.server.state
-        if self.headers.get('X-API-Key') != QUI_KEY:
-            return self.reply(401)
         body = json.loads(self.body() or '{}')
-        suffix = self.path.removeprefix('/api/instances').strip('/').split('/')
-        instances = state['instances']
-        if self.command == 'GET' and suffix == ['']:
-            return self.reply(200, [{'id': i, 'name': row['name']} for i, row in instances.items()])
-        if state['read_only']:
+        path = self.path.removeprefix('/api/')
+        if self.headers.get('Host') != 'qui.ts.diloreto.com':
+            return self.reply(400)
+        if path == 'auth/login':
+            password = json.loads(state['account'].read_text())
+            if password is None:
+                return self.reply(428)
+            if (body['username'], body['password']) != ('ansible', password):
+                return self.reply(401)
+            return self.reply(200, {}, {'Set-Cookie': 'qui_user_session=fixture; Path=/; HttpOnly; Secure'})
+        if self.headers.get('Cookie') != 'qui_user_session=fixture':
             return self.reply(403)
+        if self.command != 'GET' and not self.headers.get('X-Requested-With'):
+            return self.reply(403)
+        if path == 'auth/logout':
+            state['logouts'] += 1
+            return self.reply(200, {})
+        suffix = path.removeprefix('instances').strip('/').split('/')
+        instances = state['instances']
+        if self.command == 'GET':
+            return self.reply(200, [{'id': i, 'name': row['name']} for i, row in instances.items()])
         if suffix[1:] == ['test']:
             row = instances[int(suffix[0])]
             return self.reply(200, {'connected': (row['username'], row['password']) == state['login']})
-        if not body.get('name') or not body.get('host'):
-            return self.reply(400)
         state['writes'].append((self.command, suffix[0]))
         if self.command == 'POST':
             new = max(instances, default=0) + 1
@@ -87,6 +101,7 @@ class Convergence(unittest.TestCase):
         self.work = Path(workspace.name)
         self.age_key, self.recipient, self.sops = make_age_key(self.work)
         self.password = 'desired-password-' + 'p' * 32
+        self.qui_password = 'qui-password-' + 'q' * 32
 
     def serve(self, handler, state):
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
@@ -112,7 +127,7 @@ class Convergence(unittest.TestCase):
         tasks_from: {tasks_from}
 ''')
         production = encrypt_sops(self.work, self.sops, self.recipient, 'production', {
-            'QUI_CONVERGENCE_API_KEY': QUI_KEY,
+            'QUI_ADMIN_PASSWORD': self.qui_password,
         }, 'yaml')
         clients = encrypt_sops(self.work, self.sops, self.recipient, 'download-clients', {
             'qbittorrent_username': 'admin', 'qbittorrent_password': self.password,
@@ -124,16 +139,18 @@ class Convergence(unittest.TestCase):
             'sops_authority_age_keyfile': str(self.age_key),
             'sops_authority_sops_binary': self.sops,
             'mutation_admission_admitted': True,
+            'ansible_become': False,
             **variables,
         }))
         result = run_local_playbook(ROOT, self.work, play, extra_args=['-e', f'@{inputs}', *args])
         output = result.stdout + result.stderr
-        for secret in (QUI_KEY, self.password):
+        for secret in (self.qui_password, self.password):
             self.assertNotIn(secret, output)
         self.assertEqual(result.returncode == 0, succeeds, output)
 
     def qbittorrent(self, **overrides):
-        state = {'login': ('admin', 'stale'), 'banned': False, 'persist': True, 'writes': 0, **overrides}
+        state = {'login': ('admin', 'stale'), 'banned': False, 'persist': True, 'writes': 0,
+                 'ban_after_write': False, **overrides}
         url = self.serve(Qbittorrent, state)
         return state, {
             'qbittorrent_maintenance_url': f'{url}/bypassed',
@@ -153,29 +170,61 @@ class Convergence(unittest.TestCase):
         state, urls = self.qbittorrent(banned=True)
         self.converge('qbittorrent', 'credentials', urls, succeeds=False)
         self.assertEqual(state['writes'], 0)
-        _, urls = self.qbittorrent(persist=False)
-        self.converge('qbittorrent', 'credentials', urls, succeeds=False)
+        for failure in ({'persist': False}, {'ban_after_write': True}):
+            with self.subTest(failure=failure):
+                _, urls = self.qbittorrent(**failure)
+                self.converge('qbittorrent', 'credentials', urls, succeeds=False)
 
-    def test_qui_instance_is_created_then_rotated_in_place(self):
-        state = {'login': ('admin', self.password), 'read_only': False, 'writes': [],
-                 'instances': {4: {'name': 'Unrelated'}}}
-        url = {'qui_api_url': self.serve(Qui, state) + '/api'}
-        self.converge('qui', 'main', url, '--check')
-        self.assertEqual(state['writes'], [])
-        self.converge('qui', 'main', url)
+    def qui(self, **overrides):
+        """Serve qui plus a fake docker CLI for `inspect` and native account commands."""
+        account = self.work / 'qui-account.json'
+        account.write_text('null')
+        calls = self.work / 'docker-calls'
+        calls.write_text('')
+        state = {'login': ('admin', self.password), 'account': account, 'writes': [], 'logouts': 0,
+                 'instances': {4: {'name': 'Unrelated'}}, **overrides}
+        docker = self.work / 'docker'
+        docker.write_text(f'''#!{sys.executable}
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+account = Path({str(account)!r})
+if args[0] == "inspect":
+    print("127.0.0.1")
+    sys.exit()
+assert args[:4] == ["exec", "--interactive", "qui", "qui"] and args[5:] == ["--username", "ansible"], args
+exists = json.loads(account.read_text()) is not None
+assert exists == (args[4] == "change-password"), args
+with open({str(calls)!r}, "a") as log:
+    log.write(args[4] + "\\n")
+account.write_text(json.dumps(sys.stdin.read()))
+''')
+        docker.chmod(0o700)
+        port = int(self.serve(Qui, state).rsplit(':', 1)[1])
+        return state, calls, {'qui_docker_bin': str(docker), 'qui_port': port}
+
+    def test_qui_account_and_instance_are_created_then_rotated_in_place(self):
+        state, calls, variables = self.qui()
+        self.converge('qui', 'main', variables, '--check')
+        self.assertEqual((state['writes'], calls.read_text()), ([], ''))
+        self.converge('qui', 'main', variables)
+        self.converge('qui', 'main', variables)
+        self.assertEqual(calls.read_text().split(), ['create-user'])
         self.password = 'rotated-password-' + 'r' * 32
+        self.qui_password = 'rotated-qui-password-' + 's' * 32
         state['login'] = ('admin', self.password)
-        self.converge('qui', 'main', url)
-        self.assertEqual(state['writes'], [('POST', ''), ('PUT', '5')])
+        self.converge('qui', 'main', variables)
+        self.assertEqual(calls.read_text().split(), ['create-user', 'change-password'])
+        self.assertEqual(json.loads(state['account'].read_text()), self.qui_password)
+        self.assertEqual(state['writes'], [('POST', ''), ('PUT', '5'), ('PUT', '5')])
         self.assertEqual(state['instances'][5]['password'], self.password)
         self.assertEqual(state['instances'][4], {'name': 'Unrelated'})
+        self.assertEqual(state['logouts'], 3)
 
-    def test_qui_refuses_a_read_only_key_and_a_failed_login(self):
-        state = {'login': ('admin', 'different'), 'read_only': True, 'writes': [], 'instances': {}}
-        url = {'qui_api_url': self.serve(Qui, state) + '/api'}
-        self.converge('qui', 'preflight', url, succeeds=False)
-        state['read_only'] = False
-        self.converge('qui', 'main', url, succeeds=False)
+    def test_qui_failed_qbittorrent_login_fails_and_ends_the_session(self):
+        state, _, variables = self.qui(login=('admin', 'different'))
+        self.converge('qui', 'main', variables, succeeds=False)
+        self.assertEqual(state['logouts'], 1)
 
 
 if __name__ == '__main__':

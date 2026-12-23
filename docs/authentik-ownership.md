@@ -94,7 +94,8 @@ confidential authorization-code client and supplied RSA signer (`qui-oidc.pem`),
 with the exact callback `https://qui.ts.diloreto.com/api/auth/oidc/callback`. Its
 only access binding is `App Operators`. qui gives every admitted identity full
 control of qBittorrent, so this binding is the authorization boundary. Its local
-setup and login form are off.
+setup is off, and Traefik's `qui-deny-local-auth` rule blocks its password login,
+which only Ansible uses.
 
 The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
 checks Nextcloud's discovery URL and OpenFit's, OpenStudy's and qui's issuers against each Authentik

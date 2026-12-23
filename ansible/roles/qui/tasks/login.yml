@@ -1,0 +1,20 @@
+---
+# qui answers 200 for a login, 401 for bad credentials and 428 with no account.
+- name: Log in to qui with the desired SOPS password
+  ansible.builtin.uri:
+    url: "{{ qui_api_url }}/auth/login"
+    method: POST
+    headers:
+      Host: "{{ qui_public_host }}"
+    body_format: json
+    body:
+      username: "{{ qui_username }}"
+      password: "{{ sops_authority_data.production.QUI_ADMIN_PASSWORD }}"
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+  register: qui_login
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true

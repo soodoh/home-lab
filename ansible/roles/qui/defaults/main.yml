@@ -1,4 +1,10 @@
 ---
-qui_api_url: https://qui.ts.diloreto.com/api
+qui_docker_bin: /usr/bin/docker
+qui_container_name: qui
+qui_network_name: docker-compose_arr-ingress
+qui_port: 7476
+# qui refuses other Host values (QUI__ALLOWED_HOSTS).
+qui_public_host: qui.ts.diloreto.com
+qui_username: ansible
 qui_instance_name: Home Lab qBittorrent
 qui_instance_host: http://gluetun:8081
