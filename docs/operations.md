@@ -509,8 +509,8 @@ authorization boundary for the upstream client APIs.
 A data-class Compose deployment ensures the category directory on the observed
 NFS mount and converges qBittorrent's native WebUI policy **before** acquisition
 is enabled. Only IPv4 loopback (Gluetun namespace hooks) and the Arr bridge's
-host gateway (Ansible maintenance) bypass native auth. The Authentik-protected
-qBittorrent UI now also needs its native login. Existing queue entries are not
+host gateway (Ansible maintenance) bypass native auth. qBittorrent's own UI has no
+ingress route; people use [qui](#qui). Existing queue entries are not
 changed. qBittorrent is configured to use category paths for new manual-mode
 adds that do not specify a save path; check downstream Arr behavior
 for new downloads, since this is a client-wide preference, not an automatic
@@ -608,7 +608,7 @@ defaults, not managed resources.
 
 ### qui
 
-qui is the qBittorrent UI on the tailnet, and is stateless about torrents:
+qui is the only exposed qBittorrent UI, and is stateless about torrents:
 qBittorrent keeps the queue, history and files. It joins only `arr-ingress` (to reach
 Traefik and Gluetun) and `egress` (to reach Authentik). It has no download mount.
 Renovate updates it in the routine group, separately from qBittorrent, whose minor

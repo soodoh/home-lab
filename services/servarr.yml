@@ -537,7 +537,6 @@ services:
       WEBUI_PORT: 8081
     volumes:
       - /srv/home-lab-state/qbittorrent-data:/config
-      - ${VUETORRENT_PATH}:/vuetorrent:ro
       - ${MEDIA_PATH}/downloads:/data/downloads
 
   qui:

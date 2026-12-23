@@ -76,14 +76,6 @@ http:
         certResolver: tailnet
         domains:
           - main: "*.ts.diloreto.com"
-    qb:
-      rule: "Host(`qb.ts.diloreto.com`)"
-      entryPoints: [tailnet]
-      service: authentik
-      tls:
-        certResolver: tailnet
-        domains:
-          - main: "*.ts.diloreto.com"
     qui:
       # Native OIDC; qui disables its local setup in this mode.
       rule: "Host(`qui.ts.diloreto.com`)"

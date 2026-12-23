@@ -333,18 +333,17 @@ run "authentication_and_onboarding_preserve_behavior" {
     condition = (
       alltrue([
         for slug, cfg in {
-          "mousehole"   = { provider_key = "mousehole", external_host = "https://mousehole.ts.diloreto.com", internal_host = "http://gluetun:5010" }
-          "prowlarr"    = { provider_key = "prowlarr", external_host = "https://prowlarr.ts.diloreto.com", internal_host = "http://gluetun:9696" }
-          "qbittorrent" = { provider_key = "qbittorrent", external_host = "https://qb.ts.diloreto.com", internal_host = "http://gluetun:8081" }
-          "radarr"      = { provider_key = "radarr", external_host = "https://radarr.ts.diloreto.com", internal_host = "http://gluetun:7878" }
-          "sonarr"      = { provider_key = "sonarr", external_host = "https://sonarr.ts.diloreto.com", internal_host = "http://gluetun:8989" }
+          "mousehole" = { provider_key = "mousehole", external_host = "https://mousehole.ts.diloreto.com", internal_host = "http://gluetun:5010" }
+          "prowlarr"  = { provider_key = "prowlarr", external_host = "https://prowlarr.ts.diloreto.com", internal_host = "http://gluetun:9696" }
+          "radarr"    = { provider_key = "radarr", external_host = "https://radarr.ts.diloreto.com", internal_host = "http://gluetun:7878" }
+          "sonarr"    = { provider_key = "sonarr", external_host = "https://sonarr.ts.diloreto.com", internal_host = "http://gluetun:8989" }
         } : authentik_provider_proxy.providers[cfg.provider_key].mode == "proxy" &&
         authentik_provider_proxy.providers[cfg.provider_key].external_host == cfg.external_host &&
         authentik_provider_proxy.providers[cfg.provider_key].internal_host == cfg.internal_host
       ]) &&
       authentik_provider_proxy.providers["seerr"].internal_host == "http://seerr:5055"
     )
-    error_message = "Arr, downloader, and Mousehole UIs must stay on tailnet Gluetun proxies while Seerr stays outside Gluetun."
+    error_message = "Arr and Mousehole UIs must stay on tailnet Gluetun proxies while Seerr stays outside Gluetun."
   }
 
   # Authentication, passkey, onboarding, password-policy, and system-default invariants
