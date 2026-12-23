@@ -71,7 +71,7 @@ services:
       # Anthropic limits usage and banked-reset reads together, per account.
       CACHE_TTL_SECONDS: "300"
       GRANTS_INTERVAL_SECONDS: "3600"
-      RESET_SPEND_ENABLED: "false"
+      RESET_SPEND_ENABLED: "true"
       STATE_FILE: /state/state.json
     command: ["python3", "/app/server.py"]
     secrets:
