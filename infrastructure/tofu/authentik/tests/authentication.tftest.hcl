@@ -279,6 +279,31 @@ run "authentication_and_onboarding_preserve_behavior" {
     error_message = "OpenStudy must use confidential authorization_code OIDC with its exact callback."
   }
 
+  # Targeted exception: qui OIDC strict callback and App Operators-only binding
+  assert {
+    condition = (
+      authentik_provider_oauth2.providers["qui"].client_type == "confidential" &&
+      authentik_provider_oauth2.providers["qui"].sub_mode == "user_uuid" &&
+      authentik_provider_oauth2.providers["qui"].include_claims_in_id_token &&
+      toset(authentik_provider_oauth2.providers["qui"].grant_types) == toset(["authorization_code"]) &&
+      toset([for r in authentik_provider_oauth2.providers["qui"].allowed_redirect_uris : "${r.redirect_uri_type}:${r.url}"]) == toset([
+        "authorization:https://qui.ts.diloreto.com/api/auth/oidc/callback",
+      ]) &&
+      !authentik_application.applications["qui"].meta_hide &&
+      authentik_application.applications["qui"].meta_launch_url == "https://qui.ts.diloreto.com" &&
+      length([for b in values(local.application_policy_bindings) : b if b.application_slug == "qui"]) == 1 &&
+      alltrue([
+        for key, binding in authentik_policy_binding.application_access : (
+          binding.group == authentik_group.managed["app-operators"].id &&
+          binding.user == null &&
+          !binding.negate
+        )
+        if local.application_policy_bindings[key].application_slug == "qui"
+      ])
+    )
+    error_message = "qui must use confidential authorization_code OIDC with its exact callback and App Operators-only access."
+  }
+
   # Targeted exception: Vaultwarden token validity outlasts Bitwarden's 5-minute refresh window
   assert {
     condition = (

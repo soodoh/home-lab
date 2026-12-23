@@ -30,7 +30,7 @@ personal authenticators. These are flat groups with no parents or superuser stat
 | Uchiyomi Users | uchiyomi | Uchiyomi |
 | Camera Viewers | personal | Frigate |
 | Vaultwarden Users | personal | Vaultwarden |
-| App Operators | operators | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, Radarr, Sonarr, Vaultwarden, Z-Wave |
+| App Operators | operators | DDNS Updater, Frigate, Home Assistant, Karaoke Eternal, Komodo, Mindwtr, Mousehole, Openfit, Prowlarr, qBittorrent, qui, Radarr, Sonarr, Vaultwarden, Z-Wave |
 
 BookOrbit has its own confidential authorization-code client and supplied RSA
 signer. Its only access binding is `Books Users`; it does not inherit the
@@ -89,8 +89,15 @@ binding, not the app. It runs in `oidc` mode, which turns its local sign-in off.
 `OPENSTUDY_OIDC_ISSUER` keeps Authentik's trailing slash because OpenStudy
 compares it exactly. Do not change the issuer, client ID or origin once Users exist.
 
+qui (`https://qui.ts.diloreto.com`), the tailnet-only qBittorrent UI, has its own
+confidential authorization-code client and supplied RSA signer (`qui-oidc.pem`),
+with the exact callback `https://qui.ts.diloreto.com/api/auth/oidc/callback`. Its
+only access binding is `App Operators`. qui gives every admitted identity full
+control of qBittorrent, so this binding is the authorization boundary. Its local
+setup and login form are off.
+
 The [controller source check](../scripts/controller/test-authentik-tofu-foundation.py)
-checks Nextcloud's discovery URL and OpenFit's and OpenStudy's issuers against each Authentik
+checks Nextcloud's discovery URL and OpenFit's, OpenStudy's and qui's issuers against each Authentik
 application's `slug` and its linked per-provider OAuth client in the same
 checkout. It also checks Nextcloud's and OpenFit's configured client IDs, both
 apps' strict redirects, and that Compose does not inject OpenFit's client secret
@@ -154,7 +161,7 @@ outside this root; a change to their recipient policy requires separate approval
 ## Signing material
 
 Dedicated OIDC signing certificates (`bookorbit-oidc.pem`,
-`komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`, `openstudy-oidc.pem`,
+`komodo-oidc.pem`, `nextcloud-oidc.pem`, `openfit-oidc.pem`, `openstudy-oidc.pem`, `qui-oidc.pem`,
 `uchiyomi-oidc.pem`, `uchiyomi-x-oidc.pem`, and `vaultwarden-oidc.pem`) are
 public certificate material
 whose private keys are authoritative in the separately encrypted

@@ -209,6 +209,18 @@
       "timeout": 30,
       "user": null
     },
+    "1f4ae51b-723f-4c2c-8d51-ddd82fa24fa6": {
+      "application_slug": "qui",
+      "enabled": true,
+      "failure_result": false,
+      "group": "f35bcdf3-597b-4c26-bca5-dc0fe6268e5a",
+      "negate": false,
+      "order": 0,
+      "pk": null,
+      "policy": null,
+      "timeout": 30,
+      "user": null
+    },
     "55c6d390-dc40-49cf-b2a2-3a869a23b298": {
       "application_slug": "ddns-updater",
       "enabled": true,
@@ -443,6 +455,18 @@
       "provider_id": "openfit",
       "provider_type": "oauth2",
       "slug": "openfit"
+    },
+    "qui": {
+      "group": "Arr",
+      "meta_description": "",
+      "meta_hide": false,
+      "meta_icon": "",
+      "meta_launch_url": "https://qui.ts.diloreto.com",
+      "name": "qui",
+      "policy_engine_mode": "any",
+      "provider_id": "qui",
+      "provider_type": "oauth2",
+      "slug": "qui"
     },
     "openstudy": {
       "group": "Other",
@@ -898,6 +922,44 @@
       ],
       "signing_key": null,
       "signing_certificate_ref": "openfit-oidc",
+      "encryption_key": null,
+      "grant_types": [
+        "authorization_code"
+      ],
+      "logout_method": "frontchannel",
+      "logout_uri": "",
+      "jwt_federation_sources": [],
+      "jwt_federation_providers": []
+    },
+    "qui": {
+      "pk": null,
+      "name": "qui OIDC",
+      "authentication_flow": null,
+      "authorization_flow": "0277d983-7cb2-470c-98fd-45e3fa80f5cb",
+      "invalidation_flow": "fc7a2b42-79d4-4cb7-98f7-6d82dd34f227",
+      "client_id": "qui",
+      "client_type": "confidential",
+      "allowed_redirect_uris": [
+        {
+          "matching_mode": "strict",
+          "redirect_uri_type": "authorization",
+          "url": "https://qui.ts.diloreto.com/api/auth/oidc/callback"
+        }
+      ],
+      "access_code_validity": "minutes=1",
+      "access_token_validity": "minutes=5",
+      "refresh_token_validity": "days=30",
+      "refresh_token_threshold": "seconds=0",
+      "include_claims_in_id_token": true,
+      "issuer_mode": "per_provider",
+      "sub_mode": "user_uuid",
+      "property_mappings": [
+        "36d7d782-9fa4-453a-8a65-d379d2f3ff73",
+        "e72b12d8-ef3e-4b73-b172-0df830d666d7",
+        "f371dd37-1069-4154-823e-01efd372eb06"
+      ],
+      "signing_key": null,
+      "signing_certificate_ref": "qui-oidc",
       "encryption_key": null,
       "grant_types": [
         "authorization_code"
@@ -1644,6 +1706,11 @@
     "openfit-oidc": {
       "certificate_file": "openfit-oidc.pem",
       "name": "OpenFit OIDC",
+      "pk": null
+    },
+    "qui-oidc": {
+      "certificate_file": "qui-oidc.pem",
+      "name": "qui OIDC",
       "pk": null
     },
     "openstudy-oidc": {

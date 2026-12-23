@@ -1,0 +1,20 @@
+---
+# qBittorrent 5.2+ answers 204 for a login and 401 for bad credentials.
+- name: Log in to qBittorrent with the desired SOPS credentials
+  ansible.builtin.uri:
+    url: "{{ qbittorrent_login_url }}/api/v2/auth/login"
+    method: POST
+    headers:
+      Referer: "{{ qbittorrent_login_url }}/"
+    body_format: form-urlencoded
+    body:
+      username: "{{ sops_authority_data.download_clients.qbittorrent_username }}"
+      password: "{{ sops_authority_data.download_clients.qbittorrent_password }}"
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+  register: qbittorrent_login
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true

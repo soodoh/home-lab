@@ -540,7 +540,54 @@ services:
       - ${VUETORRENT_PATH}:/vuetorrent:ro
       - ${MEDIA_PATH}/downloads:/data/downloads
 
+  qui:
+    image: ghcr.io/autobrr/qui:v1.39.0@sha256:3ad3ceb59fafe6789d7081eb88790c8a9a33d49b7dc868103639bf5c9edf7064
+    container_name: qui
+    restart: unless-stopped
+    user: 1000:1000
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      TZ: $TZ
+      QUI__ALLOWED_HOSTS: qui.ts.diloreto.com
+      # Encrypts the stored qBittorrent login; changing it requires reconverging qui.
+      QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
+      QUI__OIDC_ENABLED: "true"
+      QUI__OIDC_ISSUER: https://auth.diloreto.com/application/o/qui/
+      QUI__OIDC_CLIENT_ID: qui
+      QUI__OIDC_CLIENT_SECRET_FILE: /run/secrets/qui_oidc_client_secret
+      QUI__OIDC_REDIRECT_URL: https://qui.ts.diloreto.com/api/auth/oidc/callback
+      QUI__OIDC_DISABLE_BUILT_IN_LOGIN: "true"
+      QUI__CHECK_FOR_UPDATES: "false"
+      QUI__DISABLE_SELF_UPDATE: "true"
+      # Icon downloads would contact private trackers outside the VPN.
+      QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
+    secrets:
+      - qui_session_secret
+      - qui_oidc_client_secret
+    volumes:
+      - type: bind
+        source: /srv/home-lab-state/qui-data
+        target: /config
+        bind:
+          create_host_path: false
+    networks:
+      - egress
+      - arr-ingress
+
 secrets:
+  qui_session_secret:
+    file: /etc/docker-compose/credentials/qui-session-secret
+  qui_oidc_client_secret:
+    file: /etc/docker-compose/credentials/qui-oidc-client-secret
   wireguard_private_key:
     file: /etc/docker-compose/credentials/wireguard-private-key
   wireguard_addresses:

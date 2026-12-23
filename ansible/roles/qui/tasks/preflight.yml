@@ -1,0 +1,26 @@
+---
+# Check qui's scoped key before rotating the credentials qui consumes.
+- name: Load the qui key and download-client credential authorities
+  ansible.builtin.include_role:
+    name: sops_authority
+    tasks_from: load
+  vars:
+    sops_authority_names: [production, download_clients]
+
+- name: Require a write-capable key with a side-effect-free validation failure
+  ansible.builtin.uri:
+    url: "{{ qui_api_url }}/instances"
+    method: POST
+    headers:
+      X-API-Key: "{{ sops_authority_data.production.QUI_CONVERGENCE_API_KEY }}"
+    body_format: json
+    body: {}
+    status_code: 400
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+  no_log: true

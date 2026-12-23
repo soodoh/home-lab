@@ -24,6 +24,7 @@ source_directories:
   - /srv/home-lab-state/sonarr-data
   - /srv/home-lab-state/radarr-data
   - /srv/home-lab-state/qbittorrent-data
+  - /srv/home-lab-state/qui-data
   - /srv/home-lab-state/gluetun-data
   - /srv/home-lab-state/mousehole-data
   - /srv/home-lab-state/recyclarr-data/settings.yml
@@ -92,6 +93,7 @@ exclude_patterns:
   - /srv/home-lab-state/vaultwarden-data/db.sqlite3*
   - /srv/home-lab-state/openfit-data/openfit.db*
   - /srv/home-lab-state/openstudy-data/openstudy.db*
+  - /srv/home-lab-state/qui-data/qui.db*
   - /srv/home-lab-state/hass-data/home-assistant_v2.db*
   - /srv/home-lab-state/hass-data/zigbee.db*
   - /srv/home-lab-state/sonarr-data/sonarr.db*
@@ -209,6 +211,8 @@ sqlite_databases:
     path: /srv/home-lab-state/openfit-data/openfit.db
   - name: openstudy
     path: /srv/home-lab-state/openstudy-data/openstudy.db
+  - name: qui
+    path: /srv/home-lab-state/qui-data/qui.db
   - name: homeassistant_recorder
     path: /srv/home-lab-state/hass-data/home-assistant_v2.db
   - name: homeassistant_zigbee
