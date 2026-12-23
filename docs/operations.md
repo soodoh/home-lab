@@ -815,6 +815,17 @@ morning schedule, reuse the last Ansible-rendered catalog. After deployment,
 check `/v1/models` with the gateway key and verify a prefixed model routes as
 intended. Prefer exact IDs in Pi and Claude Code to distinguish upstreams.
 
+### Automatic Claude limit resets
+
+`cli-proxy-usage-status` reads each Claude account's banked limit resets. With
+`RESET_SPEND_ENABLED: "true"` in `services/cli-proxy-api.yml` it also spends one that
+refills the week and expires within 7 days: once the week is used up, or from 6 hours
+before the reset expires. `docker logs cli-proxy-usage-status` shows each attempt.
+
+`/srv/home-lab-state/cli-proxy-usage-status/state.json` holds the request that is being
+settled. Do not delete it while a spend is `pending`: a new request could spend a second
+reset.
+
 ### CLIProxyAPI client keys
 
 CLIProxyAPI does not issue keys: it accepts any value listed under
