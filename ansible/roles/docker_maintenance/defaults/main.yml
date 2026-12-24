@@ -16,3 +16,6 @@ docker_maintenance_t3code_untagged_prune_calendar: hourly
 docker_maintenance_t3code_untagged_prune_randomized_delay: 5m
 # Untagged images are what a build leaves behind; a busy day makes over 70 GB of them.
 docker_maintenance_t3code_untagged_prune_min_age: 2h
+docker_maintenance_rejoin_helper: /usr/local/libexec/home-lab/rejoin-netns
+docker_maintenance_rejoin_service: home-lab-rejoin-netns.service
+docker_maintenance_rejoin_timer: home-lab-rejoin-netns.timer

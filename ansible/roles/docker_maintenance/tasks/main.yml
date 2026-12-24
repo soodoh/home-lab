@@ -148,6 +148,60 @@
   register: docker_maintenance_t3code_untagged_prune_timer_file
   notify: Reload systemd daemon for Docker maintenance
 
+# Compose restarts namespace joiners only during its own operations, and Docker never
+# moves a running one or retries a failed join. See files/rejoin-netns.sh.
+- name: Install the network namespace rejoin helper
+  ansible.builtin.copy:
+    src: rejoin-netns.sh
+    dest: "{{ docker_maintenance_rejoin_helper }}"
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install native network namespace rejoin service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ docker_maintenance_rejoin_service }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Restart containers outside their shared network namespace
+      After=docker.service
+
+      [Service]
+      Type=oneshot
+      ExecCondition={{ docker_maintenance_rejoin_helper }} --check
+      ExecStart={{ host_primitives_lock_command }} --skip -- {{ docker_maintenance_rejoin_helper }}
+      TimeoutStartSec=15min
+      UMask=0077
+      NoNewPrivileges=true
+      PrivateTmp=true
+  become: true
+  notify: Reload systemd daemon for Docker maintenance
+
+- name: Install native network namespace rejoin timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ docker_maintenance_rejoin_timer }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Check every minute for containers outside their shared network namespace
+
+      [Timer]
+      OnCalendar=minutely
+      AccuracySec=1s
+      Unit={{ docker_maintenance_rejoin_service }}
+
+      [Install]
+      WantedBy=timers.target
+  become: true
+  register: docker_maintenance_rejoin_timer_file
+  notify: Reload systemd daemon for Docker maintenance
+
 - name: Flush systemd daemon reload before enabling Docker maintenance timer
   ansible.builtin.meta: flush_handlers
 
@@ -177,3 +231,12 @@
   become: true
   # Check mode does not write the unit, so a first install has no timer to enable.
   when: not (ansible_check_mode and docker_maintenance_t3code_untagged_prune_timer_file is changed)
+
+- name: Enable and start the native network namespace rejoin timer
+  ansible.builtin.systemd_service:
+    name: "{{ docker_maintenance_rejoin_timer }}"
+    enabled: true
+    state: started
+  become: true
+  # Check mode does not write the unit, so a first install has no timer to enable.
+  when: not (ansible_check_mode and docker_maintenance_rejoin_timer_file is changed)

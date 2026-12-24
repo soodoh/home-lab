@@ -45,6 +45,8 @@ services:
     container_name: gluetun
     hostname: gluetun
     restart: always
+    # At boot Docker starts the joined containers with Gluetun, before its firewall is up.
+    entrypoint: [/bin/sh, -c, "iptables -P OUTPUT DROP; ip6tables -P OUTPUT DROP; exec /gluetun-entrypoint"]
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -134,6 +136,8 @@ services:
     container_name: gluetun-comics
     hostname: gluetun-comics
     restart: always
+    # At boot Docker starts the joined containers with Gluetun, before its firewall is up.
+    entrypoint: [/bin/sh, -c, "iptables -P OUTPUT DROP; ip6tables -P OUTPUT DROP; exec /gluetun-entrypoint"]
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
