@@ -1,0 +1,61 @@
+---
+# On any other interface Gluetun's firewall drops tracker announces, and waiting
+# for them to time out delays the announces that go through the VPN.
+- name: Bind qBittorrent to the VPN interface
+  module_defaults:
+    ansible.builtin.uri:
+      follow_redirects: none
+      use_netrc: false
+      use_proxy: false
+      return_content: true
+  no_log: true
+  block:
+    - name: List the interfaces qBittorrent can use
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_maintenance_url }}/api/v2/app/networkInterfaceList"
+      register: qbittorrent_interfaces
+      check_mode: false
+      changed_when: false
+
+    - name: Refuse an interface that would leave qBittorrent without a network
+      ansible.builtin.assert:
+        that: qbittorrent_vpn_interface in (qbittorrent_interfaces.json | map(attribute='value'))
+        fail_msg: Gluetun's VPN interface is missing from qBittorrent's network.
+      no_log: false
+
+    - name: Read the current qBittorrent interface
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_maintenance_url }}/api/v2/app/preferences"
+      register: qbittorrent_preferences
+      check_mode: false
+      changed_when: false
+
+    - name: Set the qBittorrent interface
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_maintenance_url }}/api/v2/app/setPreferences"
+        method: POST
+        headers:
+          Referer: "{{ qbittorrent_maintenance_url }}/"
+        body_format: form-urlencoded
+        body:
+          json: >-
+            {{ {'current_network_interface': qbittorrent_vpn_interface,
+                'current_interface_name': qbittorrent_vpn_interface,
+                'current_interface_address': ''} | to_json }}
+        status_code: [200, 204]
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - >-
+          qbittorrent_preferences.json.current_network_interface != qbittorrent_vpn_interface or
+          qbittorrent_preferences.json.current_interface_address != ''
+
+    - name: Verify that qBittorrent kept the interface
+      ansible.builtin.uri:
+        url: "{{ qbittorrent_maintenance_url }}/api/v2/app/preferences"
+      register: qbittorrent_preferences_readback
+      failed_when: >-
+        qbittorrent_preferences_readback.json.current_network_interface | default('') != qbittorrent_vpn_interface or
+        qbittorrent_preferences_readback.json.current_interface_address | default('') != ''
+      changed_when: false
+      when: not ansible_check_mode
