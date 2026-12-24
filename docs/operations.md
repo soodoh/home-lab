@@ -99,8 +99,8 @@ Renovate uses three explicit automatic source-maintenance groups, each requiring
 an up-to-date successful combined `validate` CI check:
 
 - **Routine Compose images:** the approved application-image policy described below;
-  qBittorrent patch/digest updates have separate automatic PRs, while its minor/major
-  updates retain tracker-compatibility review. Lockstep groups whose components must
+  qBittorrent digest updates have separate automatic PRs, while all its version
+  updates, including patches, retain tracker-compatibility review. Lockstep groups whose components must
   move to the same version (**Komodo** `core`/`periphery`/`km`, **BookOrbit** app +
   read-aloud worker, **Mindwtr** cloud + app, and **Authentik** images +
   `goauthentik/authentik` provider minors) each get their own automatic non-major PR
@@ -146,9 +146,9 @@ Renovate assigns exactly one category label per PR; it does not add a generic
 
 | Label | Scope | Merge policy |
 | --- | --- | --- |
-| `compose-routine` | Admitted non-major images, existing Wolf channel digests, and parity-gated lockstep non-major groups (Komodo + `km`, BookOrbit, Mindwtr, Authentik images and Authentik minor + `goauthentik/authentik`) | Automatic; grouped into `routine Compose images`, dedicated lockstep groups, or separate qBittorrent patch/digest PRs (Jellyfin and Omada patches/digests included) |
+| `compose-routine` | Admitted non-major images, existing Wolf channel digests, and parity-gated lockstep non-major groups (Komodo + `km`, BookOrbit, Mindwtr, Authentik images and Authentik minor + `goauthentik/authentik`) | Automatic; grouped into `routine Compose images`, dedicated lockstep groups, or separate qBittorrent digest PRs (Jellyfin and Omada patches/digests included) |
 | `tooling-routine` | Admitted controller, runtime, development and CI source pins above (excluding `km`, grouped with Komodo) | Grouped, automatic |
-| `compose-manual` | Image majors, qBittorrent minors, Authentik majors (including CalVer year rollovers) paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, Omada minors/majors paired with `wncservices/omada`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Komodo + `km`, BookOrbit, Mindwtr, Authentik + provider majors, and Jellyfin/Omada + provider minor/majors each grouped; others ungrouped) |
+| `compose-manual` | Image majors, qBittorrent patches/minors, Authentik majors (including CalVer year rollovers) paired with `goauthentik/authentik`, Jellyfin minors/majors paired with `ThePhaseless/jellyfin`, Omada minors/majors paired with `wncservices/omada`, unadmitted floating/prerelease images and Wolf tag/repository changes | Manual (Komodo + `km`, BookOrbit, Mindwtr, Authentik + provider majors, and Jellyfin/Omada + provider minor/majors each grouped; others ungrouped) |
 | `tooling-manual` | Tooling majors and otherwise unadmitted non-image dependencies | Ungrouped, manual |
 | `tofu-provider` | OpenTofu providers, not runtime constraints | Non-majors grouped/automatic (except `goauthentik/authentik`, `ThePhaseless/jellyfin`, and `wncservices/omada` minors paired with their images); majors ungrouped/manual |
 
@@ -611,8 +611,8 @@ defaults, not managed resources.
 qui is the only exposed qBittorrent UI, and is stateless about torrents:
 qBittorrent keeps the queue, history and files. It joins only `arr-ingress` (to reach
 Traefik and Gluetun) and `egress` (to reach Authentik). It has no download mount.
-Renovate updates it in the routine group, separately from qBittorrent, whose minor
-versions still need tracker review.
+Renovate updates it in the routine group, separately from qBittorrent, whose
+version updates all need tracker review.
 
 qui generates its own API keys and cannot take one from SOPS. Ansible instead owns
 qui's single local account, `ansible`, with `QUI_ADMIN_PASSWORD` from
@@ -931,12 +931,12 @@ Version/channel tags and exact digests stay pinned. PostgreSQL non-major updates
 join the routine group; genuine major updates remain separate manual PRs rather
 than being suppressed by a current-major ceiling.
 
-qBittorrent always has its own PRs. Patch and digest updates automerge after CI;
-minor and major upgrades require manual merge after checking private-tracker client
-compatibility. `separateMinorPatch: true` keeps an unapproved minor upgrade from
-holding back patches to the current minor line. Once a minor upgrade is explicitly
-merged, its subsequent patches inherit the same automatic source-merge policy;
-there is no fixed 5.2.x ceiling or scraped MAM approval check. Majors and
+qBittorrent always has its own PRs. Digest updates to the pinned version automerge
+after CI; patch, minor and major upgrades require manual merge after confirming
+that MyAnonamouse's allowed-client list includes that exact version.
+`separateMinorPatch: true` keeps an unapproved minor upgrade from hiding patches to
+the current minor line. There is no fixed version ceiling or scraped MAM approval
+check. Majors and
 downgrades still require reviewed manual deployment. qBittorrent uses strict
 semantic versioning to reject legacy Ubuntu tags such as `20.04.1`, plus
 exclusions for year-style tags such as
@@ -953,7 +953,7 @@ Exclude a known migration from the automatic lane and review recovery separately
 There is no automatic data rollback; production recovery activation remains unqualified.
 
 Renovate requests GitHub-native squash auto-merge for the three admitted source
-groups and the separate qBittorrent patch/digest PRs. GitHub may merge at any hour
+groups and the separate qBittorrent digest PRs. GitHub may merge at any hour
 once the required `validate` CI check passes and the branch is up-to-date,
 without waiting for another Renovate run. Keep the
 repository's Allow auto-merge setting and strict required-check rules enabled;

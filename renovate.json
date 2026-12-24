@@ -76,10 +76,10 @@
       "separateMinorPatch": true
     },
     {
-      "description": "Require tracker compatibility review for qBittorrent minor and major upgrades; patch and digest updates remain automatic in separate PRs",
+      "description": "Require tracker allowlist review for every qBittorrent version change; only digest updates to the pinned version remain automatic",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["/linuxserver/qbittorrent/"],
-      "matchUpdateTypes": ["minor", "major"],
+      "matchUpdateTypes": ["patch", "minor", "major"],
       "automerge": false,
       "labels": ["compose-manual"]
     },
