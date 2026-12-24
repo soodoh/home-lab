@@ -55,6 +55,8 @@ services:
       NEXTEST_TEST_THREADS: "6"
       RUST_TEST_THREADS: "6"
       CARGO_BUILD_JOBS: "6"
+      # Incremental files are over a third of each worktree's target/ directory.
+      CARGO_INCREMENTAL: "0"
       DOCKER_HOST: tcp://t3code-dind-internal:2376
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /certs/client
@@ -68,6 +70,12 @@ services:
       - type: bind
         source: /srv/home-lab-state/t3code-data
         target: /home/dev
+        bind:
+          create_host_path: false
+      # On the games disk: agents' builds must not fill the state disk that service data uses.
+      - type: bind
+        source: /mnt/games/t3code-worktrees
+        target: /home/dev/.t3/worktrees
         bind:
           create_host_path: false
       - type: bind

@@ -928,6 +928,10 @@ Builds also leave untagged images behind, over 70 GB on a busy day.
 `home-lab-t3code-docker-prune-untagged.timer` removes those hourly once they are
 2 hours old.
 
+Agents' worktrees are on the games disk (`/mnt/games/t3code-worktrees`), because one Rust
+worktree's build output can reach 19 GB. They are not backed up; their commits live in the
+project clones, which are.
+
 ### Automatic Compose updates
 
 The approved standing policy groups **versioned Compose minor, patch and
