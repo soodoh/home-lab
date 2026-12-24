@@ -1,0 +1,40 @@
+---
+- name: Require explicit approval before changing the Proxmox domain
+  ansible.builtin.assert:
+    that:
+      - ansible_check_mode or proxmox_hostname_apply_confirmed | default(false) | bool
+    quiet: true
+
+# PVE finds its own address by looking up the node name, so this entry must keep the
+# short name and the LAN address. The DNS search domain is separate and OpenTofu-owned.
+- name: Set the Proxmox node name in /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^{{ proxmox_hostname_address | regex_escape }}\s'
+    line: "{{ proxmox_hostname_address }} {{ inventory_hostname }}.{{ proxmox_hostname_domain }} {{ inventory_hostname }}"
+  become: true
+
+- name: Set the Postfix host name
+  ansible.builtin.lineinfile:
+    path: /etc/postfix/main.cf
+    regexp: '^myhostname\s*='
+    line: "myhostname={{ inventory_hostname }}.{{ proxmox_hostname_domain }}"
+  become: true
+  notify: Reload Postfix
+
+- name: Apply the Postfix host name now
+  ansible.builtin.meta: flush_handlers
+
+- name: Read back the full node name
+  ansible.builtin.command:
+    argv: [/usr/bin/hostname, --fqdn]
+  register: proxmox_hostname_fqdn
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require the new full node name
+  ansible.builtin.assert:
+    that:
+      - proxmox_hostname_fqdn.stdout == inventory_hostname ~ '.' ~ proxmox_hostname_domain
+    quiet: true
+  when: not ansible_check_mode

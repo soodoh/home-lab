@@ -1184,6 +1184,19 @@ need independent AWS owner approval. For any import, confirm remote state and
 live ownership before admitting a no-op import; neither a committed import block
 nor an old adoption report is permission to repeat an import.
 
+### Proxmox domain
+
+`site.yml --tags proxmox-hostname` sets the node's full name, `proxmox.diloreto.com`, in
+`/etc/hosts` and Postfix. The DNS search domain is separate: OpenTofu keeps it at `lan`.
+Do not set it to `diloreto.com`, whose public wildcard record would answer for every
+unknown short name.
+
+```sh
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-hostname --check --diff
+ansible-playbook ansible/playbooks/site.yml --tags proxmox-hostname \
+  -e proxmox_hostname_apply_confirmed=true
+```
+
 ### Proxmox notifications
 
 Proxmox sends every notification through Proton's authenticated SMTP submission
