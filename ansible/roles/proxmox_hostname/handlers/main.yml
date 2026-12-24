@@ -1,0 +1,6 @@
+---
+- name: Reload Postfix
+  ansible.builtin.systemd_service:
+    name: postfix.service
+    state: reloaded
+  become: true
