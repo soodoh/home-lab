@@ -672,6 +672,16 @@ The port-forward hook validates the assigned port, waits boundedly for
 qBittorrent, updates its native listening port and verifies API readback.
 Test this behavior with `python3 scripts/test-gluetun-hooks.py`.
 
+Containers that share Gluetun's network lose it whenever Gluetun restarts, and
+Docker ignores `depends_on` at boot. `home-lab-rejoin-netns.timer` checks every
+minute and, once Gluetun is healthy, restarts only the containers left outside its
+network, then repeats the port hook for qBittorrent. It waits for the host lock.
+Install it with `site.yml --tags docker-maintenance`; read its actions with
+`journalctl -u home-lab-rejoin-netns.service`. Each Gluetun entrypoint blocks
+outbound traffic before Gluetun's own firewall is up, because Docker starts the
+joined containers at the same time.
+Test the rejoin behavior with `python3 scripts/test-rejoin-netns.py`.
+
 After a transport or server change, independently test the VPN **outbound** IP
 and assigned port from outside the VPN, verify Mousehole's dynamic seedbox
 status at `https://mousehole.ts.diloreto.com` and check MAM after the next
@@ -1218,7 +1228,7 @@ The host lock is one module: `/usr/local/libexec/home-lab/with-host-lock`
 an exclusive `flock` on `/var/lib/home-lab/host.lock`, refuses a missing or
 symlinked lock file without creating it, and either waits (`--wait SECONDS`) or
 skips with exit 0 (`--skip`) before running its command. Borgmatic captures, Docker
-image prune, Ansible's credential restarts and Komodo's Compose `pull`/`up` (through
+image prune, the network namespace rejoin, Ansible's credential restarts and Komodo's Compose `pull`/`up` (through
 periphery's read-only mount of the command) all use it. A lock releases
 when the holding processes exit; the file remaining on disk is normal. Never
 remove or replace it to interrupt a writer: a new inode would not share the
