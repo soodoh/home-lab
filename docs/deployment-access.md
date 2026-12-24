@@ -120,7 +120,7 @@ tags, identity replacement refusal, and the management gate. Live state changes 
 protection and requires a PR, an up-to-date successful Actions `validate` check,
 resolved review threads and no force pushes. Zero mandatory human approvals permits
 routine Compose, admitted tooling and non-major provider source automerge;
-major/data changes and qBittorrent minor upgrades still require operator review.
+major/data changes and qBittorrent version upgrades still require operator review.
 The unchanged `validate` check name aggregates candidate-source and host-Python
 compatibility lanes and refuses failed, cancelled or skipped lanes. See the
 [dependency policy](operations.md#controller-dependency-updates).
