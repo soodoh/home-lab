@@ -575,7 +575,7 @@ On an explicitly approved credential change, run
 after fresh host/backup observation (or select individual seams via
 `--tags download-clients`, `--tags qui`, `--tags bookorbit`,
 `--tags prowlarr-sync`, or `--tags jellyfin-ldap`). It updates native qBittorrent
-credentials, qui's local account and stored qBittorrent login, and BookOrbit's qBittorrent category,
+credentials and VPN interface, qui's local account and stored qBittorrent login, and BookOrbit's qBittorrent category,
 converges BookOrbit's connections and Authentik OIDC client secret via its
 admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
 supports native `_FILE` OIDC configuration), triggers Prowlarr
@@ -671,6 +671,12 @@ ASN permitted by the MAM session.
 The port-forward hook validates the assigned port, waits boundedly for
 qBittorrent, updates its native listening port and verifies API readback.
 Test this behavior with `python3 scripts/test-gluetun-hooks.py`.
+
+qBittorrent uses only Gluetun's `tun0` interface. On the others Gluetun's firewall
+drops tracker announces, and their timeouts delay the working ones after a restart.
+The `qbittorrent` role sets this; reapply it with
+`converge-download-clients.yml --tags download-clients` if qBittorrent's
+configuration is rebuilt.
 
 Containers that share Gluetun's network lose it whenever Gluetun restarts, and
 Docker ignores `depends_on` at boot. `home-lab-rejoin-netns.timer` checks every

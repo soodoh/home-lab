@@ -1,6 +1,6 @@
 ---
-# Converge native qBittorrent WebUI credentials and optional BookOrbit category
-# over the private Gluetun Arr bridge.
+# Converge native qBittorrent WebUI credentials, its VPN interface and optional
+# BookOrbit category over the private Gluetun Arr bridge.
 - name: Require mutation admission before converging qBittorrent credentials
   ansible.builtin.include_role:
     name: mutation_admission
@@ -54,6 +54,11 @@
   vars:
     qbittorrent_maintenance_url: "http://{{ qbittorrent_arr_ip }}:8081"
     qbittorrent_login_url: "http://{{ qbittorrent_login_ip }}:8081"
+
+- name: Bind qBittorrent to Gluetun's VPN interface
+  ansible.builtin.include_tasks: interface.yml
+  vars:
+    qbittorrent_maintenance_url: "http://{{ qbittorrent_arr_ip }}:8081"
 
 - name: Ensure BookOrbit download-client category on qBittorrent
   ansible.builtin.include_tasks: categories.yml

@@ -60,7 +60,7 @@
       when: sops_authority_data.production.BOOKORBIT_CONVERGENCE_API_KEY is defined
       tags: [download-clients]
 
-    - name: Converge native qBittorrent credentials and BookOrbit category
+    - name: Converge native qBittorrent credentials, VPN interface and BookOrbit category
       ansible.builtin.include_role:
         name: qbittorrent
         apply:

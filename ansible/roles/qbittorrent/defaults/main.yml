@@ -1,3 +1,4 @@
 ---
 qbittorrent_bookorbit_path: /data/downloads/complete/bookorbit
 qbittorrent_ensure_bookorbit_category: false
+qbittorrent_vpn_interface: tun0

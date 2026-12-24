@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise qBittorrent credential convergence and qui's copy of that login."""
+"""Exercise qBittorrent credential and interface convergence and qui's copy of that login."""
 
 import http.server
 import json
@@ -36,6 +36,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Qbittorrent(Handler):
     """Both bridges: `/bypassed` accepts any login, like the Arr gateway."""
 
+    def do_GET(self):
+        state = self.server.state
+        if self.path == '/bypassed/api/v2/app/networkInterfaceList':
+            return self.reply(200, [{'name': name, 'value': name} for name in state['interfaces']])
+        if self.path == '/bypassed/api/v2/app/preferences':
+            return self.reply(200, state['preferences'])
+        return self.reply(403)
+
     def do_POST(self):
         state = self.server.state
         bridge, _, path = self.path.removeprefix('/').partition('/')
@@ -49,8 +57,10 @@ class Qbittorrent(Handler):
             preferences = json.loads(form['json'])
             state['writes'] += 1
             state['banned'] = state['ban_after_write']
+            if state['persist'] and 'web_ui_username' in preferences:
+                state['login'] = (preferences.pop('web_ui_username'), preferences.pop('web_ui_password'))
             if state['persist']:
-                state['login'] = (preferences['web_ui_username'], preferences['web_ui_password'])
+                state['preferences'].update(preferences)
             return self.reply(204)
         return self.reply(403)
 
@@ -150,7 +160,9 @@ class Convergence(unittest.TestCase):
 
     def qbittorrent(self, **overrides):
         state = {'login': ('admin', 'stale'), 'banned': False, 'persist': True, 'writes': 0,
-                 'ban_after_write': False, **overrides}
+                 'ban_after_write': False, 'interfaces': ['lo', 'eth0', 'tun0'],
+                 'preferences': {'current_network_interface': '', 'current_interface_address': '',
+                                 'listen_port': 44811}, **overrides}
         url = self.serve(Qbittorrent, state)
         return state, {
             'qbittorrent_maintenance_url': f'{url}/bypassed',
@@ -174,6 +186,30 @@ class Convergence(unittest.TestCase):
             with self.subTest(failure=failure):
                 _, urls = self.qbittorrent(**failure)
                 self.converge('qbittorrent', 'credentials', urls, succeeds=False)
+
+    def test_interface_is_bound_once_without_touching_other_preferences(self):
+        state, urls = self.qbittorrent()
+        self.converge('qbittorrent', 'interface', urls, '--check')
+        self.assertEqual(state['writes'], 0)
+        self.converge('qbittorrent', 'interface', urls)
+        self.assertEqual(state['preferences'], {
+            'current_network_interface': 'tun0', 'current_interface_name': 'tun0',
+            'current_interface_address': '', 'listen_port': 44811})
+        self.converge('qbittorrent', 'interface', urls)
+        self.assertEqual(state['writes'], 1)
+
+    def test_pinned_address_on_the_vpn_interface_is_cleared(self):
+        state, urls = self.qbittorrent(preferences={
+            'current_network_interface': 'tun0', 'current_interface_address': '10.2.0.2'})
+        self.converge('qbittorrent', 'interface', urls)
+        self.assertEqual(state['preferences']['current_interface_address'], '')
+
+    def test_missing_vpn_interface_is_refused_and_unapplied_binding_fails(self):
+        state, urls = self.qbittorrent(interfaces=['lo', 'eth0'])
+        self.converge('qbittorrent', 'interface', urls, succeeds=False)
+        self.assertEqual(state['writes'], 0)
+        _, urls = self.qbittorrent(persist=False)
+        self.converge('qbittorrent', 'interface', urls, succeeds=False)
 
     def qui(self, **overrides):
         """Serve qui plus a fake docker CLI for `inspect` and native account commands."""
