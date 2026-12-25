@@ -110,6 +110,14 @@ run "native_vm_and_node_ownership" {
 
   assert {
     condition = (
+      !proxmox_virtual_environment_vm.debian.hostpci[0].xvga &&
+      !proxmox_virtual_environment_vm.debian.hostpci[0].rombar
+    )
+    error_message = "Primary VGA (x-vga) installs QEMU's legacy vfio-ati-bar2-4000-quirk over AMD BAR 2, corrupting PCI config space on ROCm/KFD doorbell writes; rombar must stay off under SeaBIOS + vga=none so SeaBIOS does not hang executing the 16-bit VGA Option ROM."
+  }
+
+  assert {
+    condition = (
       proxmox_storage_directory.local.path == "/var/lib/vz" &&
       !proxmox_storage_directory.local.shared &&
       length(proxmox_storage_directory.local.nodes) == 0 &&

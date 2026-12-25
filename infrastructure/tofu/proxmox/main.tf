@@ -100,7 +100,7 @@ resource "proxmox_virtual_environment_vm" "debian" {
     mapping = local.vm.pci.gpu.mapping
     pcie    = local.vm.pci.gpu.pcie
     xvga    = local.vm.pci.gpu.xvga
-    rombar  = true
+    rombar  = local.vm.pci.gpu.rombar
   }
 
   hostpci {
