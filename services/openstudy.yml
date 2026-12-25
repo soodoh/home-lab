@@ -6,7 +6,7 @@ x-logging: &default-logging
 
 services:
   openstudy:
-    image: ghcr.io/soodoh/openstudy:0.3.18@sha256:d5f156d13b726081d494da586e353ed5aff9b42769811902b0e0d48b5df35623
+    image: ghcr.io/soodoh/openstudy:0.3.20@sha256:4dab51c395d07708f14280f62746eaa62799653f0042fd32bea9e0cec4e45564
     container_name: openstudy
     restart: unless-stopped
     logging: *default-logging
