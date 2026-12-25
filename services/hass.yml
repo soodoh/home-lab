@@ -117,10 +117,14 @@ services:
       - hass
 
   frigate:
-    image: ghcr.io/blakeblackshear/frigate:0.18.4@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b
+    image: ghcr.io/blakeblackshear/frigate:0.18.4-rocm@sha256:4d27164e60fbef78a76911f72bfdaf16ab1ecddf124a9651aa8c5bf99842a9fc
     container_name: frigate
     restart: unless-stopped
     logging: *default-logging
+    # Match host video (44) and render (991) groups for /dev/dri and /dev/kfd.
+    group_add:
+      - "44"
+      - "991"
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -132,12 +136,14 @@ services:
       - NET_BIND_SERVICE
       - SETGID
       - SETUID
-    shm_size: "100mb"
-    mem_limit: 8g
+    shm_size: "512mb"
+    # Headroom for one-time MIGraphX/HIPRTC graph compilation on the RX 7900 XTX.
+    mem_limit: 12g
     pids_limit: 2048
     devices:
-      # Radeon RX 7900 XTX
-      - /dev/dri/renderD128:/dev/dri/renderD128
+      # Radeon RX 7900 XTX (VAAPI video decode + ROCm/MIGraphX inference)
+      - /dev/dri:/dev/dri
+      - /dev/kfd:/dev/kfd
     environment:
       TZ: $TZ
       LIBVA_DRIVER_NAME: "radeonsi"
