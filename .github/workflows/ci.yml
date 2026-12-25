@@ -202,19 +202,19 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
-      - name: Set up pinned SOPS with mise
+      - name: Set up pinned age and SOPS with mise
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
           version: 2026.12.18
-          install_args: "--locked aqua:getsops/sops"
+          install_args: "--locked aqua:FiloSottile/age aqua:getsops/sops"
 
       - name: Install native controller system tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age rsync
+          sudo apt-get install --yes rsync
 
       - name: Test Borgmatic backup helpers on the production Python line
         run: python scripts/test-borgmatic-backup.py
@@ -272,19 +272,14 @@ jobs:
       - name: Install the independently maintained host controller
         uses: ./.github/actions/setup-controller
 
-      - name: Set up pinned SOPS with mise
+      - name: Set up pinned age and SOPS with mise
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
           version: 2026.12.18
-          install_args: "--locked aqua:getsops/sops"
-
-      - name: Install native controller system tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes age
+          install_args: "--locked aqua:FiloSottile/age aqua:getsops/sops"
 
       - name: Test mutation admission refusals and admission
         run: python scripts/test-mutation-admission.py

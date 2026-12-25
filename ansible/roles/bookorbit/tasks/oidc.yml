@@ -50,14 +50,50 @@
       ansible.builtin.uri:
         url: "{{ bookorbit_api_url }}/app-settings/oidc/providers/{{ bookorbit_oidc_slug }}"
         method: PUT
-        status_code: [200]
+        status_code: [200, 409]
         body:
           enabled: true
           issuerUri: "{{ bookorbit_oidc_issuer_uri }}"
           clientId: "{{ bookorbit_oidc_client_id }}"
           clientSecret: "{{ sops_authority_data.authentik.oauthProviders.bookorbit.client_secret }}"
-      changed_when: true
+      register: bookorbit_oidc_put
+      changed_when: bookorbit_oidc_put.status == 200
       when: not ansible_check_mode
+
+    - name: Update BookOrbit OIDC client secret via PostgreSQL when DISABLE_LOCAL_AUTH guards the sole provider
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - exec
+          - -i
+          - bookorbit-db
+          - psql
+          - -v
+          - ON_ERROR_STOP=1
+          - -U
+          - bookorbit
+          - -d
+          - bookorbit
+        stdin: >-
+          UPDATE public.oidc_providers
+          SET client_secret = '{{ sops_authority_data.authentik.oauthProviders.bookorbit.client_secret | replace("'", "''") }}',
+              updated_at = now()
+          WHERE slug = '{{ bookorbit_oidc_slug | replace("'", "''") }}';
+      delegate_to: "{{ inventory_hostname }}"
+      become: true
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - (bookorbit_oidc_put.status | default(200)) == 409
+        - "'only OIDC provider' in (bookorbit_oidc_put.json.message | default(''))"
+
+    - name: Fail if BookOrbit OIDC update returned an unexpected 409 conflict
+      ansible.builtin.fail:
+        msg: "Unexpected 409 updating BookOrbit OIDC provider: {{ bookorbit_oidc_put.json.message | default('unknown') }}"
+      when:
+        - not ansible_check_mode
+        - (bookorbit_oidc_put.status | default(200)) == 409
+        - "'only OIDC provider' not in (bookorbit_oidc_put.json.message | default(''))"
 
     - name: Verify BookOrbit OIDC issuer discovery connectivity
       ansible.builtin.uri:
