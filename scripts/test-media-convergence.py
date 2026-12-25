@@ -18,6 +18,8 @@ PLUGIN_ID = "958aad66-3784-4d2a-b89a-a7b6fab6e25c"
 JELLYFIN_API_KEY = "jellyfin-synthetic-api-key-0001"
 LDAP_BIND_PASSWORD = "ldap-synthetic-bind-password-0001"
 PROWLARR_API_KEY = "prowlarr-synthetic-api-key-00001"
+SONARR_API_KEY = "a1" * 16
+RADARR_API_KEY = "b2" * 16
 
 
 class StubMediaServer:
@@ -33,6 +35,15 @@ class StubMediaServer:
         }
         self.jellyfin_posts: list[dict[str, object]] = []
         self.prowlarr_commands: list[dict[str, object]] = []
+        self.sync_polls = 0
+        self.sync_status = "completed"
+        self.persist = True
+        self.early_requests: list[str] = []
+        self.indexer_puts: list[str] = []
+        self.indexers = {
+            "sonarr": [self.indexer(5, []), self.indexer(7, [1, 0])],
+            "radarr": [self.indexer(1, [])],
+        }
 
         parent = self
 
@@ -47,7 +58,38 @@ class StubMediaServer:
                 if payload is not None:
                     self.wfile.write(json.dumps(payload).encode())
 
+            def arr(self) -> str | None:
+                """Name the authenticated Arr app, noting requests made before the sync finished."""
+                name = self.path.split("/")[1]
+                keys = {"sonarr": SONARR_API_KEY, "radarr": RADARR_API_KEY}
+                if name not in keys or self.headers.get("X-Api-Key") != keys[name]:
+                    return None
+                if parent.prowlarr_commands and parent.sync_polls < 2:
+                    parent.early_requests.append(self.path)
+                return name
+
+            def do_PUT(self) -> None:  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode())
+                name = self.arr()
+                if name is None or self.path != f"/{name}/api/v3/indexer/{body['id']}":
+                    self.reply(401)
+                    return
+                parent.indexer_puts.append(self.path)
+                rows = parent.indexers[name]
+                position = next(i for i, row in enumerate(rows) if row["id"] == body["id"])
+                if parent.persist:
+                    rows[position] = body
+                self.reply(202, rows[position])
+
             def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/api/v1/command/99" and self.headers.get("X-Api-Key") == PROWLARR_API_KEY:
+                    parent.sync_polls += 1
+                    self.reply(200, {"id": 99, "status": parent.sync_status if parent.sync_polls > 1 else "started"})
+                    return
+                if self.path.endswith("/api/v3/indexer"):
+                    name = self.arr()
+                    self.reply(200, parent.indexers[name]) if name else self.reply(401)
+                    return
                 if self.path == f"/Plugins/{PLUGIN_ID}/Configuration":
                     if self.headers.get("Authorization") != f'MediaBrowser Token="{JELLYFIN_API_KEY}"':
                         self.reply(401, {"error": "unauthorized"})
@@ -81,6 +123,12 @@ class StubMediaServer:
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
+    @staticmethod
+    def indexer(number: int, fail_downloads: list[int]) -> dict[str, object]:
+        return {"id": number, "name": f"indexer-{number}", "downloadClientId": 3, "fields": [
+            {"name": "minimumSeeders", "value": 1}, {"name": "apiKey", "value": "********"},
+            {"name": "failDownloads", "value": fail_downloads}]}
+
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
@@ -101,6 +149,8 @@ class MediaConvergenceTest(unittest.TestCase):
                     "JELLYFIN_API_KEY": JELLYFIN_API_KEY,
                     "JELLYFIN_LDAP_BIND_PASSWORD": LDAP_BIND_PASSWORD,
                     "PROWLARR_API_KEY": PROWLARR_API_KEY,
+                    "SONARR_API_KEY": SONARR_API_KEY,
+                    "RADARR_API_KEY": RADARR_API_KEY,
                 },
                 "yaml",
             )
@@ -119,7 +169,7 @@ class MediaConvergenceTest(unittest.TestCase):
                 **extra_vars,
             }), encoding="utf-8")
             res = run_local_playbook(ROOT, work, play, extra_args=["-e", f"@{vars_file}", *flags], timeout=60)
-            for secret in (JELLYFIN_API_KEY, LDAP_BIND_PASSWORD, PROWLARR_API_KEY):
+            for secret in (JELLYFIN_API_KEY, LDAP_BIND_PASSWORD, PROWLARR_API_KEY, SONARR_API_KEY, RADARR_API_KEY):
                 self.assertNotIn(secret, res.stdout + res.stderr)
             return res
 
@@ -148,17 +198,44 @@ class MediaConvergenceTest(unittest.TestCase):
         self.assertEqual(noop.returncode, 0, noop.stdout + noop.stderr)
         self.assertEqual(len(stub.jellyfin_posts), 1)
 
-    def test_prowlarr_sync_dispatches_application_indexer_sync(self) -> None:
+    def _sync(self, stub: StubMediaServer, *flags: str) -> subprocess.CompletedProcess[str]:
+        stub.sync_polls = 0
+        return self._run_role("prowlarr_sync", {
+            "prowlarr_sync_url": stub.url,
+            "prowlarr_sync_sonarr_url": f"{stub.url}/sonarr",
+            "prowlarr_sync_radarr_url": f"{stub.url}/radarr",
+        }, *flags)
+
+    def test_prowlarr_sync_finishes_before_indexers_fail_programs(self) -> None:
         stub = StubMediaServer()
         self.addCleanup(stub.close)
 
-        check = self._run_role("prowlarr_sync", {"prowlarr_sync_url": stub.url}, "--check")
+        check = self._sync(stub, "--check")
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertEqual(stub.prowlarr_commands, [])
+        self.assertEqual((stub.prowlarr_commands, stub.indexer_puts), ([], []))
 
-        apply_res = self._run_role("prowlarr_sync", {"prowlarr_sync_url": stub.url})
-        self.assertEqual(apply_res.returncode, 0, apply_res.stdout + apply_res.stderr)
-        self.assertEqual(stub.prowlarr_commands, [{"name": "ApplicationIndexerSync"}])
+        for _ in range(2):
+            apply_res = self._sync(stub)
+            self.assertEqual(apply_res.returncode, 0, apply_res.stdout + apply_res.stderr)
+        self.assertEqual(stub.prowlarr_commands, [{"name": "ApplicationIndexerSync"}] * 2)
+        self.assertEqual(stub.early_requests, [])
+        # Indexer 7 already had both options, and the second run changes nothing.
+        self.assertEqual(stub.indexer_puts, ["/sonarr/api/v3/indexer/5", "/radarr/api/v3/indexer/1"])
+        self.assertEqual(stub.indexers["sonarr"][0], stub.indexer(5, [0, 1]))
+        self.assertEqual(stub.indexers["radarr"][0], stub.indexer(1, [0, 1]))
+
+    def test_prowlarr_sync_failure_leaves_indexers_alone(self) -> None:
+        stub = StubMediaServer()
+        self.addCleanup(stub.close)
+        stub.sync_status = "failed"
+        self.assertNotEqual(self._sync(stub).returncode, 0)
+        self.assertEqual(stub.indexer_puts, [])
+
+    def test_unapplied_indexer_option_fails(self) -> None:
+        stub = StubMediaServer()
+        self.addCleanup(stub.close)
+        stub.persist = False
+        self.assertNotEqual(self._sync(stub).returncode, 0)
 
 
 if __name__ == "__main__":

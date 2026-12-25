@@ -1,0 +1,43 @@
+---
+# Prowlarr keeps this Arr setting when it updates an indexer, but an indexer it
+# recreates starts without it.
+- name: Read the synchronized indexers
+  ansible.builtin.uri:
+    url: "{{ prowlarr_sync_arr.url }}/api/v3/indexer"
+    headers:
+      X-Api-Key: "{{ prowlarr_sync_arr.key }}"
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+    return_content: true
+  register: prowlarr_sync_indexers
+  check_mode: false
+  changed_when: false
+
+- name: Fail downloads that contain programs
+  ansible.builtin.uri:
+    url: "{{ prowlarr_sync_arr.url }}/api/v3/indexer/{{ item.id }}"
+    method: PUT
+    headers:
+      X-Api-Key: "{{ prowlarr_sync_arr.key }}"
+    body_format: json
+    body: >-
+      {{ item | combine({'fields': item.fields | rejectattr('name', 'equalto', 'failDownloads') | list
+                                   + [{'name': 'failDownloads', 'value': prowlarr_sync_fail_downloads}]}) }}
+    status_code: [200, 202]
+    follow_redirects: none
+    use_netrc: false
+    use_proxy: false
+    return_content: true
+  register: prowlarr_sync_update
+  loop: "{{ prowlarr_sync_indexers.json }}"
+  changed_when: true
+  failed_when: >-
+    prowlarr_sync_update.status | default(0) not in [200, 202] or
+    prowlarr_sync_update.json.fields | default([]) | selectattr('name', 'equalto', 'failDownloads')
+    | map(attribute='value') | first | default([]) | sort != prowlarr_sync_fail_downloads
+  when:
+    - not ansible_check_mode
+    - >-
+      item.fields | selectattr('name', 'equalto', 'failDownloads')
+      | map(attribute='value') | first | default([]) | sort != prowlarr_sync_fail_downloads

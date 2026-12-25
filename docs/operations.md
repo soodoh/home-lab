@@ -579,7 +579,8 @@ credentials and VPN interface, qui's local account and stored qBittorrent login,
 converges BookOrbit's connections and Authentik OIDC client secret via its
 admin API (until upstream [`bookorbit/bookorbit#802`](https://github.com/bookorbit/bookorbit/issues/802)
 supports native `_FILE` OIDC configuration), triggers Prowlarr
-`ApplicationIndexerSync` for Sonarr/Radarr, and selectively merges Jellyfin's
+`ApplicationIndexerSync` for Sonarr/Radarr, makes both fail downloads that contain
+programs, and selectively merges Jellyfin's
 `LDAP-Auth` plugin settings while preserving runtime `LdapUsers` mappings.
 BookOrbit’s scoped key is checked before provider changes.
 Then run Terragrunt `plan` and `apply` against `infrastructure/tofu/servarr`
@@ -599,7 +600,8 @@ and then prepare a **new** private provider session and saved plan against
 with the old provider key is not reusable. Verify all other consumers and do
 not claim a partial rotation complete.
 The Prowlarr indexers remain the sole writer of downstream synchronized
-indexers; Recyclarr remains the sole writer of its profiles and custom formats. Media catalogs are not
+indexers, except for their **Fail Downloads** option, which Prowlarr does not manage.
+Rerun `--tags prowlarr-sync` after an indexer is added or recreated. Recyclarr remains the sole writer of its profiles and custom formats. Media catalogs are not
 OpenTofu-owned. Arr host settings are not provider-owned: Compose owns runtime
 ports/API-key injection, while native login settings remain in backed-up app
 databases; the provider host resource overlaps those owners and cannot read
