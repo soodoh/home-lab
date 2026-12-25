@@ -15,8 +15,7 @@ adapters, including Openfit's mounted `/app/.env` secret file. The
 OpenVPN username and AWS access-key ID are credential-pair components. Other
 usernames, OAuth client IDs and camera addresses are cataloged separately below.
 Shared Arr keys have one authority but separately scoped consumer delivery.
-Openfit's admin password is bootstrap-only. `ZWAVE_SECRET` is not consumed by the
-pinned application; its encrypted source is not a declaration of runtime use.
+Openfit's admin password is bootstrap-only.
 
 Non-sensitive interpolation defaults live in committed [`services/config.env`](../services/config.env).
 Personal addresses/usernames and all credentials originate in
@@ -28,8 +27,7 @@ delivery, actual host permissions and remaining SOPS interpolation inputs.
 [`ansible/roles/compose_native/tasks/credentials.yml`](../ansible/roles/compose_native/tasks/credentials.yml)
 decrypts SOPS inputs natively via `community.sops`, validates all bindings and
 values before writing, and renders templates via Ansible `copy`/`template`. Vaultwarden's secret
-retains its separate Authentik authority. The unused `ZWAVE_SECRET` injection
-is removed, but its encrypted source is neither deleted nor revoked.
+retains its separate Authentik authority.
 `production.env` is non-secret CLI interpolation, not a blanket service `env_file`.
 Ansible may render it from a newer revision than Komodo has deployed, so only
 Komodo runs Compose with it; Ansible observes and restarts containers without
@@ -171,13 +169,6 @@ session secret also encrypts qui's stored qBittorrent login: after changing it, 
 the download-client convergence again. The qBittorrent login itself
 never enters Compose; Ansible submits it to qui's API.
 
-`ZWAVE_SECRET` is an **unused/no-op injection** in pinned Z-Wave JS UI 11.24.1:
-its tracked application source contains no consumer, and its image starts Node
-directly. Radio security uses `NETWORK_KEY`, `KEY_*` and `KEY_LR_*`, not this
-name. Remove the obsolete Compose injection after independent consumer checks;
-do not rename it to a radio key, revoke its source blindly, or claim that removal
-rotates an actual network key. [Z1, Z2, Z4]
-
 ## Credential-adjacent inputs
 
 These are not included as additional passwords/API keys in the count:
@@ -224,13 +215,6 @@ These are not included as additional passwords/API keys in the count:
   separate UI-managed MAM session persisted in Borgmatic-backed state
   (`/srv/home-lab-state/mousehole-data` and `/srv/home-lab-state/prowlarr-data`);
   see [MAM sessions](operations.md#mam-sessions-mousehole-and-prowlarr).
-- The previous whole-source dotenv export also included SOPS keys **not injected by Compose**:
-  `LIDARR_API_KEY`, `NEXTCLOUD_DB_PASSWORD`, `NEXTCLOUD_DB_ROOT_PASSWORD`,
-  `RESTIC_LOCAL_PASSWORD`, `RESTIC_PROTON_PASSWORD`, `PROTON_BACKUP_PASSWORD`
-  and `PROTON_BACKUP_TOTP_SECRET` (plus Proton username and other configuration).
-  Their presence in ciphertext is not proof they are unused elsewhere. Limit
-  production dotenv rendering to required interpolation inputs; do not remove
-  their encrypted authority or revoke credentials without independent checks.
 
 ## Requirements for a safe implementation
 

@@ -54,8 +54,7 @@ see [Authentik ownership](authentik-ownership.md).
 
 Compose deployment decrypts SOPS inputs through `community.sops` on the controller; provide
 the age identity through `SOPS_AGE_KEY_FILE`. The identity is never copied into Git
-or to deployment artifacts. For scheduled local deployment the approved Docker-host
-controller receives a separately protected root-only age file through systemd credentials. For a local controller, separate plan/apply provider
+or to deployment artifacts. For a local controller, separate plan/apply provider
 identities may be exported from a mode-0600 gitignored `.env` or a protected
 credential store. The local file is persistent plaintext: protect it independently,
 never commit or log it, and rotate credentials if it is exposed. The dedicated
