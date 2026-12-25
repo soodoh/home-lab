@@ -41,7 +41,7 @@
       "description": "Batch all versioned Compose non-major updates, including databases, into one routine PR",
       "matchManagers": ["docker-compose"],
       "matchDatasources": ["docker"],
-      "matchCurrentValue": "/^v?[0-9]+(?:\\.[0-9]+){1,3}(?:-(?:alpine[0-9.]*|apache|ubi[0-9]+|openssl))?$/",
+      "matchCurrentValue": "/^v?[0-9]+(?:\\.[0-9]+){1,3}(?:-(?:alpine[0-9.]*|apache|ubi[0-9]+|openssl|rocm))?$/",
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "routine Compose images",
       "groupSlug": "routine-compose-images",
