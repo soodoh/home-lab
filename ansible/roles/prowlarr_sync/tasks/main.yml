@@ -1,7 +1,8 @@
 ---
 # Push Prowlarr's current API key and indexer configuration to Sonarr/Radarr
 # immediately after a PROWLARR_API_KEY rotation (OpenTofu sees no diff on
-# prowlarr_application_* when only Prowlarr's own key changes).
+# prowlarr_application_* when only Prowlarr's own key changes), then set the
+# indexer option that Prowlarr does not manage.
 - name: Require mutation admission before triggering Prowlarr indexer sync
   ansible.builtin.include_role:
     name: mutation_admission
@@ -19,11 +20,13 @@
       vars:
         sops_authority_names: [production]
 
-    - name: Require Prowlarr API key in production SOPS
+    - name: Require the Prowlarr, Sonarr and Radarr API keys in production SOPS
       ansible.builtin.assert:
         that:
           - sops_authority_data.production.PROWLARR_API_KEY is defined
-        fail_msg: Prowlarr indexer sync requires PROWLARR_API_KEY in production SOPS.
+          - sops_authority_data.production.SONARR_API_KEY is defined
+          - sops_authority_data.production.RADARR_API_KEY is defined
+        fail_msg: Prowlarr indexer sync requires PROWLARR_API_KEY, SONARR_API_KEY and RADARR_API_KEY in production SOPS.
 
     - name: Trigger Prowlarr ApplicationIndexerSync to push updated credentials to Arr apps
       ansible.builtin.uri:
@@ -38,6 +41,34 @@
         follow_redirects: none
         use_netrc: false
         use_proxy: false
-        return_content: false
+        return_content: true
+      register: prowlarr_sync_command
       changed_when: true
       when: not ansible_check_mode
+
+    - name: Wait for the sync, which would otherwise race the indexer updates below
+      ansible.builtin.uri:
+        url: "{{ prowlarr_sync_url }}/api/v1/command/{{ prowlarr_sync_command.json.id }}"
+        headers:
+          X-Api-Key: "{{ sops_authority_data.production.PROWLARR_API_KEY }}"
+        follow_redirects: none
+        use_netrc: false
+        use_proxy: false
+        return_content: true
+      register: prowlarr_sync_result
+      until: prowlarr_sync_result.json.status | default('') in ['completed', 'failed', 'aborted', 'cancelled', 'orphaned']
+      retries: 30
+      delay: 2
+      failed_when: prowlarr_sync_result.json.status | default('') != 'completed'
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Fail Sonarr and Radarr downloads that contain programs
+      ansible.builtin.include_tasks: fail-downloads.yml
+      loop:
+        - url: "{{ prowlarr_sync_sonarr_url }}"
+          key: "{{ sops_authority_data.production.SONARR_API_KEY }}"
+        - url: "{{ prowlarr_sync_radarr_url }}"
+          key: "{{ sops_authority_data.production.RADARR_API_KEY }}"
+      loop_control:
+        loop_var: prowlarr_sync_arr

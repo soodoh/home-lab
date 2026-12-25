@@ -1,2 +1,6 @@
 ---
 prowlarr_sync_url: https://prowlarr.ts.diloreto.com
+prowlarr_sync_sonarr_url: https://sonarr.ts.diloreto.com
+prowlarr_sync_radarr_url: https://radarr.ts.diloreto.com
+# Sonarr and Radarr's "Executables" (0) and "Potentially Dangerous" (1).
+prowlarr_sync_fail_downloads: [0, 1]
