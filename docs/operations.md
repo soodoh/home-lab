@@ -938,6 +938,16 @@ Agents' worktrees are on the games disk (`/mnt/games/t3code-worktrees`), because
 worktree's build output can reach 19 GB. They are not backed up; their commits live in the
 project clones, which are.
 
+`home-lab-t3code-dotfiles-sync.timer` updates T3 Code's `soodoh/dotfiles` checkout daily at
+06:30 Pacific, and every `t3code` container start runs the same sync. While `main` has
+changes to `dotfiles/personal/t3/workflows/` that are not live, the sync keeps the whole
+checkout where it is and logs the waiting commits. They go live when the owner runs
+`mise --env personal run t3:deploy` in the checkout. The daily run restarts `t3code` only
+when the `t3` version changed and no agent or nvim is running. Install the timer and its
+helper through `site.yml --tags t3code-sync`; a changed `sync-dotfiles.sh` takes effect
+when the container next starts. Test the sync with
+`python3 scripts/test-t3code-dotfiles-sync.py`.
+
 ### Automatic Compose updates
 
 The approved standing policy groups **versioned Compose minor, patch and
