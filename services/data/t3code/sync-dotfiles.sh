@@ -4,14 +4,20 @@ set -euo pipefail
 DOTFILES_REPO_URL="${DOTFILES_REPO_URL:-https://github.com/soodoh/dotfiles.git}"
 DOTFILES_REPO_DIR="${DOTFILES_REPO_DIR:-$HOME/.local/share/dotfiles-repo}"
 DOTFILES_PROFILE="${MISE_ENV:-personal}"
+WORKFLOWS_PATH="dotfiles/personal/t3/workflows/"
 
 mkdir -p "$HOME/.local/share" "$HOME/.config" "$HOME/Projects"
 
 if [ -d "$DOTFILES_REPO_DIR/.git" ]; then
   if ! git -C "$DOTFILES_REPO_DIR" fetch --quiet origin main; then
     echo "t3code-sync: offline or fetch failed; keeping existing dotfiles checkout" >&2
+  # Workflow changes go live only through the owner's `t3:deploy`, so hold the whole
+  # checkout until then. A failed comparison holds it too.
+  elif git -C "$DOTFILES_REPO_DIR" diff --quiet HEAD FETCH_HEAD -- "$WORKFLOWS_PATH"; then
+    git -C "$DOTFILES_REPO_DIR" merge --ff-only --quiet FETCH_HEAD
   else
-    git -C "$DOTFILES_REPO_DIR" pull --ff-only --quiet origin main
+    echo "t3code-sync: T3 workflow changes await t3:deploy; keeping the current dotfiles. Waiting commits:" >&2
+    git -C "$DOTFILES_REPO_DIR" log --oneline HEAD..FETCH_HEAD >&2 || true
   fi
 else
   git clone --branch main --single-branch "$DOTFILES_REPO_URL" "$DOTFILES_REPO_DIR"
