@@ -1,7 +1,8 @@
 #!/bin/sh
 # Restart containers that are outside the network namespace they should share.
-# Docker leaves them in the old one when its owner restarts, and does not retry
-# them when the owner was down as they started. Compose only covers its own runs.
+# Docker leaves them in the old one when its owner restarts, does not retry
+# them when the owner was down as they started, and Compose leaves them created
+# if the owner briefly fails its startup healthcheck.
 #   --check  change nothing; exit 0 if any container needs a restart, else 1
 set -eu
 
@@ -23,6 +24,7 @@ EOF
   [ "$owner_status/$owner_health" = running/healthy ] || continue
   case $status/$error in
     running/*) [ "$(readlink "/proc/$pid/ns/net")" != "$(readlink "/proc/$owner_pid/ns/net")" ] || continue ;;
+    created/ | created/*"cannot join network of a non running container"* | created/*"is restarting, wait until the container is running"*) ;;
     exited/*"cannot join network of a non running container"* | exited/*"is restarting, wait until the container is running"*) ;;
     *) continue ;;
   esac
