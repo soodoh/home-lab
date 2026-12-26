@@ -86,6 +86,7 @@ class RejoinNetns(unittest.TestCase):
     def test_containers_wait_until_the_owner_is_healthy(self):
         self.container("prowlarr", "old")
         self.container("sonarr", "", status="exited", error=JOIN_REFUSED)
+        self.container("qbittorrent", "", status="created")
         for status, health in (("running", "starting"), ("running", "unhealthy"), ("restarting", "healthy"), ("exited", "healthy")):
             with self.subTest(status=status, health=health):
                 self.container("gluetun", "new", mode="arr_network", status=status, health=health)
@@ -96,9 +97,20 @@ class RejoinNetns(unittest.TestCase):
         self.container("prowlarr", "", status="exited", error=JOIN_REFUSED)
         self.assert_actions("restart mousehole prowlarr")
 
+    def test_created_containers_left_by_aborted_compose_up_are_recovered(self):
+        self.container("prowlarr", "", status="created")
+        self.container("qbittorrent", "", status="created")
+        self.container("radarr", "", status="created", error=JOIN_REFUSED)
+        self.container("sonarr", "", status="created", error=OWNER_RESTARTING)
+        self.assert_actions(
+            "restart prowlarr qbittorrent radarr sonarr",
+            "exec gluetun /bin/sh /scripts/qbittorrent_port.sh",
+        )
+
     def test_deliberately_stopped_or_otherwise_failed_containers_stay_stopped(self):
         self.container("prowlarr", "", status="exited")
         self.container("sonarr", "", status="exited", error="driver failed programming external connectivity")
+        self.container("radarr", "", status="created", error="driver failed programming external connectivity")
         self.assert_actions()
 
     def test_a_missing_owner_is_ignored(self):
