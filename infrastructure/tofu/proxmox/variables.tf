@@ -95,6 +95,7 @@ variable "proxmox_vm" {
           iommu_group   = number
           mapping       = string
           pcie          = bool
+          rombar        = bool
           subsystem_id  = string
           vendor_device = string
           xvga          = bool
