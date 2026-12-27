@@ -50,8 +50,6 @@ mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked node n
 # can authenticate interactively in T3's terminal and restart the container.
 if mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked; then
   mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" exec -- \
-    bun ci --cwd "$DOTFILES_REPO_DIR/pi-extensions"
-  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" exec -- \
     nvim --headless '+Lazy! restore' +qa
   mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" run configure:docker-compose-plugin
 else
