@@ -51,7 +51,12 @@ mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked node n
 if mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" install --locked; then
   mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" exec -- \
     nvim --headless '+Lazy! restore' +qa
-  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" run configure:docker-compose-plugin
+  # A held checkout can still have the task's old name (before soodoh/dotfiles#808).
+  docker_plugins_task=configure:docker-cli-plugins
+  if ! mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" tasks info "$docker_plugins_task" >/dev/null 2>&1; then
+    docker_plugins_task=configure:docker-compose-plugin
+  fi
+  mise --cd "$DOTFILES_REPO_DIR" --env "$DOTFILES_PROFILE" run "$docker_plugins_task"
 else
   echo "t3code-sync: full mise install incomplete (run 'gh auth login' in T3 terminal and restart t3code if GitHub rate-limited)" >&2
 fi
