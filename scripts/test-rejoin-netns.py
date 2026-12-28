@@ -26,6 +26,7 @@ cat "$FIXTURE_DIR/namespaces/${pid%%/*}"
 
 JOIN_REFUSED = "cannot join network of a non running container: owner"
 OWNER_RESTARTING = "Container owner is restarting, wait until the container is running"
+START_CANCELED = "context canceled"
 
 
 class RejoinNetns(unittest.TestCase):
@@ -106,6 +107,10 @@ class RejoinNetns(unittest.TestCase):
             "restart prowlarr qbittorrent radarr sonarr",
             "exec gluetun /bin/sh /scripts/qbittorrent_port.sh",
         )
+
+    def test_a_start_canceled_by_an_unrelated_compose_failure_is_recovered(self):
+        self.container("qbittorrent", "", status="created", error=START_CANCELED)
+        self.assert_actions("restart qbittorrent", "exec gluetun /bin/sh /scripts/qbittorrent_port.sh")
 
     def test_deliberately_stopped_or_otherwise_failed_containers_stay_stopped(self):
         self.container("prowlarr", "", status="exited")

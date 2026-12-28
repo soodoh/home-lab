@@ -132,8 +132,6 @@ services:
     image: ghcr.io/dongdongbh/mindwtr-cloud:1.4.1@sha256:8c2c65b537582af7450f19347ceea181d5cd263b1afcbfa165e164b7862dca06
     container_name: mindwtr-cloud
     init: true
-    # Invoke the signal-handling server directly, not bun's workspace runner.
-    command: ["bun", "/app/apps/cloud/src/server.ts", "--host", "0.0.0.0", "--port", "8787"]
     restart: unless-stopped
     logging: *default-logging
     # The image reads the protected file as root, then drops the server to bun.
