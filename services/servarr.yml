@@ -186,7 +186,7 @@ services:
       - comics-ingress
 
   uchiyomi:
-    image: ghcr.io/angelosha/uchiyomi:v0.114.0@sha256:a43c0d31109ef7120e1afc83d5f443d5bf88c635280db5b00993372d2269d3a2
+    image: ghcr.io/angelosha/uchiyomi:v0.116.1@sha256:d1fca7289973cc2ae09d3bc5a775bf5859a91c215d98d98c43d45bf7e19a99e1
     container_name: uchiyomi
     restart: unless-stopped
     stop_grace_period: 40s
@@ -463,7 +463,7 @@ services:
       - ${MEDIA_PATH}:/data
 
   radarr:
-    image: ghcr.io/linuxserver/radarr:7.1.2@sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d
+    image: ghcr.io/linuxserver/radarr:7.1.2@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a
     container_name: radarr
     restart: unless-stopped
     logging: *default-logging
