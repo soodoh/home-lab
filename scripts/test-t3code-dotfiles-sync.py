@@ -13,7 +13,14 @@ WORKFLOW = "dotfiles/personal/t3/workflows/agent-workflows.ts"
 
 MOCK_MISE = """#!/bin/sh
 printf '%s\\n' "$*" >>"$MISE_LOG"
+case "$*" in
+  *" tasks info "* | *" run "*)
+    for task; do :; done
+    grep -qxF "$task" "$DOTFILES_REPO_DIR/mise.toml" ;;
+esac
 """
+OLD_TASK = "configure:docker-compose-plugin"
+NEW_TASK = "configure:docker-cli-plugins"
 
 
 class DotfilesSync(unittest.TestCase):
@@ -40,7 +47,7 @@ class DotfilesSync(unittest.TestCase):
         }
         self.git(root, "init", "--quiet", "--initial-branch=main", str(self.origin))
         self.publish(WORKFLOW, "v1", "first workflows")
-        self.publish("mise.toml", "v1", "first tools")
+        self.publish("mise.toml", f"{NEW_TASK}\nv1\n", "first tools")
 
     def git(self, directory, *arguments):
         return subprocess.run(
@@ -71,13 +78,13 @@ class DotfilesSync(unittest.TestCase):
 
     def test_changes_outside_the_workflows_are_pulled(self):
         self.sync()
-        self.publish("mise.toml", "v2", "update tools")
+        self.publish("mise.toml", f"{NEW_TASK}\nv2\n", "update tools")
         self.sync()
         self.assert_live_at("main")
 
     def test_workflow_changes_hold_the_checkout_until_deployed(self):
         self.sync()
-        self.publish("mise.toml", "v2", "update tools")
+        self.publish("mise.toml", f"{NEW_TASK}\nv2\n", "update tools")
         self.publish(WORKFLOW, "v2", "change workflows")
         for _ in range(2):
             output = self.sync()
@@ -87,15 +94,22 @@ class DotfilesSync(unittest.TestCase):
 
         # What t3:deploy does.
         self.git(self.live, "merge", "--ff-only", "--quiet", "origin/main")
-        self.publish("mise.toml", "v3", "update tools again")
+        self.publish("mise.toml", f"{NEW_TASK}\nv3\n", "update tools again")
         self.sync()
         self.assert_live_at("main")
+
+    def test_docker_plugins_task_is_found_under_its_old_and_new_name(self):
+        for task in (OLD_TASK, NEW_TASK):
+            self.publish("mise.toml", f"{task}\nrenamed\n", f"name the task {task}")
+            self.sync()
+            self.assert_live_at("main")
+            self.assertTrue(self.mise_log.read_text(encoding="utf-8").endswith(f" run {task}\n"))
 
     def test_local_edits_elsewhere_do_not_block_the_sync(self):
         self.publish("gitignore_global", "v1", "add ignore file")
         self.sync()
         (self.live / "gitignore_global").write_text("local", encoding="utf-8")
-        self.publish("mise.toml", "v2", "update tools")
+        self.publish("mise.toml", f"{NEW_TASK}\nv2\n", "update tools")
         self.sync()
         self.assert_live_at("main")
         self.assertEqual((self.live / "gitignore_global").read_text(encoding="utf-8"), "local")
