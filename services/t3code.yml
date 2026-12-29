@@ -117,6 +117,9 @@ services:
     image: docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
     container_name: t3code-dind
     restart: unless-stopped
+    # rootlesskit does not reap orphans, so each nested container would leave a dead
+    # containerd-shim behind until pids_limit is reached.
+    init: true
     logging: *default-logging
     privileged: true
     mem_limit: 24g
