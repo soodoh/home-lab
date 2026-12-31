@@ -60,12 +60,12 @@ jobs:
           bunx lefthook validate
 
       - name: Set up pinned CLI tools with mise
-        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.22
+          version: 2026.12.23
           install_args: "--locked"
 
       - name: Install source-validation system tools
@@ -79,7 +79,7 @@ jobs:
       - name: Validate Renovate configuration natively
         env:
           # renovate: datasource=npm depName=renovate
-          RENOVATE_VERSION: 45.60.4
+          RENOVATE_VERSION: 45.60.6
         run: |
           umask 077
           work=$(mktemp -d)
@@ -203,12 +203,12 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned age and SOPS with mise
-        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.22
+          version: 2026.12.23
           install_args: "--locked aqua:FiloSottile/age aqua:getsops/sops"
 
       - name: Install native controller system tools
@@ -273,12 +273,12 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned age and SOPS with mise
-        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
-          version: 2026.12.22
+          version: 2026.12.23
           install_args: "--locked aqua:FiloSottile/age aqua:getsops/sops"
 
       - name: Test mutation admission refusals and admission
