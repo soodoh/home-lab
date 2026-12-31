@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   bookorbit:
-    image: ghcr.io/bookorbit/bookorbit:3.13.0@sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898
+    image: ghcr.io/bookorbit/bookorbit:3.14.0@sha256:7311c33f36776d505b85e865b7a79e34590bfc9bdba1c02e2b87ee817ea067e4
     container_name: bookorbit
     restart: unless-stopped
     logging: *default-logging
@@ -77,7 +77,7 @@ services:
   # CPU-only audiobook/EPUB alignment. Library and job paths must equal the app's
   # container paths; egress fetches each language's speech model on first use.
   bookorbit-read-aloud-worker:
-    image: ghcr.io/bookorbit/bookorbit-read-aloud-worker:3.13.0@sha256:ba21d60f228061874e53bd8f1e320ce54320d014056fa2ea7905fbb859e39a3e
+    image: ghcr.io/bookorbit/bookorbit-read-aloud-worker:3.14.0@sha256:3bdd1e8d3caf81c0833430b3807f863c626c7573921f769c949e69b93c4389c3
     container_name: bookorbit-read-aloud-worker
     restart: unless-stopped
     logging: *default-logging
