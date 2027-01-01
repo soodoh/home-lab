@@ -396,7 +396,7 @@ services:
       - /srv/home-lab-state/prowlarr-data:/config
 
   recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:9.3.0@sha256:a6fc5ce8b9597e05d525520812dfc9fad6e589929fc63de714ed3336894601eb
+    image: ghcr.io/recyclarr/recyclarr:9.4.0@sha256:0e9c10b044b092ec5e00bd0fc6b0a31e7b9db6c3d107865cb11cd4564d9a8b6d
     container_name: recyclarr
     restart: unless-stopped
     logging: *default-logging
@@ -560,7 +560,7 @@ services:
       - ${MEDIA_PATH}/downloads:/data/downloads
 
   qui:
-    image: ghcr.io/autobrr/qui:v1.40.0@sha256:5f84882afaa8ae814b9284355a9dc9858c56b10b5eed0bf174ac8d9143a673d8
+    image: ghcr.io/autobrr/qui:v1.41.0@sha256:4679bc835de2ac5ceb42262aa663e3a2e90deaa1b194f5c509af1d6ab305dab3
     container_name: qui
     restart: unless-stopped
     user: 1000:1000
