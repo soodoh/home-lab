@@ -60,7 +60,7 @@ jobs:
           bunx lefthook validate
 
       - name: Set up pinned CLI tools with mise
-        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
+        uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
@@ -203,7 +203,7 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned age and SOPS with mise
-        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
+        uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
@@ -273,7 +273,7 @@ jobs:
         uses: ./.github/actions/setup-controller
 
       - name: Set up pinned age and SOPS with mise
-        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5
+        uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
